@@ -83,6 +83,12 @@ Every feature is backed by a real tool integration or deterministic analysis —
     <depends optional="true" config-file="clion.xml">com.intellij.clion</depends>
 
 
+    <extensionPoints>
+        <extensionPoint name="profilerReportProvider"
+                        interface="com.gpudev.accelerator.profiling.ProfilerReportProvider"
+                        dynamic="true"/>
+    </extensionPoints>
+
     <extensions defaultExtensionNs="com.intellij">
         <!-- File Types -->
         <fileType name="CUDA" implementationClass="com.gpudev.accelerator.cuda.CudaFileType"

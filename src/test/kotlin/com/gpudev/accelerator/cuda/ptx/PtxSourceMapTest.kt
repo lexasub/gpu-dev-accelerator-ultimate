@@ -26,9 +26,15 @@ class PtxSourceMapTest {
 
         assertEquals(
             listOf(
-                PtxLineReference(lines.indexOf("    ld.global.u32 %r1, [%rd1];") + 1, "/remote/project/kernel.cu", 12),
-                PtxLineReference(lines.indexOf("    add.u32 %r2, %r1, 1;") + 1, "/remote/project/kernel.cu", 12),
-                PtxLineReference(lines.indexOf("    st.global.u32 [%rd2], %r3;") + 1, "/remote/project/kernel.cu", 13)
+                PtxLineReference(
+                    lines.indexOf("    ld.global.u32 %r1, [%rd1];") + 1, "/remote/project/kernel.cu", 12, "kernel"
+                ),
+                PtxLineReference(
+                    lines.indexOf("    add.u32 %r2, %r1, 1;") + 1, "/remote/project/kernel.cu", 12, "kernel"
+                ),
+                PtxLineReference(
+                    lines.indexOf("    st.global.u32 [%rd2], %r3;") + 1, "/remote/project/kernel.cu", 13, "kernel"
+                )
             ),
             references
         )

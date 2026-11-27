@@ -50,6 +50,7 @@ class ShowAssemblyAction : AnAction() {
                     project,
                     sourcePath,
                     AssemblyComparisonData(
+                        sourcePath,
                         sourceName,
                         sourceText,
                         AssemblyPaneData(
@@ -93,7 +94,7 @@ class ShowAssemblyAction : AnAction() {
             showComparison(
                 project,
                 sourcePath,
-                AssemblyComparisonData(sourceName, sourceText, pane, "SASS unavailable: $sassFailure")
+                AssemblyComparisonData(sourcePath, sourceName, sourceText, pane, "SASS unavailable: $sassFailure")
             )
         })
     }

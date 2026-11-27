@@ -18,6 +18,7 @@ import java.io.File
 /**
  * Locates and runs external GPU toolchain binaries off the EDT.
  */
+@Suppress("TooManyFunctions")
 object GpuToolchain {
 
     private val LOG = Logger.getInstance(GpuToolchain::class.java)
@@ -35,6 +36,8 @@ object GpuToolchain {
     fun sanitizer(project: Project): String? =
         resolve(project, GpuDevSettings.getInstance().state.sanitizerPath, "compute-sanitizer", "cuda-memcheck")
     fun ncu(project: Project): String? = resolve(project, GpuDevSettings.getInstance().state.ncuPath, "ncu", "nvprof")
+    fun ncuForReports(project: Project): String? = resolve(project, GpuDevSettings.getInstance().state.ncuPath, "ncu")
+    fun nsys(project: Project): String? = resolve(project, "", "nsys")
     fun nvidiaSmi(project: Project): String? = resolve(project, "", "nvidia-smi")
 
     private fun resolve(project: Project, configuredPath: String, vararg names: String): String? =

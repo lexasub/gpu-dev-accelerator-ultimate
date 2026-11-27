@@ -1,7 +1,6 @@
 package com.gpudev.accelerator.cuda.sass
 
 import com.gpudev.accelerator.cuda.ptx.SourceLineReference
-
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -33,14 +32,22 @@ class SassSourceMapTest {
 
         assertEquals(
             listOf(
-                SourceLineReference(lines.indexOf("        /*0000*/ MOV R1, c[0x0][0x28] ;") + 1,
-                    "/remote/workspace/kernels/common/kernel.cu", 1),
-                SourceLineReference(lines.indexOf("        /*0010*/ S2R R2, SR_TID.X ;") + 1,
-                    "/remote/workspace/kernels/common/kernel.cu", 2),
-                SourceLineReference(lines.indexOf("        /*0020*/ MOV R3, 0x4 ;") + 1,
-                    "/remote/workspace/kernels/common/kernel.cu", 2),
-                SourceLineReference(lines.indexOf("        /*0030*/ EXIT ;") + 1,
-                    "/remote/workspace/kernels/common/kernel.cu", 3)
+                SourceLineReference(
+                    lines.indexOf("        /*0000*/ MOV R1, c[0x0][0x28] ;") + 1,
+                    "/remote/workspace/kernels/common/kernel.cu", 1, "_Z5probePf"
+                ),
+                SourceLineReference(
+                    lines.indexOf("        /*0010*/ S2R R2, SR_TID.X ;") + 1,
+                    "/remote/workspace/kernels/common/kernel.cu", 2, "_Z5probePf"
+                ),
+                SourceLineReference(
+                    lines.indexOf("        /*0020*/ MOV R3, 0x4 ;") + 1,
+                    "/remote/workspace/kernels/common/kernel.cu", 2, "_Z5probePf"
+                ),
+                SourceLineReference(
+                    lines.indexOf("        /*0030*/ EXIT ;") + 1,
+                    "/remote/workspace/kernels/common/kernel.cu", 3, "_Z5probePf"
+                )
             ),
             references
         )

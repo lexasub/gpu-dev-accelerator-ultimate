@@ -1,6 +1,14 @@
 package com.gpudev.accelerator.cuda.ptx
 
 import com.gpudev.accelerator.cuda.CudaFileType
+import com.gpudev.accelerator.profiling.ProfilerMetric
+import com.gpudev.accelerator.profiling.ProfilerMetricTableProjection
+import com.gpudev.accelerator.profiling.ProfilerReportAttachment
+import com.gpudev.accelerator.profiling.ProfilerReportContext
+import com.gpudev.accelerator.profiling.ProfilerReportKind
+import com.gpudev.accelerator.profiling.ProfilerReportProvider
+import com.gpudev.accelerator.profiling.MappedProfilerMetric
+import com.gpudev.accelerator.profiling.ProfilerLineMapper
 import com.intellij.diff.DiffContext
 import com.intellij.diff.DiffManager
 import com.intellij.diff.requests.ComponentDiffRequest
@@ -29,8 +37,13 @@ import java.awt.Font
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import javax.swing.BorderFactory
+import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComponent
+import javax.swing.JScrollPane
+import javax.swing.JTable
+import javax.swing.ListSelectionModel
+import javax.swing.table.AbstractTableModel
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JSplitPane
@@ -48,6 +61,7 @@ internal data class AssemblyPaneData(
 )
 
 internal data class AssemblyComparisonData(
+    val sourcePath: String,
     val sourceName: String,
     val sourceText: String,
     val initialPane: AssemblyPaneData,
@@ -109,6 +123,7 @@ private class AssemblyComparisonPanel(
     private val enabledOutputs = mutableSetOf(initialPane.kind)
     private val loadingOutputs = mutableSetOf<AssemblyOutputKind>()
     private val content = JPanel(BorderLayout())
+    private val footer = JPanel(BorderLayout())
     private val status = JLabel()
     private var lastUsedTabs = false
     private var disposed = false
@@ -116,6 +131,12 @@ private class AssemblyComparisonPanel(
 
     private val sassToggle = JCheckBox("SASS", initialPane.kind == AssemblyOutputKind.SASS)
     private val ptxToggle = JCheckBox("PTX", initialPane.kind == AssemblyOutputKind.PTX)
+    private val profilerControls = JPanel()
+    private val attachedReports = mutableMapOf<ProfilerReportKind, ProfilerReportAttachment>()
+    private var rawNcuMetrics: List<ProfilerMetric> = emptyList()
+    private var mappedNcuMetrics: List<MappedProfilerMetric> = emptyList()
+    private val providerButtons = mutableListOf<JButton>()
+    private var ncuMetricsTable: JTable? = null
     private val sourceMouseListener = object : EditorMouseListener {
         override fun mouseClicked(event: EditorMouseEvent) {
             if (event.isOverText) selectSourceLine(event.logicalPosition.line + 1)
@@ -135,10 +156,13 @@ private class AssemblyComparisonPanel(
         val toolbar = JPanel().apply {
             add(sassToggle)
             add(ptxToggle)
+            add(profilerControls)
         }
         add(toolbar, BorderLayout.NORTH)
         add(content, BorderLayout.CENTER)
-        add(status.apply { border = BorderFactory.createEmptyBorder(4, 8, 4, 8) }, BorderLayout.SOUTH)
+        footer.add(status.apply { border = BorderFactory.createEmptyBorder(4, 8, 4, 8) }, BorderLayout.NORTH)
+        add(footer, BorderLayout.SOUTH)
+        refreshProfilerControls()
         preferredSize = Dimension(1350, 700)
 
         sassToggle.addActionListener {
@@ -149,6 +173,7 @@ private class AssemblyComparisonPanel(
         }
         sourceEditor.addEditorMouseListener(sourceMouseListener)
         refreshSourceBaseHighlights()
+        refreshProfilerControls()
         rebuildContent()
         updateStatus(initialStatus)
         addComponentListener(object : ComponentAdapter() {
@@ -157,6 +182,120 @@ private class AssemblyComparisonPanel(
                 if (wantsTabs != lastUsedTabs) rebuildContent()
             }
         })
+    }
+
+    private fun refreshProfilerControls() {
+        profilerControls.removeAll()
+        providerButtons.clear()
+        ProfilerReportProvider.EP_NAME.extensionList.forEach { provider ->
+            val existing = attachedReports[provider.kind]
+            val button = JButton(existing?.let { "Replace ${provider.kind.title}…" } ?: provider.actionText)
+            button.addActionListener { attachReport(provider) }
+            providerButtons.add(button)
+            profilerControls.add(button)
+            if (existing != null) {
+                val remove = JButton("×")
+                remove.toolTipText = "Remove ${provider.kind.title} report"
+                remove.addActionListener {
+                    attachedReports.remove(provider.kind)
+                    if (provider.kind == ProfilerReportKind.NCU) {
+                        rawNcuMetrics = emptyList()
+                        mappedNcuMetrics = emptyList()
+                        footer.remove(ncuMetricsTable?.parent?.parent)
+                        ncuMetricsTable = null
+                    }
+                    updateProfilerHighlights()
+                    refreshProfilerControls()
+                }
+                profilerControls.add(remove)
+            }
+        }
+        profilerControls.revalidate()
+        profilerControls.repaint()
+    }
+
+    private fun attachReport(provider: ProfilerReportProvider) {
+        provider.attach(
+            ProfilerReportContext(
+                project = project,
+                sourcePath = data.sourcePath,
+                sourceName = sourceName,
+                sassReferences = outputEditors[AssemblyOutputKind.SASS]?.data?.references.orEmpty(),
+                ptxReferences = outputEditors[AssemblyOutputKind.PTX]?.data?.references.orEmpty(),
+                onAttachmentChanged = { kind, attachment ->
+                    if (attachment == null) attachedReports.remove(kind) else attachedReports[kind] = attachment
+                    if (kind == ProfilerReportKind.NCU) {
+                        rawNcuMetrics = attachment?.metrics.orEmpty()
+                        remapNcuMetrics()
+                        showNcuMetricTable()
+                        updateProfilerHighlights()
+                    }
+                    refreshProfilerControls()
+                },
+                onStatusMessage = ::updateStatus
+            )
+        )
+    }
+
+    private fun remapNcuMetrics() {
+        mappedNcuMetrics = ProfilerLineMapper.map(
+            data.sourcePath,
+            rawNcuMetrics,
+            outputEditors[AssemblyOutputKind.SASS]?.data?.references.orEmpty(),
+            outputEditors[AssemblyOutputKind.PTX]?.data?.references.orEmpty()
+        ) { remotePath -> com.gpudev.accelerator.tools.GpuToolchain.localPath(project, remotePath) }
+    }
+
+    private fun showNcuMetricTable() {
+        ncuMetricsTable?.let { table -> footer.remove(table.parent?.parent) }
+        ncuMetricsTable = null
+        if (mappedNcuMetrics.isEmpty()) {
+            footer.revalidate()
+            footer.repaint()
+            return
+        }
+        val rows = mappedNcuMetrics.filter { metric ->
+            metric.sourceLine != null || metric.sassOutputLines.isNotEmpty() || metric.ptxOutputLines.isNotEmpty()
+        }
+        if (rows.isEmpty()) return
+        val model = object : AbstractTableModel() {
+            override fun getRowCount(): Int = rows.size
+            override fun getColumnCount(): Int = ProfilerMetricTableProjection.columnCount
+            override fun getColumnName(column: Int): String = ProfilerMetricTableProjection.columnName(column)
+            override fun getValueAt(row: Int, column: Int): Any =
+                ProfilerMetricTableProjection.valueAt(rows[row].metric, rows[row].sourceLine, column)
+        }
+        val table = JTable(model).apply {
+            setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
+            setDefaultEditor(Any::class.java, null)
+            toolTipText = "Select a metric to highlight only its matching kernel and source line."
+            selectionModel.addListSelectionListener { event ->
+                if (event.valueIsAdjusting || selectedRow !in rows.indices) return@addListSelectionListener
+                highlightMetric(rows[selectedRow])
+            }
+        }
+        ncuMetricsTable = table
+        val scroll = JScrollPane(table).apply { preferredSize = Dimension(500, 130) }
+        footer.add(scroll, BorderLayout.SOUTH)
+        footer.revalidate()
+        footer.repaint()
+    }
+
+    private fun highlightMetric(metric: MappedProfilerMetric) {
+        clearActiveHighlights()
+        metric.sourceLine?.let { highlightActive(sourceEditor, it) }
+        metric.sassOutputLines.forEach { line ->
+            outputEditors[AssemblyOutputKind.SASS]?.let { pane -> highlightActive(pane.editor, line) }
+        }
+        metric.ptxOutputLines.forEach { line ->
+            outputEditors[AssemblyOutputKind.PTX]?.let { pane -> highlightActive(pane.editor, line) }
+        }
+    }
+
+    private fun updateProfilerHighlights() {
+        sourceBaseHighlighters.forEach(sourceEditor.markupModel::removeHighlighter)
+        sourceBaseHighlighters.clear()
+        refreshSourceBaseHighlights()
     }
 
     private fun editorPane(title: String, editor: JComponent): JPanel = JPanel(BorderLayout()).apply {
@@ -194,6 +333,9 @@ private class AssemblyComparisonPanel(
                 when (result) {
                     is AssemblyOutputLoadResult.Success -> {
                         outputEditors[kind] = OutputEditor(result.pane)
+                        remapNcuMetrics()
+                        showNcuMetricTable()
+                        updateProfilerHighlights()
                         refreshSourceBaseHighlights()
                         updateStatus(null)
                     }

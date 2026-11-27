@@ -12,6 +12,7 @@ object SassSourceMap {
     fun parse(disassembly: String): List<SourceLineReference> {
         val references = mutableListOf<SourceLineReference>()
         var inTextSection = false
+        var currentFunction: String? = null
         var sourceFile: String? = null
         var sourceLine: Int? = null
         disassembly.lineSequence().forEachIndexed { index, row ->
@@ -19,12 +20,15 @@ object SassSourceMap {
                 ?: SECTION_DIRECTIVE.find(row)?.groupValues?.get(1)
             if (sectionName != null) {
                 inTextSection = sectionName.startsWith("text.")
+                currentFunction = sectionName.takeIf { inTextSection }
+                    ?.removePrefix("text.")?.substringBefore(',')?.trim()
                 sourceFile = null
                 sourceLine = null
                 return@forEachIndexed
             }
             if (row.trimStart().startsWith(".text.") && row.trimEnd().endsWith(':')) {
                 inTextSection = true
+                currentFunction = row.trimStart().removePrefix(".text.").removeSuffix(":")
                 sourceFile = null
                 sourceLine = null
                 return@forEachIndexed
@@ -45,7 +49,7 @@ object SassSourceMap {
             if (opcode.startsWith('.')) return@forEachIndexed
             val file = sourceFile ?: return@forEachIndexed
             val line = sourceLine ?: return@forEachIndexed
-            references.add(SourceLineReference(index + 1, file, line))
+            references.add(SourceLineReference(index + 1, file, line, currentFunction))
         }
         return references
     }

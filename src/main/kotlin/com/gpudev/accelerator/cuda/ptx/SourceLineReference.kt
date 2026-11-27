@@ -1,7 +1,12 @@
 package com.gpudev.accelerator.cuda.ptx
 
 /** One generated assembly line correlated with an original source file and line. */
-data class SourceLineReference(val outputLine: Int, val sourceFile: String, val sourceLine: Int)
+data class SourceLineReference(
+    val outputLine: Int,
+    val sourceFile: String,
+    val sourceLine: Int,
+    val functionName: String? = null
+)
 
 typealias PtxLineReference = SourceLineReference
 
