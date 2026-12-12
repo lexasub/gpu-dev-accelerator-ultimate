@@ -4,8 +4,10 @@ import com.gpudev.accelerator.profiling.HotLineEntry
 import com.gpudev.accelerator.profiling.MappedProfilerMetric
 import com.gpudev.accelerator.profiling.ProfilerMetric
 import com.gpudev.accelerator.profiling.ProfilerMetricTableProjection
+import com.gpudev.accelerator.profiling.ProfilerReportKind
 import com.intellij.ui.JBColor
 import com.jakubjirak.gpudev.profilerui.model.NcuComparisonResult
+import com.jakubjirak.gpudev.profilerui.model.ProfilerReportHistoryEntry
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.awt.Font
@@ -24,10 +26,13 @@ internal class NcuReportPanel(
     private val onMetricSelected: (MappedProfilerMetric) -> Unit,
     private val onImport: () -> Unit,
     private val onCompare: () -> Unit,
-    private val onHotLineSelected: (HotLineEntry) -> Unit = {}
+    private val onHotLineSelected: (HotLineEntry) -> Unit = {},
+    recentReports: () -> List<ProfilerReportHistoryEntry> = { emptyList() },
+    onRecentSelected: (ProfilerReportHistoryEntry) -> Unit = {}
 ) : JPanel(BorderLayout()) {
     private val title = JLabel("Import an NCU report to inspect kernel metrics")
     private val importButton = JButton("Import NCU report…").apply { addActionListener { onImport() } }
+    private val recentButton = RecentReportsButton(ProfilerReportKind.NCU, recentReports, onRecentSelected)
     private val compareButton = JButton("Compare with report B…").apply {
         toolTipText = "Import a second NCU report and diff its kernel metrics against the current one."
         isEnabled = false
@@ -60,6 +65,7 @@ internal class NcuReportPanel(
         add(JPanel(BorderLayout()).apply {
             add(title, BorderLayout.CENTER)
             add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply {
+                add(recentButton)
                 add(importButton)
                 add(compareButton)
             }, BorderLayout.EAST)

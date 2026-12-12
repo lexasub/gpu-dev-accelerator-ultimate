@@ -6,6 +6,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.ui.content.ContentFactory
+import com.jakubjirak.gpudev.profilerui.model.ProfilerReportHistoryEntry
 import java.awt.BorderLayout
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -14,6 +15,9 @@ import javax.swing.JTabbedPane
 class ProfilerToolWindowFactory : ToolWindowFactory {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
         val service = ProfilerUiService.getInstance(project)
+        val history = ProfilerReportHistoryService.getInstance(project)
+        val recentReports = { history.entries() }
+        val openRecent: (ProfilerReportHistoryEntry) -> Unit = { entry -> reopenRecentReport(project, entry) }
         val ncu = NcuReportPanel(
             onMetricSelected = { metric -> service.showMappedMetric(metric) },
             onImport = { importNcuReport(project) },
@@ -24,14 +28,18 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
                     service.currentMappedNcuSourcePath(),
                     entry.sourceLine
                 )
-            }
+            },
+            recentReports = recentReports,
+            onRecentSelected = openRecent
         ).apply {
             showReport(service.currentNcu(), service.currentMappedNcuMetrics())
             showComparison(service.currentNcuComparison())
         }
         val nsys = NsysTimelinePanel(
             onKernelSelected = { event -> service.showKernelEvent(event) },
-            onImport = { importNsysReport(project) }
+            onImport = { importNsysReport(project) },
+            recentReports = recentReports,
+            onRecentSelected = openRecent
         ).apply { showReport(service.currentNsys()) }
         val empty = JPanel(BorderLayout()).apply {
             add(JLabel("Import an NCU or NSYS report from the GPU Dev > Profiler menu.", JLabel.CENTER))

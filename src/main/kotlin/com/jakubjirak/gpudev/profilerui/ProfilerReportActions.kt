@@ -1,6 +1,12 @@
 package com.jakubjirak.gpudev.profilerui
 
+import com.gpudev.accelerator.profiling.ProfilerReportKind
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.jakubjirak.gpudev.profilerui.model.ProfilerReportHistory
+import com.jakubjirak.gpudev.profilerui.model.ProfilerReportHistoryEntry
+import com.jakubjirak.gpudev.profilerui.model.ProfilerReportReopenDecision
+import java.io.File
 
 internal fun importNcuReport(project: Project) {
     val report = chooseReport(project, "ncu-rep", "Import Nsight Compute Report") ?: return
@@ -32,4 +38,45 @@ internal fun importNsysReport(project: Project) {
         onComplete = {},
         onFailure = { message -> if (message != null) ProfilerUiService.getInstance(project).showMessage(message) }
     )
+}
+
+/**
+ * Re-imports a remembered report through the normal import path.
+ *
+ * A missing file never becomes a dead link: it is reported and the entry is dropped from the
+ * project history. A file that exists but has since become unreadable is handled the same way.
+ */
+internal fun reopenRecentReport(project: Project, entry: ProfilerReportHistoryEntry) {
+    val service = ProfilerUiService.getInstance(project)
+    when (val decision = ProfilerReportHistory.reopenDecision(entry) { File(it).isFile }) {
+        is ProfilerReportReopenDecision.Missing -> {
+            ProfilerReportHistoryService.getInstance(project).remove(entry.path)
+            service.showMessage("${decision.message}. Removed it from Recent reports.")
+        }
+        is ProfilerReportReopenDecision.Reopen -> {
+            val file = LocalFileSystem.getInstance().refreshAndFindFileByPath(decision.entry.path)
+            if (file == null) {
+                ProfilerReportHistoryService.getInstance(project).remove(entry.path)
+                service.showMessage(
+                    "Report file is no longer readable: ${decision.entry.path}. Removed it from Recent reports."
+                )
+                return
+            }
+            when (decision.entry.kind) {
+                ProfilerReportKind.NCU -> service.importNcuAsync(
+                    context = null,
+                    report = file,
+                    openDetails = true,
+                    onComplete = {},
+                    onFailure = { message -> if (message != null) service.showMessage(message) }
+                )
+                ProfilerReportKind.NSYS -> service.importNsysAsync(
+                    context = null,
+                    report = file,
+                    onComplete = {},
+                    onFailure = { message -> if (message != null) service.showMessage(message) }
+                )
+            }
+        }
+    }
 }

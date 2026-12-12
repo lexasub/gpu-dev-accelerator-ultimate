@@ -1,11 +1,14 @@
 package com.jakubjirak.gpudev.profilerui
 
+import com.gpudev.accelerator.profiling.ProfilerReportKind
 import com.jakubjirak.gpudev.profilerui.model.NsysAggregates
 import com.jakubjirak.gpudev.profilerui.model.NsysEvent
 import com.jakubjirak.gpudev.profilerui.model.NsysEventKind
 import com.jakubjirak.gpudev.profilerui.model.NsysReportModel
+import com.jakubjirak.gpudev.profilerui.model.ProfilerReportHistoryEntry
 import java.awt.BorderLayout
 import java.awt.Dimension
+import java.awt.FlowLayout
 import java.util.Locale
 import javax.swing.BorderFactory
 import javax.swing.JButton
@@ -22,10 +25,13 @@ import javax.swing.table.AbstractTableModel
 
 internal class NsysTimelinePanel(
     private val onKernelSelected: (NsysEvent) -> Unit,
-    private val onImport: () -> Unit
+    private val onImport: () -> Unit,
+    recentReports: () -> List<ProfilerReportHistoryEntry> = { emptyList() },
+    onRecentSelected: (ProfilerReportHistoryEntry) -> Unit = {}
 ) : JPanel(BorderLayout()) {
     private val header = JLabel("Import an NSYS report to explore CPU/GPU activity")
     private val importButton = JButton("Import NSYS report…").apply { addActionListener { onImport() } }
+    private val recentButton = RecentReportsButton(ProfilerReportKind.NSYS, recentReports, onRecentSelected)
     private val detail = JLabel("Select an event to inspect exact timing and identity.")
     private val model = NsysEventTableModel(emptyList())
     private val table = JTable(model)
@@ -54,7 +60,10 @@ internal class NsysTimelinePanel(
         }
         val top = JPanel(BorderLayout()).apply {
             add(header, BorderLayout.CENTER)
-            add(importButton, BorderLayout.EAST)
+            add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply {
+                add(recentButton)
+                add(importButton)
+            }, BorderLayout.EAST)
             add(controls, BorderLayout.SOUTH)
         }
         val timeline = JScrollPane(canvas).apply { preferredSize = Dimension(900, 330) }

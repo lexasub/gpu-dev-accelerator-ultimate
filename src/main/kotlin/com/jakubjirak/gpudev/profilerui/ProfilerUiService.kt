@@ -70,6 +70,7 @@ class ProfilerUiService(private val project: Project) {
                     "${imported.model.metrics.size} kernel metric(s); " +
                         "${imported.sourceMappedMetrics.size} source-correlated metric(s)"
                 )
+                recordHistory(report.path, ProfilerReportKind.NCU, attachment.summary)
                 onComplete(attachment)
                 notifyListeners()
                 if (openDetails) showNcu(imported)
@@ -119,6 +120,12 @@ class ProfilerUiService(private val project: Project) {
             )
             ApplicationManager.getApplication().invokeLater {
                 ncuComparison = comparison
+                recordHistory(
+                    candidate.path,
+                    ProfilerReportKind.NCU,
+                    "comparison candidate vs ${baseline.model.reportName} · " +
+                        "${imported.model.metrics.size} kernel metric(s)"
+                )
                 notifyListeners()
                 onComplete(comparison)
             }
@@ -147,6 +154,7 @@ class ProfilerUiService(private val project: Project) {
                     report.name,
                     summary = "${imported.model.events.size} event(s), ${imported.model.tracks.size} track(s)"
                 )
+                recordHistory(report.path, ProfilerReportKind.NSYS, attachment.summary)
                 onComplete(attachment)
                 showNsys(imported)
             }
@@ -213,6 +221,11 @@ class ProfilerUiService(private val project: Project) {
 
     fun addListener(listener: () -> Unit) { listeners.add(listener) }
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
+
+    /** Best-effort: a missing project service (lightweight contexts) must never break an import. */
+    private fun recordHistory(path: String, kind: ProfilerReportKind, summary: String?) {
+        runCatching { ProfilerReportHistoryService.getInstance(project).record(path, kind, summary) }
+    }
 
     fun showMessage(message: String) {
         lastMessage = message
