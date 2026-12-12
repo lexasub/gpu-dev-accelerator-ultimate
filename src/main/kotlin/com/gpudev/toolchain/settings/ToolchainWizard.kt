@@ -11,6 +11,7 @@ import com.gpudev.toolchain.nvcc.CudaToolkitPaths
 import com.gpudev.toolchain.vulkan.VulkanToolkitPaths
 import com.gpudev.toolchain.diag.ToolchainWizardProbe
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
@@ -541,7 +542,10 @@ internal class ToolchainWizard(
                         WizardProbeOutcome.failed(it.message ?: it.javaClass.simpleName)
                     }
                 try {
-                    ApplicationManager.getApplication().invokeLater {
+                    // The wizard is a modal dialog: WITHOUT ModalityState.any() the default
+                    // NON_MODAL state would defer this runnable until the dialog closes, leaving
+                    // the UI in "Probing…" with a live worker that already finished.
+                    ApplicationManager.getApplication().invokeLater({
                         if (isDisposed) return@invokeLater
                         // The controls are restored on every path; only the result is generation-gated.
                         val completion = probe.complete(generation)
@@ -561,7 +565,7 @@ internal class ToolchainWizard(
                                 "missingRequired=${outcome.missingRequired.size}"
                         )
                         applyProbe(outcome, key)
-                    }
+                    }, ModalityState.any())
                 } catch (e: Exception) {
                     LOG.warn("Probe completion could not be scheduled: generation=$generation", e)
                 }

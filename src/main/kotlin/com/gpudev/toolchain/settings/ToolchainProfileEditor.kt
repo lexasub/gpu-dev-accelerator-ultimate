@@ -19,6 +19,7 @@ import com.gpudev.toolchain.diag.ToolchainWizardProbe
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
@@ -401,7 +402,9 @@ internal class ToolchainProfileEditor {
                     ArchDetectionOutcome.Failed(it.message ?: it.javaClass.simpleName)
                 }
             try {
-                ApplicationManager.getApplication().invokeLater {
+                // Same modal-dialog rule as the wizard: the editor dialog stays open while the
+                // detection runs, so the completion must be dispatched with ModalityState.any().
+                ApplicationManager.getApplication().invokeLater({
                     // Controls are restored on every path; only the outcome is generation-gated.
                     val completion = archProbe.complete(generation)
                     if (!completion.applyResult) {
@@ -419,7 +422,7 @@ internal class ToolchainProfileEditor {
                             "outcome=${outcome::class.simpleName}"
                     )
                     applyDetection(profileId, outcome)
-                }
+                }, ModalityState.any())
             } catch (e: Exception) {
                 LOG.warn("Detection completion could not be scheduled: generation=$generation", e)
             }
