@@ -64,7 +64,8 @@ object OccupancyCalculator {
         return if (index >= 0) index else 0
     }
 
-    private fun computeCapabilityOf(arch: String): String? {
+    @Suppress("ReturnCount")
+    fun computeCapabilityOf(arch: String): String? {
         val normalized = arch.trim().lowercase()
             .removePrefix("-arch=")
             .removePrefix("compute_")
