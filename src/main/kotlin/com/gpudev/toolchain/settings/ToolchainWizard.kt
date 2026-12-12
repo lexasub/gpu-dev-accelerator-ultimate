@@ -4,6 +4,7 @@
  */
 package com.gpudev.toolchain.settings
 
+import com.gpudev.toolchain.diag.ProbeCommandPreview
 import com.gpudev.toolchain.diag.WizardProbeOutcome
 import com.gpudev.toolchain.nvcc.CudaToolkitPaths
 import com.gpudev.toolchain.diag.ToolchainWizardProbe
@@ -40,6 +41,7 @@ import javax.swing.JRadioButton
 import javax.swing.JSpinner
 import javax.swing.ListCellRenderer
 import javax.swing.SpinnerNumberModel
+import javax.swing.Timer
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
@@ -113,8 +115,9 @@ internal class ToolchainWizard(
 
     private var steps: List<WizardStep> = ToolchainWizardLogic.stepsFor(ToolchainKind.LOCAL)
     private var index = 0
-    private var busy = false
-    private var probeGeneration = 0
+    /** UI state of the in-flight or last probe; see [ProbeUiState]. */
+    private var probe = ProbeUiState()
+    private var probeTimer: Timer? = null
     private var detection: WizardProbeOutcome? = null
     private var probedKey: String? = null
     private var archPrompted = false
@@ -184,7 +187,8 @@ internal class ToolchainWizard(
     }
 
     override fun dispose() {
-        probeGeneration++
+        stopProbeTimer()
+        probe = probe.cancel()
         super.dispose()
     }
 
@@ -219,7 +223,7 @@ internal class ToolchainWizard(
     }
 
     private fun connectionCard(): JComponent {
-        probeButton.addActionListener { startProbe() }
+        probeButton.addActionListener { onProbeButton() }
         probeStatus.font = JBUI.Fonts.smallFont()
         progress.isIndeterminate = true
         progress.isVisible = false
@@ -286,7 +290,7 @@ internal class ToolchainWizard(
     }
 
     private fun detectionCard(): JComponent {
-        detectButton.addActionListener { startProbe() }
+        detectButton.addActionListener { onProbeButton() }
         chooseArchButton.addActionListener { chooseArch() }
         detectionArea.isEditable = false
         detectionArea.lineWrap = true
@@ -411,11 +415,14 @@ internal class ToolchainWizard(
         detection = null
         probedKey = null
         archPrompted = false
-        probeGeneration++
-        busy = false
-        progress.isVisible = false
+        // A different location invalidates an in-flight probe: its late result is dropped.
+        probe = ProbeUiState()
+        stopProbeTimer()
+        probeButton.text = PROBE_LABEL
+        detectButton.text = DETECT_LABEL
         probeButton.isEnabled = true
         detectButton.isEnabled = true
+        progress.isVisible = false
         probeStatus.text = ""
         detectionArea.text = NO_PROBE
         warningLabel.text = ""
@@ -435,8 +442,13 @@ internal class ToolchainWizard(
 
     // ---------------------------------------------------------------- probing
 
+    /** One button toggles between starting a probe and abandoning a running one. */
+    private fun onProbeButton() {
+        if (probe.isRunning) cancelProbe() else startProbe()
+    }
+
     private fun startProbe() {
-        if (busy) return
+        if (probe.isRunning) return
         syncAll()
         val problem = ToolchainWizardLogic.connectionProblem(profile)
         if (problem != null) {
@@ -447,32 +459,42 @@ internal class ToolchainWizard(
         val snapshot = profile.deepCopy()
         val key = connectionKey(snapshot)
         val project = projectForOverride() ?: openProjects.firstOrNull()
-        val generation = ++probeGeneration
+        val command = ProbeCommandPreview.wizard(snapshot)?.display
+        probe = probe.start(
+            ToolchainWizardProbe.targetLabel(snapshot),
+            command,
+            System.currentTimeMillis()
+        )
+        val generation = probe.generation
         setErrorText(null)
-        busy = true
-        setProbeControls(enabled = false)
-        progress.isVisible = true
-        probeStatus.text = html("Probing ${ToolchainWizardProbe.targetLabel(profile)}…")
-        detectionArea.text = "Probing ${ToolchainWizardProbe.targetLabel(profile)}…"
+        renderProbe()
         ApplicationManager.getApplication().executeOnPooledThread {
             val outcome = runCatching { ToolchainWizardProbe.run(snapshot, project) }
                 .getOrElse { WizardProbeOutcome.failed(it.message ?: it.javaClass.simpleName) }
             ApplicationManager.getApplication().invokeLater {
-                if (isDisposed || generation != probeGeneration) return@invokeLater
-                busy = false
-                setProbeControls(enabled = true)
-                progress.isVisible = false
-                applyProbe(outcome, key)
+                if (isDisposed) return@invokeLater
+                // The controls are restored on every path; only the result is generation-gated.
+                val completion = probe.complete(generation)
+                probe = completion.state
+                renderProbe()
+                if (completion.applyResult) applyProbe(outcome, key)
             }
         }
+    }
+
+    /** Restores the UI immediately; the pooled thread finishes harmlessly and is ignored. */
+    private fun cancelProbe() {
+        if (!probe.isRunning) return
+        probe = probe.cancel()
+        renderProbe()
     }
 
     private fun applyProbe(outcome: WizardProbeOutcome, key: String) {
         if (key != connectionKey(profile)) {
             detection = null
             probedKey = null
-            probeStatus.text = html("Connection settings changed while probing; test again.")
-            renderDetection()
+            probe = probe.withNotice(ProbeUiState.SUPERSEDED_NOTICE)
+            renderProbe()
             return
         }
         detection = outcome
@@ -490,13 +512,29 @@ internal class ToolchainWizard(
         maybePromptArch()
     }
 
-    private fun renderDetection() {
+    /** Renders progress, labels and enablement from [probe] alone; safe to call any time. */
+    private fun renderProbe(nowMillis: Long = System.currentTimeMillis()) {
+        val running = probe.isRunning
+        probeButton.text = if (running) CANCEL_LABEL else PROBE_LABEL
+        detectButton.text = if (running) CANCEL_LABEL else DETECT_LABEL
+        probeButton.isEnabled = true
+        detectButton.isEnabled = true
+        progress.isVisible = running
+        probeStatus.text = probe.statusText(nowMillis).takeIf(String::isNotBlank)?.let(::html).orEmpty()
+        renderDetection(nowMillis)
+        if (running) ensureProbeTimer() else stopProbeTimer()
+    }
+
+    private fun renderDetection(nowMillis: Long = System.currentTimeMillis()) {
         val outcome = detection
-        detectionArea.text = when {
-            busy -> "Probing ${ToolchainWizardProbe.targetLabel(profile)}…"
-            outcome == null -> NO_PROBE
-            else -> ToolchainWizardProbe.summarize(outcome)
-        }
+        setDetectionText(
+            when {
+                probe.isRunning -> probingText(nowMillis)
+                outcome != null -> ToolchainWizardProbe.summarize(outcome)
+                probe.notice != null -> noticeText(probe.notice.orEmpty())
+                else -> NO_PROBE
+            }
+        )
         warningLabel.text = outcome
             ?.let(ToolchainWizardLogic::probeWarning)
             ?.let { html(it) }
@@ -507,7 +545,55 @@ internal class ToolchainWizard(
                 ?.let { ToolchainWizardLogic.archHint(profile, it.devices) }
                 .orEmpty()
         )
-        chooseArchButton.isEnabled = !busy && (outcome?.archChoices?.size ?: 0) > 1
+        chooseArchButton.isEnabled = !probe.isRunning && (outcome?.archChoices?.size ?: 0) > 1
+    }
+
+    /** Progress text for the detection area: target, elapsed seconds, and the exact command. */
+    private fun probingText(nowMillis: Long): String = buildString {
+        append("Probing ").append(probe.target).append('…')
+        if (probe.showsElapsed(nowMillis)) {
+            append(' ').append(probe.elapsedSeconds(nowMillis)).append(" s")
+        }
+        probe.command?.let {
+            appendLine()
+            appendLine()
+            append(it)
+        }
+        appendLine()
+        appendLine()
+        append("Cancel stops waiting here; the command may still finish on the target.")
+    }
+
+    /** Superseded/cancelled explanation that keeps the last probed command diagnosable. */
+    private fun noticeText(notice: String): String = buildString {
+        append(notice)
+        probe.command?.let {
+            appendLine()
+            appendLine()
+            appendLine("Command (last probe):")
+            append(it)
+        }
+    }
+
+    /** Re-renders at most once per second while probing so the elapsed time stays live. */
+    private fun ensureProbeTimer() {
+        if (probeTimer != null) return
+        probeTimer = Timer(WATCHDOG_TICK_MILLIS) {
+            if (!isDisposed) renderProbe()
+        }.apply { start() }
+    }
+
+    private fun stopProbeTimer() {
+        probeTimer?.stop()
+        probeTimer = null
+    }
+
+    /** Writes the detection area only when the text really changed, preserving the caret. */
+    private fun setDetectionText(text: String) {
+        if (detectionArea.text == text) return
+        val caret = detectionArea.caretPosition.coerceAtMost(text.length)
+        detectionArea.text = text
+        detectionArea.caretPosition = caret
     }
 
     private fun maybePromptArch() {
@@ -545,16 +631,6 @@ internal class ToolchainWizard(
         profile.gpuArch = arch
         archField.text = arch
         renderDetection()
-    }
-
-    private fun setProbeControls(enabled: Boolean) {
-        probeButton.isEnabled = enabled
-        detectButton.isEnabled = enabled
-        if (enabled) {
-            updateEnablement()
-        } else {
-            chooseArchButton.isEnabled = false
-        }
     }
 
     private fun confirmMissingTools(warning: String): Boolean = Messages.showYesNoDialog(
@@ -700,7 +776,7 @@ internal class ToolchainWizard(
         localRootField.isEnabled = prefix
         remoteRootField.isEnabled = prefix
         caseSensitiveBox.isEnabled = prefix
-        chooseArchButton.isEnabled = !busy && (detection?.archChoices?.size ?: 0) > 1
+        chooseArchButton.isEnabled = !probe.isRunning && (detection?.archChoices?.size ?: 0) > 1
     }
 
     private fun connectionNoteText(kind: ToolchainKind): String = when (kind) {
@@ -879,6 +955,10 @@ internal class ToolchainWizard(
     private companion object {
         const val WIDTH = 600
         const val INDENT = 26
+        const val PROBE_LABEL = "Test connection"
+        const val DETECT_LABEL = "Detect now"
+        const val CANCEL_LABEL = "Cancel"
+        const val WATCHDOG_TICK_MILLIS = 1_000
         const val NO_PROBE =
             "No probe yet. Test the connection or press Detect now to read tool versions, " +
                 "the GPU name and its compute capability."

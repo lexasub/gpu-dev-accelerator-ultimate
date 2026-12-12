@@ -10,6 +10,7 @@ import com.intellij.openapi.project.Project
 import com.gpudev.toolchain.ToolchainResolver
 import com.gpudev.toolchain.diag.ToolchainArchDetection
 import com.gpudev.toolchain.diag.ToolchainDiagnostics
+import com.gpudev.toolchain.exec.ExecutedCommandLine
 import com.gpudev.toolchain.exec.LocalToolExecutionAdapter
 import com.gpudev.toolchain.exec.RemoteToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolExecutionAdapter
@@ -25,20 +26,23 @@ import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
  *
  * [detail] is the connection line: a short "Connected to ..." on success, or the ssh error text
  * (first meaningful stderr line, timeout, ...) on failure. When [connected] is false, [probes],
- * [devices] and [archChoices] are empty because nothing could be run.
+ * [devices] and [archChoices] are empty because nothing could be run. [executedCommand] is the
+ * exact connection-check line that ran (already redacted), when a process was started.
  */
 internal data class WizardProbeOutcome(
     val connected: Boolean,
     val detail: String,
     val probes: List<ToolProbe> = emptyList(),
     val devices: List<GpuDevice> = emptyList(),
-    val archChoices: List<DetectedGpu> = emptyList()
+    val archChoices: List<DetectedGpu> = emptyList(),
+    val executedCommand: ExecutedCommandLine? = null
 ) {
     /** Probes of tools the toolchain cannot work without (currently nvcc). */
     val missingRequired: List<ToolProbe> get() = probes.filter { it.required && !it.ok }
 
     companion object {
-        fun failed(detail: String): WizardProbeOutcome = WizardProbeOutcome(false, detail)
+        fun failed(detail: String, executedCommand: ExecutedCommandLine? = null): WizardProbeOutcome =
+            WizardProbeOutcome(false, detail, executedCommand = executedCommand)
     }
 }
 
@@ -94,13 +98,18 @@ internal object ToolchainWizardProbe {
         val setup = setupFor(profile, project)
         val adapter = setup.adapter
             ?: return WizardProbeOutcome.failed(setup.problem ?: "No execution backend is available.")
+        var connectionCommand: ExecutedCommandLine? = null
         if (profile.kind != ToolchainKind.LOCAL) {
             val timeoutMs = connectTimeoutMs(profile)
             val connection = runCatching {
                 adapter.execute(ToolInvocation(listOf("true")), timeoutMs, transferFiles = false)
             }.getOrElse { ToolResult(-1, "", it.message ?: it.javaClass.simpleName, false) }
+            connectionCommand = connection.executedCommand
             if (!connection.success) {
-                return WizardProbeOutcome.failed(connectionFailure(connection, timeoutMs))
+                return WizardProbeOutcome.failed(
+                    connectionFailure(connection, timeoutMs),
+                    connection.executedCommand
+                )
             }
         }
         val probes = TOOLS.map { probeTool(adapter, profile, it) }
@@ -110,7 +119,8 @@ internal object ToolchainWizardProbe {
             detail = "Connected to ${setup.where}",
             probes = probes + smi.probe,
             devices = smi.devices,
-            archChoices = smi.archChoices
+            archChoices = smi.archChoices,
+            executedCommand = connectionCommand
         )
     }
 
@@ -135,9 +145,17 @@ internal object ToolchainWizardProbe {
 
     /** Human-readable detection summary for the wizard's read-only text area. Pure. */
     fun summarize(outcome: WizardProbeOutcome): String {
-        if (!outcome.connected) return "Connection failed\n\n${outcome.detail}"
+        if (!outcome.connected) {
+            return buildString {
+                appendLine("Connection failed")
+                appendLine()
+                appendLine(outcome.detail)
+                appendCommand(outcome.executedCommand)
+            }.trimEnd()
+        }
         return buildString {
             appendLine(outcome.detail)
+            appendCommand(outcome.executedCommand)
             if (outcome.probes.isNotEmpty()) {
                 appendLine()
                 appendLine("Tools")
@@ -158,6 +176,15 @@ internal object ToolchainWizardProbe {
                 appendLine("  nvidia-smi reported no devices (driver missing or no GPU visible)")
             }
         }.trimEnd()
+    }
+
+    /** Appends the exact line that ran, so a failed or slow probe can be reproduced verbatim. */
+    private fun StringBuilder.appendCommand(command: ExecutedCommandLine?) {
+        if (command == null) return
+        appendLine()
+        appendLine()
+        appendLine("Command (${command.origin.label}):")
+        append(command.text)
     }
 
     private fun setupFor(profile: ToolchainProfile, project: Project?): Setup = when (profile.kind) {

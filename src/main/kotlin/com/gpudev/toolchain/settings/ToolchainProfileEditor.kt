@@ -8,10 +8,13 @@ import com.gpudev.toolchain.diag.ArchDetectionOutcome
 import com.gpudev.toolchain.nvcc.CudaTool
 import com.gpudev.toolchain.nvcc.CudaToolkitPaths
 import com.gpudev.toolchain.diag.DetectedGpu
+import com.gpudev.toolchain.diag.ProbeCommand
+import com.gpudev.toolchain.diag.ProbeCommandPreview
 import com.gpudev.toolchain.exec.EnvironmentVariables
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.diag.ToolchainArchDetection
 import com.gpudev.toolchain.diag.ToolchainArchDetector
+import com.gpudev.toolchain.diag.ToolchainWizardProbe
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
@@ -33,6 +36,7 @@ import com.intellij.util.ui.FormBuilder
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import java.awt.Dimension
+import java.awt.Font
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JList
@@ -40,6 +44,7 @@ import javax.swing.JPanel
 import javax.swing.JSpinner
 import javax.swing.ListCellRenderer
 import javax.swing.SpinnerNumberModel
+import javax.swing.Timer
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 
@@ -62,7 +67,11 @@ internal class ToolchainProfileEditor {
     private val cudaDerivationLabel = JBLabel()
     private val archField = JBTextField()
     private val detectArchButton = JButton("Detect…")
+    private val cancelArchButton = JButton("Cancel")
     private val archStatusLabel = JBLabel()
+    private val archCommandArea = JBTextArea()
+    private var archProbe = ProbeUiState()
+    private var archTimer: Timer? = null
     private var loadedProfileId: String? = null
     private val flagsField = JBTextField()
     private val presetCombo = ComboBox(NvccBuildPreset.values())
@@ -102,8 +111,23 @@ internal class ToolchainProfileEditor {
         archField.toolTipText = "e.g. sm_86 — passed as -arch=<value>; empty = nvcc default"
         detectArchButton.toolTipText =
             "Ask this profile's machine for its GPU compute capability (nvidia-smi) and fill -arch"
-        detectArchButton.addActionListener { startArchDetection() }
+        detectArchButton.addActionListener { onDetectArchButton() }
+        cancelArchButton.toolTipText =
+            "Stop waiting for detection; the command may still finish on the target"
+        cancelArchButton.isVisible = false
+        cancelArchButton.addActionListener { cancelArchDetection() }
         archStatusLabel.font = JBUI.Fonts.smallFont()
+        archCommandArea.apply {
+            isEditable = false
+            lineWrap = true
+            wrapStyleWord = true
+            rows = 2
+            isOpaque = false
+            isVisible = false
+            font = JBUI.Fonts.create(Font.MONOSPACED, JBUI.scaleFontSize(12f).toInt())
+            toolTipText =
+                "The exact command Detect now runs; select and copy it to reproduce a slow probe"
+        }
         flagsField.toolTipText =
             "Extra flags appended after the preset flags, e.g. -DNDEBUG --use_fast_math; later flags win"
         presetCombo.toolTipText = NvccBuildPreset.values().joinToString(" | ") {
@@ -135,6 +159,13 @@ internal class ToolchainProfileEditor {
         loadedProfileId = profile.id
         archStatusLabel.text = ""
         archStatusLabel.toolTipText = null
+        // Loading another row orphans an in-flight detection: its result must not land in this row.
+        archProbe = if (archProbe.isRunning) {
+            archProbe.supersede("Detection superseded — detect again.")
+        } else {
+            ProbeUiState()
+        }
+        stopArchTimer()
         idLabel.text = profile.id
         nameField.text = profile.name
         kindCombo.selectedItem = profile.kind
@@ -166,6 +197,8 @@ internal class ToolchainProfileEditor {
         updateEnablement()
         updateCudaDerivationPreview()
         updateEnvironmentStatus()
+        renderArchProbe()
+        setArchCommand(ProbeCommandPreview.archDetection(previewProfile()))
     }
 
     fun save(profile: ToolchainProfile) {
@@ -277,10 +310,16 @@ internal class ToolchainProfileEditor {
      * Asks the edited profile's machine (not the active one) for its compute capability.
      *
      * The probe runs on a pooled thread and comes back to the EDT, so an unreachable host never
-     * freezes Settings; failures are reported instead of silently doing nothing.
+     * freezes Settings. The "Detecting…" state is owned by [ProbeUiState]: completion, cancel and a
+     * profile switch all restore the button and status, regardless of the generation.
      */
+    private fun onDetectArchButton() {
+        if (archProbe.isRunning) cancelArchDetection() else startArchDetection()
+    }
+
     private fun startArchDetection() {
         val profile = detectionProfile()
+        val preview = ProbeCommandPreview.archDetection(profile)
         val project = activeProjectFor(profile.id)
         val reason = ToolchainArchDetection.availabilityReason(profile, clionProfileActive = project != null)
         if (reason != null) {
@@ -289,19 +328,70 @@ internal class ToolchainProfileEditor {
             return
         }
         val profileId = profile.id
-        detectArchButton.isEnabled = false
-        showStatus("Detecting…")
+        archProbe = archProbe.start(
+            ToolchainWizardProbe.targetLabel(profile),
+            preview?.display,
+            System.currentTimeMillis()
+        )
+        val generation = archProbe.generation
+        setArchCommand(preview)
+        renderArchProbe()
         ApplicationManager.getApplication().executeOnPooledThread {
             val outcome = runCatching { ToolchainArchDetector.detect(profile, project) }
                 .getOrElse { ArchDetectionOutcome.Failed(it.message ?: it.javaClass.simpleName) }
-            ApplicationManager.getApplication().invokeLater { applyDetection(profileId, outcome) }
+            ApplicationManager.getApplication().invokeLater {
+                // Controls are restored on every path; only the outcome is generation-gated.
+                val completion = archProbe.complete(generation)
+                archProbe = completion.state
+                renderArchProbe()
+                if (completion.applyResult) applyDetection(profileId, outcome)
+            }
         }
     }
 
+    /** Restores the button and status immediately; the pooled thread is ignored when it finishes. */
+    private fun cancelArchDetection() {
+        if (!archProbe.isRunning) return
+        archProbe = archProbe.cancel()
+        renderArchProbe()
+    }
+
+    /** Stops the elapsed-time ticker and drops any in-flight detection; called when Settings closes. */
+    fun dispose() {
+        stopArchTimer()
+        archProbe = archProbe.cancel()
+    }
+
+    private fun renderArchProbe(nowMillis: Long = System.currentTimeMillis()) {
+        val running = archProbe.isRunning
+        detectArchButton.isEnabled = !running
+        cancelArchButton.isVisible = running
+        archStatusLabel.text = archProbe.statusText(nowMillis).ifBlank { archProbe.notice.orEmpty() }
+        if (running) ensureArchTimer() else stopArchTimer()
+    }
+
+    private fun setArchCommand(preview: ProbeCommand?) {
+        archCommandArea.text = preview?.display.orEmpty()
+        archCommandArea.isVisible = preview != null
+    }
+
+    /** Re-renders once per second while detecting so elapsed seconds stay live. */
+    private fun ensureArchTimer() {
+        if (archTimer != null) return
+        archTimer = Timer(WATCHDOG_TICK_MILLIS) { renderArchProbe() }.apply { start() }
+    }
+
+    private fun stopArchTimer() {
+        archTimer?.stop()
+        archTimer = null
+    }
+
     private fun applyDetection(profileId: String, outcome: ArchDetectionOutcome) {
-        detectArchButton.isEnabled = true
         // The user switched profiles while the probe was in flight: never write into another row.
-        if (loadedProfileId != profileId) return
+        if (loadedProfileId != profileId) {
+            showStatus(ProbeUiState.SUPERSEDED_NOTICE)
+            return
+        }
         when (outcome) {
             is ArchDetectionOutcome.Unavailable -> {
                 showStatus("Detection unavailable")
@@ -382,7 +472,10 @@ internal class ToolchainProfileEditor {
     }
 
     private fun archRow(): JComponent =
-        JBUI.Panels.simplePanel(8, 0).addToCenter(archField).addToRight(detectArchButton)
+        JBUI.Panels.simplePanel(8, 0)
+            .addToCenter(archField)
+            .addToRight(detectArchButton)
+            .addToRight(cancelArchButton)
 
     private fun build(): JComponent = FormBuilder.createFormBuilder()
         .addLabeledComponent("Profile id:", idLabel)
@@ -401,6 +494,7 @@ internal class ToolchainProfileEditor {
         .addLabeledComponent("cuda-gdb path:", cudaGdbField)
         .addLabeledComponent("GPU architecture (-arch):", archRow())
         .addComponentToRightColumn(archStatusLabel)
+        .addComponentToRightColumn(archCommandArea)
         .addLabeledComponent("Build preset:", presetCombo)
         .addLabeledComponent("Extra nvcc flags:", flagsField)
         .addComponent(TitledSeparator("Environment"))
@@ -459,4 +553,8 @@ internal class ToolchainProfileEditor {
                 text = value?.let(presentation).orEmpty()
             }
         }
+
+    private companion object {
+        const val WATCHDOG_TICK_MILLIS = 1_000
+    }
 }

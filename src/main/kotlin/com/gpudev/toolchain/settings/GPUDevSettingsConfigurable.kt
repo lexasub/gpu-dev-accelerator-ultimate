@@ -81,6 +81,7 @@ class GPUDevSettingsConfigurable : Configurable {
     override fun disposeUIResources() {
         pendingProjectSelection = null
         pendingProjectProfileId = null
+        editor.dispose()
         panel = null
     }
 

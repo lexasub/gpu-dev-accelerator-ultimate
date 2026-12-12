@@ -4,6 +4,8 @@
  */
 package com.gpudev.toolchain.diag
 
+import com.gpudev.toolchain.exec.CommandOrigin
+import com.gpudev.toolchain.exec.ExecutedCommandLine
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
@@ -47,6 +49,25 @@ class ToolchainWizardProbeTest {
 
         assertTrue(text.contains("Connection failed"))
         assertTrue(text.contains("Connection refused"))
+    }
+
+    @Test
+    fun `the summary shows the exact command that ran`() {
+        val command = ExecutedCommandLine(
+            "ssh -o BatchMode=yes root@gpu 'cd /work && exec true'",
+            CommandOrigin.PLUGIN_SSH
+        )
+
+        val connected = ToolchainWizardProbe.summarize(
+            WizardProbeOutcome(connected = true, detail = "Connected to gpu", executedCommand = command)
+        )
+        val failed = ToolchainWizardProbe.summarize(
+            WizardProbeOutcome.failed("Connection timed out", command)
+        )
+
+        assertTrue(connected.contains("Command (${CommandOrigin.PLUGIN_SSH.label}):"))
+        assertTrue(connected.contains(command.text))
+        assertTrue(failed.contains(command.text))
     }
 
     @Test
