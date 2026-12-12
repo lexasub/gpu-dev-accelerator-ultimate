@@ -203,6 +203,10 @@ Every feature is backed by a real tool integration or deterministic analysis —
                         level="WARNING"
                         implementationClass="com.gpudev.accelerator.inspections.CudaSharedMemoryInspection"/>
 
+        <!-- Occupancy estimate at kernel launch sites -->
+        <codeInsight.declarativeInlayProviderFactory
+                implementation="com.gpudev.accelerator.editor.CudaOccupancyInlayHintsProviderFactory"/>
+
 
         <notificationGroup id="GPU Dev Accelerator" displayType="BALLOON"/>
         <notificationGroup id="GPU Dev Accelerator Ultimate Feedback" displayType="BALLOON"/>
