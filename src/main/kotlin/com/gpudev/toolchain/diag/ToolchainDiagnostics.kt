@@ -11,6 +11,7 @@ import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.exec.EnvironmentVariables
 import com.gpudev.toolchain.exec.ToolResult
 import com.gpudev.toolchain.nvcc.CudaToolkitPaths
+import com.gpudev.toolchain.nvcc.ToolSource
 
 /** One GPU as reported by `nvidia-smi --query-gpu=...`; fields are `null` when the driver omits them. */
 internal data class GpuDevice(
@@ -31,14 +32,17 @@ internal data class ToolProbe(
     val executable: String?,
     val version: String?,
     val failure: String?,
-    val timeoutSeconds: Int = ToolchainDiagnostics.PROBE_TIMEOUT_SECONDS
+    val timeoutSeconds: Int = ToolchainDiagnostics.PROBE_TIMEOUT_SECONDS,
+    /** Resolution stage that found [executable]; `null` for hand-built probes and misses. */
+    val source: ToolSource? = null
 ) {
     val ok: Boolean get() = version != null
 
     fun line(): String {
         val status = if (ok) "OK  " else "FAIL"
         val detail = version ?: failure.orEmpty()
-        return "$status ${name.padEnd(NAME_WIDTH)} — $detail"
+        val origin = executable?.takeIf { source != null }?.let { " (from $it)" }.orEmpty()
+        return "$status ${name.padEnd(NAME_WIDTH)} — $detail$origin"
     }
 
     private companion object {
@@ -171,24 +175,28 @@ internal object ToolchainDiagnostics {
     }
 
     /** Builds a probe result from a resolved executable and a finished (or absent) run. */
+    @Suppress("LongParameterList")
     fun probeResult(
         name: String,
         required: Boolean,
         executable: String?,
         result: ToolResult?,
-        timeoutSeconds: Int = PROBE_TIMEOUT_SECONDS
+        timeoutSeconds: Int = PROBE_TIMEOUT_SECONDS,
+        source: ToolSource? = null
     ): ToolProbe {
         if (executable == null) {
             return ToolProbe(name, required, null, null, missingHint(name, required), timeoutSeconds)
         }
         if (result == null) {
-            return ToolProbe(name, required, executable, null, "probe could not be started", timeoutSeconds)
+            return ToolProbe(name, required, executable, null, "probe could not be started", timeoutSeconds, source)
         }
         if (result.timedOut) {
-            return ToolProbe(name, required, executable, null, "timed out after $timeoutSeconds s", timeoutSeconds)
+            return ToolProbe(
+                name, required, executable, null, "timed out after $timeoutSeconds s", timeoutSeconds, source
+            )
         }
         if (!result.success) {
-            return ToolProbe(name, required, executable, null, failureDetail(result), timeoutSeconds)
+            return ToolProbe(name, required, executable, null, failureDetail(result), timeoutSeconds, source)
         }
         val version = parseVersion(name, result.stdout, result.stderr)
         return ToolProbe(
@@ -197,7 +205,8 @@ internal object ToolchainDiagnostics {
             executable,
             version,
             if (version == null) "ran but printed no version" else null,
-            timeoutSeconds
+            timeoutSeconds,
+            source
         )
     }
 

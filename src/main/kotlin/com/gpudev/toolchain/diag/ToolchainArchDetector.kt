@@ -14,7 +14,7 @@ import com.gpudev.toolchain.exec.RemoteToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolInvocation
 import com.gpudev.toolchain.nvcc.CudaTool
-import com.gpudev.toolchain.nvcc.CudaToolkitPaths
+import com.gpudev.toolchain.nvcc.CudaToolResolver
 import com.gpudev.toolchain.ssh.ClionRemoteToolchain
 import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
 
@@ -82,7 +82,7 @@ internal object ToolchainArchDetector {
         where: String
     ): ArchDetectionOutcome {
         val executable = runCatching {
-            adapter.resolve(CudaToolkitPaths.effectivePath(profile, CudaTool.NVIDIA_SMI), "nvidia-smi")
+            CudaToolResolver.resolve(adapter, profile, CudaTool.NVIDIA_SMI, listOf("nvidia-smi"))?.path
         }.getOrNull()
             ?: return ArchDetectionOutcome.Failed("nvidia-smi was not found $where.")
         val result = runCatching {

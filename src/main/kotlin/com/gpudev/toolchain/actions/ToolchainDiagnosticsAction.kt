@@ -19,6 +19,8 @@ import com.gpudev.toolchain.diag.ToolProbe
 import com.gpudev.toolchain.exec.ToolResult
 import com.gpudev.toolchain.diag.ToolchainDiagnostics
 import com.gpudev.toolchain.ToolchainResolver
+import com.gpudev.toolchain.nvcc.CudaTool
+import com.gpudev.toolchain.nvcc.ResolvedTool
 
 /**
  * Prints a diagnostics report for the project-effective toolchain profile: backend/host, `-arch`
@@ -44,13 +46,13 @@ class ToolchainDiagnosticsAction : AnAction() {
         val profile = resolved?.profile ?: GpuToolchain.activeProfile(project)
 
         val probes = mutableListOf<ToolProbe>()
-        probes += probe(project, "nvcc", required = true, resolve = GpuToolchain::nvcc)
-        probes += probe(project, "ncu", required = false, resolve = GpuToolchain::ncu)
-        probes += probe(project, "nsys", required = false, resolve = GpuToolchain::nsys)
-        probes += probe(project, "compute-sanitizer", required = false, resolve = GpuToolchain::sanitizer)
-        probes += probe(project, "cuda-gdb", required = false, resolve = GpuToolchain::cudaGdb)
+        probes += probe(project, "nvcc", required = true, tool = CudaTool.NVCC)
+        probes += probe(project, "ncu", required = false, tool = CudaTool.NCU)
+        probes += probe(project, "nsys", required = false, tool = CudaTool.NSYS)
+        probes += probe(project, "compute-sanitizer", required = false, tool = CudaTool.SANITIZER)
+        probes += probe(project, "cuda-gdb", required = false, tool = CudaTool.CUDA_GDB)
 
-        val smi = runCatching { GpuToolchain.nvidiaSmi(project) }.getOrNull()
+        val smi = runCatching { GpuToolchain.resolvedTool(project, CudaTool.NVIDIA_SMI) }.getOrNull()
         val devices = mutableListOf<GpuDevice>()
         probes += smiProbe(project, smi, devices)
 
@@ -60,18 +62,19 @@ class ToolchainDiagnosticsAction : AnAction() {
     }
 
     @Suppress("ReturnCount")
-    private fun smiProbe(project: Project, smi: String?, devices: MutableList<GpuDevice>): ToolProbe {
+    private fun smiProbe(project: Project, smi: ResolvedTool?, devices: MutableList<GpuDevice>): ToolProbe {
         if (smi == null) {
             return ToolchainDiagnostics.probeResult("nvidia-smi", false, null, null)
         }
-        val query = runProbe(project, smi, GPU_QUERY)
+        val executable = smi.path
+        val query = runProbe(project, executable, GPU_QUERY)
         if (query?.success == true) {
             devices += ToolchainDiagnostics.parseGpuDevices(query.stdout)
         }
         var version = devices.firstNotNullOfOrNull { it.driverVersion }
         var failure: String? = null
         if (version == null) {
-            val versionResult = runProbe(project, smi, listOf("--version"))
+            val versionResult = runProbe(project, executable, listOf("--version"))
             version = versionResult
                 ?.takeIf { it.success }
                 ?.let { ToolchainDiagnostics.parseVersion("nvidia-smi", it.stdout, it.stderr) }
@@ -83,9 +86,9 @@ class ToolchainDiagnosticsAction : AnAction() {
             }
         }
         return if (version != null) {
-            ToolProbe("nvidia-smi", false, smi, version, null)
+            ToolProbe("nvidia-smi", false, executable, version, null, source = smi.source)
         } else {
-            ToolProbe("nvidia-smi", false, smi, null, failure)
+            ToolProbe("nvidia-smi", false, executable, null, failure, source = smi.source)
         }
     }
 
@@ -93,11 +96,17 @@ class ToolchainDiagnosticsAction : AnAction() {
         project: Project,
         name: String,
         required: Boolean,
-        resolve: (Project) -> String?
+        tool: CudaTool
     ): ToolProbe {
-        val executable = runCatching { resolve(project) }.getOrNull()
-        val result = executable?.let { runProbe(project, it, listOf("--version")) }
-        return ToolchainDiagnostics.probeResult(name, required, executable, result)
+        val resolved = runCatching { GpuToolchain.resolvedTool(project, tool) }.getOrNull()
+        val result = resolved?.let { runProbe(project, it.path, listOf("--version")) }
+        return ToolchainDiagnostics.probeResult(
+            name,
+            required,
+            resolved?.path,
+            result,
+            source = resolved?.source
+        )
     }
 
     private fun runProbe(project: Project, executable: String, args: List<String>): ToolResult? =

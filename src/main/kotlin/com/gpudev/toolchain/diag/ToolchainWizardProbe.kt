@@ -17,7 +17,7 @@ import com.gpudev.toolchain.exec.ToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolInvocation
 import com.gpudev.toolchain.exec.ToolResult
 import com.gpudev.toolchain.nvcc.CudaTool
-import com.gpudev.toolchain.nvcc.CudaToolkitPaths
+import com.gpudev.toolchain.nvcc.CudaToolResolver
 import com.gpudev.toolchain.ssh.ClionRemoteToolchain
 import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
 
@@ -66,7 +66,7 @@ internal object ToolchainWizardProbe {
     private data class ToolSpec(
         val name: String,
         val required: Boolean,
-        val path: (ToolchainProfile) -> String
+        val tool: CudaTool
     )
 
     private data class Setup(
@@ -82,11 +82,11 @@ internal object ToolchainWizardProbe {
     )
 
     private val TOOLS = listOf(
-        ToolSpec("nvcc", true) { CudaToolkitPaths.effectivePath(it, CudaTool.NVCC) },
-        ToolSpec("ncu", false) { CudaToolkitPaths.effectivePath(it, CudaTool.NCU) },
-        ToolSpec("nsys", false) { CudaToolkitPaths.effectivePath(it, CudaTool.NSYS) },
-        ToolSpec("compute-sanitizer", false) { CudaToolkitPaths.effectivePath(it, CudaTool.SANITIZER) },
-        ToolSpec("cuda-gdb", false) { CudaToolkitPaths.effectivePath(it, CudaTool.CUDA_GDB) }
+        ToolSpec("nvcc", true, CudaTool.NVCC),
+        ToolSpec("ncu", false, CudaTool.NCU),
+        ToolSpec("nsys", false, CudaTool.NSYS),
+        ToolSpec("compute-sanitizer", false, CudaTool.SANITIZER),
+        ToolSpec("cuda-gdb", false, CudaTool.CUDA_GDB)
     )
 
     private val GPU_QUERY = listOf(
@@ -228,24 +228,33 @@ internal object ToolchainWizardProbe {
         profile: ToolchainProfile,
         spec: ToolSpec
     ): ToolProbe {
-        val executable = runCatching { adapter.resolve(spec.path(profile), spec.name) }.getOrNull()
-        val result = executable?.let {
+        val resolved = runCatching {
+            CudaToolResolver.resolve(adapter, profile, spec.tool, spec.tool.aliases())
+        }.getOrNull()
+        val result = resolved?.let {
             runCatching {
                 adapter.execute(
-                    ToolInvocation(listOf(it, "--version"), environment = profile.environment),
+                    ToolInvocation(listOf(it.path, "--version"), environment = profile.environment),
                     ToolchainDiagnostics.PROBE_TIMEOUT_MS,
                     transferFiles = false
                 )
             }.getOrNull()
         }
-        return ToolchainDiagnostics.probeResult(spec.name, spec.required, executable, result)
+        return ToolchainDiagnostics.probeResult(
+            spec.name,
+            spec.required,
+            resolved?.path,
+            result,
+            source = resolved?.source
+        )
     }
 
     @Suppress("ReturnCount")
     private fun probeNvidiaSmi(adapter: ToolExecutionAdapter, profile: ToolchainProfile): SmiProbe {
-        val executable = runCatching {
-            adapter.resolve(CudaToolkitPaths.effectivePath(profile, CudaTool.NVIDIA_SMI), NVIDIA_SMI)
+        val resolved = runCatching {
+            CudaToolResolver.resolve(adapter, profile, CudaTool.NVIDIA_SMI, listOf(NVIDIA_SMI))
         }.getOrNull()
+        val executable = resolved?.path
             ?: return SmiProbe(
                 ToolchainDiagnostics.probeResult(NVIDIA_SMI, false, null, null),
                 emptyList(),
@@ -269,7 +278,11 @@ internal object ToolchainWizardProbe {
             emptyList()
         }
         devices.firstNotNullOfOrNull { it.driverVersion }?.let { driver ->
-            return SmiProbe(ToolProbe(NVIDIA_SMI, false, executable, driver, null), devices, archChoices)
+            return SmiProbe(
+                ToolProbe(NVIDIA_SMI, false, executable, driver, null, source = resolved.source),
+                devices,
+                archChoices
+            )
         }
         val versionResult = runCatching {
             adapter.execute(
@@ -288,7 +301,11 @@ internal object ToolchainWizardProbe {
             versionResult != null && !versionResult.success -> ToolchainDiagnostics.failureDetail(versionResult)
             else -> "query produced no GPU rows"
         }
-        return SmiProbe(ToolProbe(NVIDIA_SMI, false, executable, version, failure), devices, archChoices)
+        return SmiProbe(
+            ToolProbe(NVIDIA_SMI, false, executable, version, failure, source = resolved.source),
+            devices,
+            archChoices
+        )
     }
 
     private fun connectionFailure(result: ToolResult, timeoutMs: Int): String {

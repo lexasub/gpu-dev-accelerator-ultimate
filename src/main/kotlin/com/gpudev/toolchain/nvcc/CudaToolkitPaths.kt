@@ -17,6 +17,13 @@ internal enum class CudaTool(val posixName: String, val windowsName: String) {
     CUDA_GDB("cuda-gdb", "cuda-gdb.exe");
 
     fun executable(windows: Boolean): String = if (windows) windowsName else posixName
+
+    /** Executable names to try on PATH and in well-known locations, including legacy aliases. */
+    fun aliases(): List<String> = when (this) {
+        SANITIZER -> listOf(posixName, "cuda-memcheck")
+        NCU -> listOf(posixName, "nvprof")
+        else -> listOf(posixName)
+    }
 }
 
 /** One tool path that would be derived from a profile's CUDA toolkit root. */

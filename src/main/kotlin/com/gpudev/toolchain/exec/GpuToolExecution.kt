@@ -15,6 +15,9 @@ import java.io.File
 import java.lang.reflect.InvocationTargetException
 import com.gpudev.toolchain.ResolvedToolchain
 import com.gpudev.toolchain.ToolchainResolver
+import com.gpudev.toolchain.nvcc.CudaKnownLocations
+import com.gpudev.toolchain.nvcc.ResolvedTool
+import com.gpudev.toolchain.nvcc.ToolSource
 import com.gpudev.toolchain.ssh.ClionRemoteToolchain
 import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
 
@@ -116,6 +119,20 @@ internal data class ToolInvocation(
 /** Resolves tools and executes invocations for one machine and filesystem. */
 internal interface ToolExecutionAdapter {
     fun resolve(configuredPath: String, vararg names: String): String?
+
+    /**
+     * Resolution with provenance. [configuredSource] labels a hit on [configuredPath]; PATH and
+     * well-known-location hits are labelled by the implementation wherever they are found.
+     */
+    fun resolveTool(
+        configuredPath: String,
+        configuredSource: ToolSource,
+        vararg names: String
+    ): ResolvedTool? =
+        resolve(configuredPath, *names)?.let {
+            ResolvedTool(it, if (configuredPath.isNotBlank()) configuredSource else ToolSource.PATH)
+        }
+
     fun execute(invocation: ToolInvocation, timeoutMs: Int, transferFiles: Boolean): ToolResult
     fun localPath(toolchainPath: String): String?
 }
@@ -125,6 +142,26 @@ internal interface RemoteToolTransport {
     val tempArtifactPolicy: TempArtifactPolicy get() = TempArtifactPolicy.TRANSFER
 
     fun resolve(configuredPath: String, vararg names: String): String?
+
+    /**
+     * Default remote chain: configured/derived path (trusted, as before) -> PATH -> one shell probe
+     * of the well-known CUDA locations. Implementations that resolve differently can override.
+     */
+    fun resolveTool(
+        configuredPath: String,
+        configuredSource: ToolSource,
+        vararg names: String
+    ): ResolvedTool? {
+        if (configuredPath.isNotBlank()) {
+            return resolve(configuredPath, *names)?.let { ResolvedTool(it, configuredSource) }
+        }
+        resolve("", *names)?.let { return ResolvedTool(it, ToolSource.PATH) }
+        val known = CudaKnownLocations.probeRemotely(names.toList()) { command ->
+            run(command, null, CudaKnownLocations.PROBE_TIMEOUT_MS, emptyList())
+        } ?: return null
+        return ResolvedTool(known, ToolSource.KNOWN_LOCATION)
+    }
+
     fun run(
         command: List<String>,
         workDirectory: String?,
@@ -153,6 +190,12 @@ internal interface RemoteToolTransport {
 internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTransport) : ToolExecutionAdapter {
     override fun resolve(configuredPath: String, vararg names: String): String? =
         transport.resolve(configuredPath, *names)
+
+    override fun resolveTool(
+        configuredPath: String,
+        configuredSource: ToolSource,
+        vararg names: String
+    ): ResolvedTool? = transport.resolveTool(configuredPath, configuredSource, *names)
 
     override fun execute(invocation: ToolInvocation, timeoutMs: Int, transferFiles: Boolean): ToolResult {
         val staged = try {
@@ -300,16 +343,24 @@ internal class ToolExecutionRouter(
 }
 
 internal class LocalToolExecutionAdapter(private val shell: CommandShell = HostShell.current) : ToolExecutionAdapter {
-    override fun resolve(configuredPath: String, vararg names: String): String? {
+    override fun resolve(configuredPath: String, vararg names: String): String? =
+        resolveTool(configuredPath, ToolSource.CONFIGURED, *names)?.path
+
+    override fun resolveTool(
+        configuredPath: String,
+        configuredSource: ToolSource,
+        vararg names: String
+    ): ResolvedTool? {
         if (configuredPath.isNotBlank()) {
             val file = File(configuredPath)
-            if (file.canExecute()) return file.absolutePath
+            if (file.canExecute()) return ResolvedTool(file.absolutePath, configuredSource)
         }
         for (name in names) {
             val found = PathEnvironmentVariableUtil.findInPath(name)
-            if (found != null) return found.absolutePath
+            if (found != null) return ResolvedTool(found.absolutePath, ToolSource.PATH)
         }
-        return null
+        return CudaKnownLocations.resolveLocally(names.toList())
+            ?.let { ResolvedTool(it, ToolSource.KNOWN_LOCATION) }
     }
 
     override fun execute(invocation: ToolInvocation, timeoutMs: Int, transferFiles: Boolean): ToolResult {
