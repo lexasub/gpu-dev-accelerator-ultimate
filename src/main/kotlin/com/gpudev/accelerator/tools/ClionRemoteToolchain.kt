@@ -44,7 +44,22 @@ internal class ClionRemoteToolchain private constructor(
             exitCode = output.readIntProperty("exitCode"),
             stdout = output.readStringProperty("stdout"),
             stderr = output.readStringProperty("stderr"),
-            timedOut = output.readBooleanProperty("isTimeout")
+            timedOut = output.readBooleanProperty("isTimeout"),
+            executedCommand = describe(command, workDirectory)
+        )
+    }
+
+    /**
+     * CLion runs the argv through its own remote API, so there is no local ssh line to show. The
+     * honest copy form is the shell command executed on the CLion host.
+     */
+    override fun describe(command: List<String>, workDirectory: String?): ExecutedCommandLine? {
+        if (command.isEmpty()) return null
+        val directory = workDirectory?.takeIf { it.isNotBlank() }
+        return ExecutedCommandLine(
+            text = SshCommandLine.remoteCommand(CommandRedaction.redactAll(command), directory),
+            origin = CommandOrigin.CLION_SSH,
+            workDir = directory?.let(CommandRedaction::redactArgument)
         )
     }
 

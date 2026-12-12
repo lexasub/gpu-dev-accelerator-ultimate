@@ -49,10 +49,25 @@ internal class PluginSshSharedFsTransport(
             val args = SshCommandLine.connectionArgs(remote, sshExecutable) + remoteCommand
             val commandLine = GeneralCommandLine(args).withCharset(Charsets.UTF_8)
             val output = CapturingProcessHandler(commandLine).runProcess(timeoutMs)
-            ToolResult(output.exitCode, output.stdout, output.stderr, output.isTimeout)
+            ToolResult(output.exitCode, output.stdout, output.stderr, output.isTimeout, describe(command, workDirectory))
         } catch (e: Exception) {
             ToolResult(-1, "", e.message ?: "Failed to start $sshExecutable", false)
         }
+    }
+
+    /** The local `ssh ...` line exactly as [run] built it, safe to copy into a shell. */
+    override fun describe(command: List<String>, workDirectory: String?): ExecutedCommandLine? {
+        if (command.isEmpty()) return null
+        return runCatching {
+            val remoteDirectory = SshCommandLine.workDirectory(workDirectory, remote.target)
+            val remoteCommand = SshCommandLine.remoteCommand(CommandRedaction.redactAll(command), remoteDirectory)
+            val args = SshCommandLine.connectionArgs(remote, sshExecutable) + remoteCommand
+            ExecutedCommandLine(
+                text = SshCommandLine.line(args),
+                origin = CommandOrigin.PLUGIN_SSH,
+                workDir = remoteDirectory?.let(CommandRedaction::redactArgument)
+            )
+        }.getOrNull()
     }
 
     override fun toRemotePath(localPath: String): String =
@@ -145,6 +160,12 @@ internal object SshCommandLine {
     fun quote(argument: String): String {
         if (argument.isNotEmpty() && SAFE_ARGUMENT.matches(argument)) return argument
         return "'" + argument.replace("'", "'\\''") + "'"
+    }
+
+    /** Renders a local argv for a POSIX shell; the final argument (remote command) is quoted as one. */
+    fun line(argv: List<String>): String {
+        require(argv.isNotEmpty()) { "Command must not be empty" }
+        return argv.joinToString(" ") { quote(it) }
     }
 
     /** Splits user-supplied ssh options, honoring single and double quotes. */

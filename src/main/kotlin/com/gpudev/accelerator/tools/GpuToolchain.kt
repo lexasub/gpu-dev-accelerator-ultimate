@@ -71,7 +71,9 @@ object GpuToolchain {
         val resolved = ToolchainResolver.resolve(project)
         if (actionId != null) recordProfileUsage(project, actionId, resolved.profile)
         val timeout = timeoutMsOverride ?: timeoutMs(resolved.profile)
-        return executor(project).execute(invocation, timeout, resolved.transferRequired)
+        val result = executor(project).execute(invocation, timeout, resolved.transferRequired)
+        ExecutedCommandReporter.record(project, actionId, invocation.command, result)
+        return result
     }
 
     fun run(project: Project, command: List<String>, workDir: File? = null): ToolResult =

@@ -5,6 +5,7 @@
 package com.gpudev.accelerator.tools
 
 import com.intellij.execution.filters.Filter
+import com.intellij.execution.filters.HyperlinkInfo
 import com.intellij.execution.filters.OpenFileHyperlinkInfo
 import com.intellij.execution.filters.TextConsoleBuilderFactory
 import com.intellij.execution.ui.ConsoleView
@@ -12,12 +13,14 @@ import com.intellij.execution.ui.ConsoleViewContentType
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.diagnostic.Logger
+import com.intellij.openapi.ide.CopyPasteManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.ui.content.ContentFactory
 import com.gpudev.accelerator.settings.ToolchainPresentation
+import java.awt.datatransfer.StringSelection
 
 /**
  * Owns the "GPU Dev" tool window console. All output from GPU tool
@@ -51,11 +54,27 @@ class GpuConsoleService(private val project: Project) : Disposable {
         console.print(ToolchainPresentation.consoleBanner(profile) + "\n", ConsoleViewContentType.SYSTEM_OUTPUT)
     }
 
+    /**
+     * Echoes the exact, redacted line that ran. The line is printed in the [COMMAND_PREFIX] shape
+     * so [GpuCommandCopyFilter] can make it clickable; the filter copies the same text that
+     * "Copy Command" would, including the working directory.
+     */
+    internal fun printCommand(command: ExecutedCommand) {
+        val c = obtainConsole()
+        if (c == null) {
+            LOG.warn("GPU Dev console unavailable; command not echoed: ${command.command}")
+            return
+        }
+        c.print(command.consoleLabel() + command.command + "\n", ConsoleViewContentType.SYSTEM_OUTPUT)
+        activate()
+    }
+
     private fun obtainConsole(): ConsoleView? {
         console?.let { return it }
         val toolWindow = ToolWindowManager.getInstance(project).getToolWindow(TOOL_WINDOW_ID) ?: return null
         val c = TextConsoleBuilderFactory.getInstance().createBuilder(project).console
         c.addMessageFilter(GpuSourceLineFilter(project))
+        c.addMessageFilter(GpuCommandCopyFilter())
         Disposer.register(this, c)
         val content = ContentFactory.getInstance().createContent(c.component, "Output", false)
         toolWindow.contentManager.addContent(content)
@@ -74,7 +93,34 @@ class GpuConsoleService(private val project: Project) : Disposable {
     companion object {
         private val LOG = Logger.getInstance(GpuConsoleService::class.java)
         const val TOOL_WINDOW_ID = "GPU Dev"
+
+        /** Console echo prefix for an executed command line; kept in sync with the copy filter. */
+        const val COMMAND_PREFIX = "Command: "
+
         fun getInstance(project: Project): GpuConsoleService = project.getService(GpuConsoleService::class.java)
+    }
+}
+
+/**
+ * Turns the echoed command line into a clickable copy action, so every console entry can be
+ * copied on its own without a per-entry UI. Only the text after the label is copied; the label may
+ * carry a remote-origin note, for example `Command (plugin SSH remote): ssh ...`.
+ */
+internal class GpuCommandCopyFilter : Filter {
+
+    private val prefix = Regex("^Command(?: \\([^)]*\\))?: ")
+
+    override fun applyFilter(line: String, entireLength: Int): Filter.Result? {
+        val match = prefix.find(line) ?: return null
+        val startOffset = entireLength - line.length + match.range.last + 1
+        if (startOffset >= entireLength) return null
+        return Filter.Result(startOffset, entireLength, CopyCommandHyperlink(line.substring(match.range.last + 1)))
+    }
+}
+
+private class CopyCommandHyperlink(private val command: String) : HyperlinkInfo {
+    override fun navigate(project: Project) {
+        CopyPasteManager.getInstance().setContents(StringSelection(command + "\n"))
     }
 }
 

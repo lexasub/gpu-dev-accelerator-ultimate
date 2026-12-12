@@ -14,7 +14,18 @@ import com.gpudev.accelerator.settings.ToolchainKind
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 
-data class ToolResult(val exitCode: Int, val stdout: String, val stderr: String, val timedOut: Boolean) {
+/**
+ * [executedCommand] is the exact line that ran, rendered for the machine that ran it (see
+ * [ExecutedCommandLine]). It is `null` when no process was started, for example on a staging or
+ * transport failure, because then no command line exists to copy honestly.
+ */
+data class ToolResult(
+    val exitCode: Int,
+    val stdout: String,
+    val stderr: String,
+    val timedOut: Boolean,
+    val executedCommand: ExecutedCommandLine? = null
+) {
     val combined: String get() = buildString {
         if (stdout.isNotBlank()) append(stdout)
         if (stderr.isNotBlank()) {
@@ -59,6 +70,12 @@ internal interface RemoteToolTransport {
     fun upload(localPath: String, remotePath: String)
     fun download(remotePath: String, localPath: String)
     fun delete(remotePath: String, timeoutMs: Int)
+
+    /**
+     * The exact command line for one [run], rendered for the machine that executes it. Transports
+     * that cannot state it truthfully keep the `null` default instead of inventing a line.
+     */
+    fun describe(command: List<String>, workDirectory: String?): ExecutedCommandLine? = null
 }
 
 internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTransport) : ToolExecutionAdapter {
@@ -186,7 +203,7 @@ internal class ToolExecutionRouter(
     }
 }
 
-internal class LocalToolExecutionAdapter : ToolExecutionAdapter {
+internal class LocalToolExecutionAdapter(private val shell: CommandShell = HostShell.current) : ToolExecutionAdapter {
     override fun resolve(configuredPath: String, vararg names: String): String? {
         if (configuredPath.isNotBlank()) {
             val file = File(configuredPath)
@@ -202,18 +219,33 @@ internal class LocalToolExecutionAdapter : ToolExecutionAdapter {
     override fun execute(invocation: ToolInvocation, timeoutMs: Int, transferFiles: Boolean): ToolResult {
         var result: ToolResult? = null
         for (command in invocation.commands) {
+            val executed = if (command.isEmpty()) null else describe(command, invocation.workDir)
             val commandLine = GeneralCommandLine(command)
             invocation.workDir?.let { commandLine.workDirectory = it }
             commandLine.charset = Charsets.UTF_8
             result = try {
                 val output = CapturingProcessHandler(commandLine).runProcess(timeoutMs)
-                ToolResult(output.exitCode, output.stdout, output.stderr, output.isTimeout)
+                ToolResult(output.exitCode, output.stdout, output.stderr, output.isTimeout, executed)
             } catch (e: Exception) {
-                ToolResult(-1, "", e.message ?: "Failed to start ${command.firstOrNull()}", false)
+                ToolResult(-1, "", e.message ?: "Failed to start ${command.firstOrNull()}", false, executed)
             }
             if (!result.success) return result
         }
         return result ?: ToolResult(-1, "", "No command was provided", false)
+    }
+
+    /**
+     * The exact line a user would paste into this platform's shell. Redaction happens before
+     * quoting, so a masked value cannot leak through quoting either. Internal for unit tests.
+     */
+    internal fun describe(command: List<String>, workDir: File?): ExecutedCommandLine {
+        val redacted = CommandRedaction.redactAll(command)
+        val directory = workDir?.absolutePath?.let(CommandRedaction::redactArgument)
+        return ExecutedCommandLine(
+            text = ShellCommandLine.line(redacted, directory, shell),
+            origin = CommandOrigin.LOCAL,
+            workDir = directory
+        )
     }
 
     override fun localPath(toolchainPath: String): String = toolchainPath

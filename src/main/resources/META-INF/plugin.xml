@@ -246,6 +246,11 @@ Every feature is backed by a real tool integration or deterministic analysis —
                     text="GPU Toolchain Diagnostics"
                     description="Check the active toolchain profile: tool versions, driver, GPU and -arch match"/>
 
+            <action id="GPUDev.CopyLastCommand"
+                    class="com.gpudev.accelerator.actions.CopyGpuCommandAction"
+                    text="Copy Last GPU Command"
+                    description="Copy the exact command line and working directory of the last GPU tool run"/>
+
             <separator/>
 
             <action id="GPUDev.AnalyzeKernel" class="com.gpudev.accelerator.actions.AnalyzeKernelAction"
