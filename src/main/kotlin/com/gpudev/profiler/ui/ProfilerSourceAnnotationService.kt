@@ -29,6 +29,7 @@ import com.intellij.ui.JBColor
 import java.awt.Color
 import java.awt.Font
 import java.nio.file.Path
+import java.util.Locale
 import javax.swing.Icon
 import com.gpudev.profiler.nav.MappedAssemblyAction
 
@@ -86,6 +87,7 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
         val editorPath = file.path
         val created = mutableListOf<RangeHighlighter>()
         val markup = editor.markupModel
+        val markers = LineMarkerWriter(editor, markup, created)
 
         when (file.fileType) {
             is PtxFileType -> {
@@ -93,7 +95,7 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
                     .groupBy({ it.first }, { it.second })
                     .toSortedMap()
                 byLine.forEach { (lineNumber, lineMetrics) ->
-                    addOutputLineMarker(editor, markup, created, lineNumber, lineMetrics.distinct(), "PTX", mappedSourcePath)
+                    markers.add(lineNumber, lineMetrics.distinct(), "PTX", mappedSourcePath)
                 }
             }
             is SassFileType -> {
@@ -101,7 +103,7 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
                     .groupBy({ it.first }, { it.second })
                     .toSortedMap()
                 byLine.forEach { (lineNumber, lineMetrics) ->
-                    addOutputLineMarker(editor, markup, created, lineNumber, lineMetrics.distinct(), "SASS", mappedSourcePath)
+                    markers.add(lineNumber, lineMetrics.distinct(), "SASS", mappedSourcePath)
                 }
             }
             else -> {
@@ -111,49 +113,40 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
                     .groupBy { it.sourceLine!! }
                     .toSortedMap()
                 byLine.forEach { (lineNumber, lineMetrics) ->
-                    val line = lineNumber - 1
-                    if (line !in 0 until editor.document.lineCount) return@forEach
-                    val start = editor.document.getLineStartOffset(line)
-                    val end = editor.document.getLineEndOffset(line)
-                    val highlighter = markup.addRangeHighlighter(
-                        start,
-                        end,
-                        HighlighterLayer.WARNING - 1,
-                        lineAttributes(),
-                        HighlighterTargetArea.LINES_IN_RANGE
-                    )
-                    highlighter.gutterIconRenderer = MetricGutterIconRenderer(lineNumber, lineMetrics, null, editorPath)
-                    highlighter.errorStripeTooltip = tooltipText(lineMetrics)
-                    created.add(highlighter)
+                    markers.add(lineNumber, lineMetrics, null, editorPath)
                 }
             }
         }
         if (created.isNotEmpty()) highlighters[editor] = created
     }
 
-    private fun addOutputLineMarker(
-        editor: Editor,
-        markup: MarkupModel,
-        created: MutableList<RangeHighlighter>,
-        lineNumber: Int,
-        lineMetrics: List<MappedProfilerMetric>,
-        kind: String,
-        sourcePath: String?
+    /** Adds highlighter + gutter markers for one output or source line; skips out-of-range lines. */
+    private inner class LineMarkerWriter(
+        private val editor: Editor,
+        private val markup: MarkupModel,
+        private val created: MutableList<RangeHighlighter>
     ) {
-        val line = lineNumber - 1
-        if (line !in 0 until editor.document.lineCount) return
-        val start = editor.document.getLineStartOffset(line)
-        val end = editor.document.getLineEndOffset(line)
-        val highlighter = markup.addRangeHighlighter(
-            start,
-            end,
-            HighlighterLayer.WARNING - 1,
-            lineAttributes(),
-            HighlighterTargetArea.LINES_IN_RANGE
-        )
-        highlighter.gutterIconRenderer = MetricGutterIconRenderer(lineNumber, lineMetrics, kind, sourcePath)
-        highlighter.errorStripeTooltip = tooltipText(lineMetrics)
-        created.add(highlighter)
+        fun add(
+            lineNumber: Int,
+            lineMetrics: List<MappedProfilerMetric>,
+            kind: String?,
+            sourcePath: String?
+        ) {
+            val line = lineNumber - 1
+            if (line !in 0 until editor.document.lineCount) return
+            val start = editor.document.getLineStartOffset(line)
+            val end = editor.document.getLineEndOffset(line)
+            val highlighter = markup.addRangeHighlighter(
+                start,
+                end,
+                HighlighterLayer.WARNING - 1,
+                lineAttributes(),
+                HighlighterTargetArea.LINES_IN_RANGE
+            )
+            highlighter.gutterIconRenderer = MetricGutterIconRenderer(lineNumber, lineMetrics, kind, sourcePath)
+            highlighter.errorStripeTooltip = tooltipText(lineMetrics)
+            created.add(highlighter)
+        }
     }
 
     private fun lineAttributes() = TextAttributes(
@@ -192,20 +185,14 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
         .replace("<", "&lt;")
         .replace(">", "&gt;")
 
-    private fun editorPath(editor: Editor): String? {
-        val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return null
-        return file.path
-    }
-
     private fun samePath(editorPath: String, sourcePath: String): Boolean {
-        val a = normalizePath(editorPath)
-        val b = normalizePath(sourcePath)
+        fun normalize(path: String): String = runCatching {
+            Path.of(path).normalize().toString().replace('\\', '/')
+        }.getOrDefault(path.replace('\\', '/'))
+        val a = normalize(editorPath)
+        val b = normalize(sourcePath)
         return a == b || a.endsWith(b) || b.endsWith(a)
     }
-
-    private fun normalizePath(path: String): String = runCatching {
-        Path.of(path).normalize().toString().replace('\\', '/')
-    }.getOrDefault(path.replace('\\', '/'))
 
     private fun clearEditor(editor: Editor) {
         highlighters.remove(editor)?.forEach { highlighter ->
@@ -330,7 +317,7 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
     private fun compactName(name: String): String = name.substringAfterLast('.', name).take(28)
 
     private fun compactValue(value: Double, unit: String): String {
-        val number = if (value % 1.0 == 0.0) value.toLong().toString() else String.format("%.2f", value)
+        val number = if (value % 1.0 == 0.0) value.toLong().toString() else String.format(Locale.ROOT, "%.2f", value)
         return if (unit.isBlank()) number else "$number$unit"
     }
 }
