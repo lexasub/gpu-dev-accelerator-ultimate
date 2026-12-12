@@ -39,11 +39,18 @@ internal object CudaGdbSession {
     private val LOG = Logger.getInstance(CudaGdbSession::class.java)
 
     /** Starts the session; returns a user-facing error message on failure, or `null` on success. */
-    fun launch(project: Project, command: List<String>, workDirectory: File?, title: String): String? {
+    fun launch(
+        project: Project,
+        command: List<String>,
+        workDirectory: File?,
+        title: String,
+        mapper: PathMapper? = null,
+        header: String? = null
+    ): String? {
         if (command.isEmpty()) return "cuda-gdb command is empty"
 
         val console = TextConsoleBuilderFactory.getInstance().createBuilder(project).let { builder ->
-            builder.addFilter(GpuSourceLineFilter(project))
+            builder.addFilter(GpuSourceLineFilter(project, mapper))
             builder.console
         }
         val handler = try {
@@ -54,6 +61,7 @@ internal object CudaGdbSession {
             return e.localizedMessage ?: "Could not start cuda-gdb"
         }
 
+        if (header != null) console.print("$header\n", ConsoleViewContentType.SYSTEM_OUTPUT)
         console.print("${command.joinToString(" ")}\n\n", ConsoleViewContentType.SYSTEM_OUTPUT)
         console.attachToProcess(handler)
         ProcessTerminatedListener.attach(handler)

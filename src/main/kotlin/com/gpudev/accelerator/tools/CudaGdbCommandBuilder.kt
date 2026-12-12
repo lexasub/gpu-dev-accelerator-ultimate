@@ -14,14 +14,22 @@ import com.intellij.util.execution.ParametersListUtil
 internal object CudaGdbCommandBuilder {
 
     fun build(gdb: String, extraArguments: String, executable: String, programArguments: String): List<String> =
+        build(gdb, extraArguments, executable, parse(programArguments))
+
+    /**
+     * Same layout with the program arguments already tokenized, so a caller can rewrite path-like
+     * tokens (remote path mapping) without re-parsing a user string.
+     */
+    fun build(gdb: String, extraArguments: String, executable: String, programArguments: List<String>): List<String> =
         buildList {
             add(gdb)
-            addAll(parseArguments(extraArguments))
+            addAll(parse(extraArguments))
             add("--args")
             add(executable)
-            addAll(parseArguments(programArguments))
+            addAll(programArguments)
         }
 
-    private fun parseArguments(raw: String): List<String> =
+    /** Splits a raw user-entered argument string; exposed for mapping-aware callers. */
+    fun parse(raw: String): List<String> =
         if (raw.isBlank()) emptyList() else ParametersListUtil.parse(raw).filter { it.isNotBlank() }
 }

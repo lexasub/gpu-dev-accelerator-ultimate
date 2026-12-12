@@ -79,14 +79,16 @@ class GpuConsoleService(private val project: Project) : Disposable {
 }
 
 /**
- * Makes nvcc/compute-sanitizer source references clickable.
- * Matches `path.cu(42): error ...` (nvcc) and `path.cu:42` (gcc-style/sanitizer).
+ * Makes nvcc/compute-sanitizer/cuda-gdb source references clickable.
+ * Matches `path.cu(42): error ...` (nvcc) and `path.cu:42` (gcc-style/sanitizer/gdb).
  *
- * [GpuToolchain.localPath] runs once per matching line on the EDT; the remote/local adapter it
+ * [mapper] pins the path translation for a long-lived console (the cuda-gdb session passes the
+ * mapper of the profile it launched with). When it is `null`, the active toolchain adapter is asked
+ * per line: [GpuToolchain.localPath] runs once per matching line on the EDT, and the adapter it
  * needs is cached per project (see [CachedToolExecutionAdapter]), so only the path mapping itself
  * is repeated here.
  */
-class GpuSourceLineFilter(private val project: Project) : Filter {
+class GpuSourceLineFilter(private val project: Project, private val mapper: PathMapper? = null) : Filter {
 
     private val patterns = listOf(
         Regex("""(/[^\s():]+\.(?:cu|cuh|metal|cl|c|cpp|cc|h|hpp))\((\d+)\)"""),
@@ -97,9 +99,7 @@ class GpuSourceLineFilter(private val project: Project) : Filter {
         for (pattern in patterns) {
             val m = pattern.find(line)
             val file = m?.let {
-                val localPath = runCatching { GpuToolchain.localPath(project, it.groupValues[1]) }.getOrNull()
-                    ?: it.groupValues[1]
-                LocalFileSystem.getInstance().findFileByPath(localPath)
+                LocalFileSystem.getInstance().findFileByPath(localPath(it.groupValues[1]))
             } ?: continue
             val lineNumber = (m.groupValues[2].toIntOrNull() ?: 1) - 1
             val startOffset = entireLength - line.length + m.range.first
@@ -110,5 +110,15 @@ class GpuSourceLineFilter(private val project: Project) : Filter {
             )
         }
         return null
+    }
+
+    /** The path to open: translated back to the IDE's filesystem, or the printed path as a fallback. */
+    private fun localPath(toolchainPath: String): String {
+        val mapped = if (mapper != null) {
+            mapper.toLocal(toolchainPath)
+        } else {
+            runCatching { GpuToolchain.localPath(project, toolchainPath) }.getOrNull()
+        }
+        return mapped ?: toolchainPath
     }
 }
