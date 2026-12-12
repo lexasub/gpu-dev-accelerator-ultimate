@@ -14,6 +14,7 @@ import java.awt.Point
 import java.awt.RenderingHints
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.awt.event.MouseMotionAdapter
 import java.awt.event.MouseWheelEvent
 import java.util.Locale
 import javax.swing.JPanel
@@ -25,20 +26,51 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
     private var horizontalOffset = 0.0
     private var dragStart: Point? = null
 
+    /** Notified when a shift-drag time range finishes; the range is normalised and non-empty. */
+    var onRangeSelected: ((fromNs: Long, toNs: Long) -> Unit)? = null
+    private var rangeAnchor: Double? = null
+    private var rangeSelection: LongRange? = null
+    private var suppressClick = false
+
     init {
         background = JBColor(0xFFFFFF, 0x202124)
         preferredSize = Dimension(1100, 300)
-        toolTipText = "Timeline event"
+        toolTipText = "Timeline event · shift-drag to select a time range"
         addMouseListener(object : MouseAdapter() {
-            override fun mousePressed(event: MouseEvent) { dragStart = event.point }
+            override fun mousePressed(event: MouseEvent) {
+                if (event.isShiftDown) {
+                    rangeAnchor = timeAtX(event.x)
+                    return
+                }
+                dragStart = event.point
+            }
+
             override fun mouseReleased(event: MouseEvent) {
+                val anchor = rangeAnchor
+                if (anchor != null) {
+                    finishRange(anchor, event.x)
+                    return
+                }
                 val start = dragStart ?: return
                 horizontalOffset = (horizontalOffset - (event.x - start.x) / width.toDouble()).coerceIn(0.0, 1.0)
                 dragStart = null
                 repaint()
             }
+
             override fun mouseClicked(event: MouseEvent) {
+                if (suppressClick) {
+                    suppressClick = false
+                    return
+                }
                 eventAt(event.point)?.let { selectedEvent = it; repaint() }
+            }
+        })
+        addMouseMotionListener(object : MouseMotionAdapter() {
+            override fun mouseDragged(event: MouseEvent) {
+                val anchor = rangeAnchor ?: return
+                val current = timeAtX(event.x) ?: return
+                rangeSelection = spanOf(anchor, current)
+                repaint()
             }
         })
         addMouseWheelListener { event: MouseWheelEvent ->
@@ -51,8 +83,41 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         report = value
         selectedEvent = null
         horizontalOffset = 0.0
+        rangeAnchor = null
+        rangeSelection = null
         revalidate()
         repaint()
+    }
+
+    /** Drops the range selection without touching event selection. */
+    fun clearRangeSelection() {
+        rangeAnchor = null
+        rangeSelection = null
+        repaint()
+    }
+
+    private fun finishRange(anchor: Double, x: Int) {
+        rangeAnchor = null
+        suppressClick = true
+        val current = timeAtX(x)
+        val range = current?.let { spanOf(anchor, it) }?.takeIf { it.last > it.first }
+        rangeSelection = range
+        repaint()
+        if (range != null) onRangeSelected?.invoke(range.first, range.last)
+    }
+
+    private fun spanOf(first: Double, second: Double): LongRange {
+        val low = minOf(first, second).toLong()
+        val high = maxOf(first, second).toLong()
+        return low..high
+    }
+
+    /** Time in ns at an x coordinate inside the plot area, or null outside it. */
+    private fun timeAtX(x: Int): Double? {
+        val data = report ?: return null
+        if (x !in AXIS_LEFT until width - 20) return null
+        val range = visibleRange(data.durationNs)
+        return range.first + (x - AXIS_LEFT).toDouble() / (width - 20 - AXIS_LEFT) * range.second
     }
 
     override fun getToolTipText(event: MouseEvent): String? = eventAt(event.point)?.let { item ->
@@ -78,6 +143,22 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
             g.color = INK_MUTED
             g.font = font.deriveFont(Font.PLAIN, 11f)
             g.drawString(name.take(30), 8, y + 18)
+        }
+        rangeSelection?.let { range ->
+            val lanesHeight = lanes.size * LANE_HEIGHT
+            val x1 = timeToX(range.first.toDouble(), left, right, visibleRange).coerceIn(left, right)
+            val x2 = timeToX(range.last.toDouble(), left, right, visibleRange).coerceIn(left, right)
+            if (x2 > x1) {
+                g.color = RANGE_COLOR
+                g.fillRect(x1, top, x2 - x1, lanesHeight)
+                g.color = INK_MUTED
+                g.stroke = BasicStroke(
+                    1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(4f, 4f), 0f
+                )
+                g.drawLine(x1, top, x1, top + lanesHeight)
+                g.drawLine(x2, top, x2, top + lanesHeight)
+                g.stroke = BasicStroke(1f)
+            }
         }
         data.events.forEach { item ->
             val lane = laneByName[item.lane] ?: return@forEach
@@ -178,5 +259,6 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         private val COPY_COLOR = JBColor(0xEB6834, 0xD95926)
         private val API_COLOR = JBColor(0x1BAF7A, 0x199E70)
         private val GPU_WORK_COLOR = JBColor(0x8B5CF6, 0xA78BFA)
+        private val RANGE_COLOR = JBColor(Color(0x2A, 0x78, 0xD6, 0x30), Color(0x39, 0x87, 0xE5, 0x50))
     }
 }

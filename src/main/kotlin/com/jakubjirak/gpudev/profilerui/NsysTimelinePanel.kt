@@ -1,19 +1,23 @@
 package com.jakubjirak.gpudev.profilerui
 
+import com.jakubjirak.gpudev.profilerui.model.NsysAggregates
 import com.jakubjirak.gpudev.profilerui.model.NsysEvent
+import com.jakubjirak.gpudev.profilerui.model.NsysEventKind
 import com.jakubjirak.gpudev.profilerui.model.NsysReportModel
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.util.Locale
 import javax.swing.BorderFactory
 import javax.swing.JButton
+import javax.swing.JCheckBox
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
 import javax.swing.JSlider
+import javax.swing.JSplitPane
+import javax.swing.JTabbedPane
 import javax.swing.JTable
 import javax.swing.ListSelectionModel
-import javax.swing.JSplitPane
 import javax.swing.table.AbstractTableModel
 
 internal class NsysTimelinePanel(
@@ -27,6 +31,16 @@ internal class NsysTimelinePanel(
     private val table = JTable(model)
     private val zoom = JSlider(1, 100, 100)
     private val canvas = TimelineCanvas(onKernelSelected)
+    private val kindFilter = JCheckBox("GPU work only", true).apply {
+        toolTipText = "Aggregate kernels and GPU queue work only; disable to include API calls and memcpys."
+        addActionListener { refreshAggregates() }
+    }
+    private val aggregatePanel = NsysAggregatePanel { clearRangeSelection() }
+    private val lowerTabs = JTabbedPane().apply {
+        addTab("Events", JScrollPane(table))
+        addTab("Kernels", aggregatePanel)
+    }
+    private var currentReport: NsysReportModel? = null
 
     init {
         header.border = BorderFactory.createEmptyBorder(8, 10, 6, 10)
@@ -34,14 +48,18 @@ internal class NsysTimelinePanel(
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         table.autoCreateRowSorter = true
         table.setDefaultEditor(Any::class.java, null)
+        val controls = JPanel(BorderLayout()).apply {
+            add(kindFilter, BorderLayout.WEST)
+            add(zoom, BorderLayout.CENTER)
+        }
         val top = JPanel(BorderLayout()).apply {
             add(header, BorderLayout.CENTER)
             add(importButton, BorderLayout.EAST)
-            add(zoom, BorderLayout.SOUTH)
+            add(controls, BorderLayout.SOUTH)
         }
         val timeline = JScrollPane(canvas).apply { preferredSize = Dimension(900, 330) }
-        val tablePane = JScrollPane(table).apply { preferredSize = Dimension(900, 240) }
-        val split = JSplitPane(JSplitPane.VERTICAL_SPLIT, timeline, tablePane).apply {
+        lowerTabs.preferredSize = Dimension(900, 240)
+        val split = JSplitPane(JSplitPane.VERTICAL_SPLIT, timeline, lowerTabs).apply {
             resizeWeight = 0.62
             dividerSize = 6
         }
@@ -52,6 +70,7 @@ internal class NsysTimelinePanel(
             canvas.zoom = zoom.value / 100.0
             canvas.repaint()
         }
+        canvas.onRangeSelected = { from, to -> showSelection(from, to) }
         table.selectionModel.addListSelectionListener { event ->
             if (!event.valueIsAdjusting && table.selectedRow >= 0) {
                 val row = table.convertRowIndexToModel(table.selectedRow)
@@ -63,10 +82,13 @@ internal class NsysTimelinePanel(
     }
 
     fun showReport(report: ImportedNsysReport?) {
+        currentReport = report?.model
         if (report == null) {
             header.text = "Import an NSYS report to explore CPU/GPU activity"
             model.updateEvents(emptyList())
             canvas.setReport(null)
+            refreshAggregates()
+            aggregatePanel.showSelection(null)
             return
         }
         val session = report.model.metadata.get("Session Name", "SessionName", "SESSION_NAME")
@@ -77,6 +99,34 @@ internal class NsysTimelinePanel(
         }
         model.updateEvents(report.model.events)
         canvas.setReport(report.model)
+        refreshAggregates()
+        aggregatePanel.showSelection(null)
+    }
+
+    private fun refreshAggregates() {
+        val report = currentReport
+        if (report == null) {
+            aggregatePanel.showAggregates(emptyList(), null)
+            return
+        }
+        val kinds = if (kindFilter.isSelected) NsysAggregates.defaultKinds else NsysEventKind.values().toSet()
+        val aggregates = NsysAggregates.byName(report.events, kinds)
+        val scoped = if (kindFilter.isSelected) "kernel/GPU-work events only" else "all event kinds"
+        aggregatePanel.showAggregates(
+            aggregates,
+            "NSYS · ${aggregates.size} name(s) from $scoped · ${report.events.size} event(s) in report"
+        )
+    }
+
+    private fun showSelection(fromNs: Long, toNs: Long) {
+        val events = currentReport?.events.orEmpty()
+        aggregatePanel.showSelection(NsysAggregates.selectionStats(events, fromNs, toNs))
+        lowerTabs.selectedComponent = aggregatePanel
+    }
+
+    private fun clearRangeSelection() {
+        canvas.clearRangeSelection()
+        aggregatePanel.showSelection(null)
     }
 
     private fun eventDetail(event: NsysEvent): String {
