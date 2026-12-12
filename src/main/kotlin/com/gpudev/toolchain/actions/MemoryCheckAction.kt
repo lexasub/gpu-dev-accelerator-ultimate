@@ -6,6 +6,7 @@ package com.gpudev.toolchain.actions
 
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -35,7 +36,7 @@ import javax.swing.JComponent
 import javax.swing.JLabel
 
 /**
- * Runs compute-sanitizer (fallback: cuda-memcheck) against a CUDA executable picked by the user.
+ * Runs compute-sanitizer (fallback: cuda-memcheck) against an executable picked by the user.
  *
  * The dialog chooses the check type — memcheck, racecheck, initcheck or synccheck — and optional
  * tool switches. The raw report and a structured summary (per-type counts, first occurrences with
@@ -44,8 +45,25 @@ import javax.swing.JLabel
  */
 class MemoryCheckAction : AnAction() {
 
+    override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
+
+    override fun update(e: AnActionEvent) {
+        val project = e.project
+        val flavorReason = project?.let {
+            GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(it).flavor)
+        }
+        e.presentation.isEnabled = project != null && flavorReason == null
+        e.presentation.description = flavorReason
+            ?: "Run compute-sanitizer or cuda-memcheck on an executable"
+    }
+
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
+        val flavorReason = GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(project).flavor)
+        if (flavorReason != null) {
+            notifyNotApplicable(project, flavorReason)
+            return
+        }
         val dialog = MemoryCheckDialog(project)
         if (!dialog.showAndGet()) return
         val request = dialog.request
@@ -148,6 +166,12 @@ class MemoryCheckAction : AnAction() {
             ).notify(project)
     }
 
+    private fun notifyNotApplicable(project: Project, reason: String) {
+        NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")
+            .createNotification("Memory check unavailable", reason, NotificationType.WARNING)
+            .notify(project)
+    }
+
     private data class Request(
         val executable: String,
         val programArguments: List<String>,
@@ -168,9 +192,9 @@ class MemoryCheckAction : AnAction() {
         init {
             title = "Compute-sanitizer Check"
             executableField.addBrowseFolderListener(
-                "Select CUDA Executable to Check", null, project,
+                "Select Executable to Check", null, project,
                 FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor()
-                    .withTitle("Select CUDA Executable to Check")
+                    .withTitle("Select Executable to Check")
             )
             programArgumentsField.emptyText.text = "Program arguments passed after the executable"
             checkCombo.selectedIndex = SanitizerCheck.MEMCHECK.ordinal
@@ -204,7 +228,7 @@ class MemoryCheckAction : AnAction() {
 
         override fun doValidate(): ValidationInfo? {
             val executable = executableField.text.trim()
-            if (executable.isEmpty()) return ValidationInfo("Choose the CUDA executable to check", executableField)
+            if (executable.isEmpty()) return ValidationInfo("Choose the executable to check", executableField)
             if (!File(executable).isFile) return ValidationInfo("Executable not found: $executable", executableField)
             val limit = printLimitField.text.trim()
             if (limit.isNotEmpty() && (limit.toIntOrNull()?.takeIf { it > 0 } == null)) {

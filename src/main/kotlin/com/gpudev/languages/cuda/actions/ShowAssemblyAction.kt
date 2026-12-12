@@ -11,13 +11,25 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.gpudev.languages.cuda.CudaFileType
 import com.gpudev.languages.cuda.ptx.AssemblyShowFlow
+import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.actions.GpuActionPresentation
 
 class ShowAssemblyAction : AnAction() {
 
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = e.getData(CommonDataKeys.VIRTUAL_FILE)?.fileType == CudaFileType.INSTANCE
+        val isCudaFile = e.getData(CommonDataKeys.VIRTUAL_FILE)?.fileType == CudaFileType.INSTANCE
+        val project = e.project
+        val flavorReason = project?.let {
+            GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(it).flavor)
+        }
+        e.presentation.isEnabled = isCudaFile && flavorReason == null
+        e.presentation.description = when {
+            !isCudaFile -> "Compare CUDA source with generated SASS and optional PTX"
+            flavorReason != null -> flavorReason
+            else -> "Compare CUDA source with generated SASS and optional PTX"
+        }
     }
 
     override fun actionPerformed(e: AnActionEvent) {

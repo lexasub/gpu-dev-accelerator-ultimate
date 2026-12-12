@@ -48,11 +48,22 @@ class AttachCudaGdbAction : AnAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = e.project != null
+        val project = e.project
+        val flavorReason = project?.let {
+            GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(it).flavor)
+        }
+        e.presentation.isEnabled = project != null && flavorReason == null
+        e.presentation.description = flavorReason
+            ?: "Attach an interactive cuda-gdb session to a running process by PID"
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
+        val flavorReason = GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(project).flavor)
+        if (flavorReason != null) {
+            notify(project, "cuda-gdb unavailable", flavorReason, NotificationType.WARNING)
+            return
+        }
         GpuToolchain.recordProfileUsage(project, ACTION_ID)
         GpuToolchain.inBackground(project, "Checking cuda-gdb availability", { _ -> probe(project) }, { probe ->
             when {

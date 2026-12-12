@@ -6,6 +6,7 @@ package com.gpudev.toolchain.actions
 
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
+import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.fileChooser.FileChooser
@@ -18,15 +19,32 @@ import com.gpudev.toolchain.exec.ToolArtifactKind
 import com.gpudev.toolchain.exec.ToolInvocation
 
 /**
- * Profiles a CUDA executable with Nsight Compute (ncu) or legacy nvprof —
- * whichever is installed — and streams the report into the console.
+ * Profiles an executable with the CUDA profiler toolchain (Nsight Compute / ncu, or legacy nvprof)
+ * and streams the report into the console.
  */
 class ProfileKernelAction : AnAction() {
 
+    override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
+
+    override fun update(e: AnActionEvent) {
+        val project = e.project
+        val flavorReason = project?.let {
+            GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(it).flavor)
+        }
+        e.presentation.isEnabled = project != null && flavorReason == null
+        e.presentation.description = flavorReason
+            ?: "Profile an executable with Nsight Compute (ncu) or nvprof"
+    }
+
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
+        val flavorReason = GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(project).flavor)
+        if (flavorReason != null) {
+            notifyNotApplicable(project, flavorReason)
+            return
+        }
         val descriptor = FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor()
-            .withTitle("Select CUDA Executable to Profile")
+            .withTitle("Select Executable to Profile")
         val executable = FileChooser.chooseFile(descriptor, project, null) ?: return
 
         GpuToolchain.inBackground(project, "Profiling ${executable.name}", { _ ->
@@ -60,11 +78,17 @@ class ProfileKernelAction : AnAction() {
     private fun notifyMissingProfiler(project: Project) {
         NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")
             .createNotification(
-                "No GPU profiler found",
+                "No CUDA profiler found",
                 "Install Nsight Compute (ncu) — it ships with the CUDA Toolkit — " +
                     "or set its path in Settings | Tools | GPU Dev Accelerator.",
                 NotificationType.WARNING
             ).notify(project)
+    }
+
+    private fun notifyNotApplicable(project: Project, reason: String) {
+        NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")
+            .createNotification("Profiling unavailable", reason, NotificationType.WARNING)
+            .notify(project)
     }
 
     private companion object {

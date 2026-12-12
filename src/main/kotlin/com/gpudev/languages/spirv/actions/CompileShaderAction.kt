@@ -10,6 +10,7 @@ import com.gpudev.languages.spirv.SpirvCompileService
 import com.gpudev.languages.spirv.SpirvDiagnostic
 import com.gpudev.languages.spirv.SpirvOutputParser
 import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.actions.GpuActionPresentation
 import com.gpudev.ui.console.GpuConsoleService
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
@@ -32,14 +33,28 @@ class CompileShaderAction : AnAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = e.getData(CommonDataKeys.VIRTUAL_FILE)
-            ?.let { ShaderFiles.isShader(it.path) } == true
+        val isShader = e.getData(CommonDataKeys.VIRTUAL_FILE)?.let { ShaderFiles.isShader(it.path) } == true
+        val project = e.project
+        val flavorReason = project?.let {
+            GpuActionPresentation.vulkanToolUnavailableReason(GpuToolchain.activeProfile(it).flavor)
+        }
+        e.presentation.isEnabled = isShader && flavorReason == null
+        e.presentation.description = when {
+            !isShader -> "Compile the current GLSL/HLSL shader to SPIR-V"
+            flavorReason != null -> flavorReason
+            else -> "Compile the current GLSL/HLSL shader to SPIR-V"
+        }
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val file = e.getData(CommonDataKeys.VIRTUAL_FILE) ?: return
         if (!ShaderFiles.isShader(file.path)) return
+        val flavorReason = GpuActionPresentation.vulkanToolUnavailableReason(GpuToolchain.activeProfile(project).flavor)
+        if (flavorReason != null) {
+            notify(project, "SPIR-V compile unavailable", flavorReason, NotificationType.WARNING)
+            return
+        }
         FileDocumentManager.getInstance().saveAllDocuments()
         GpuConsoleService.getInstance(project)
             .print("Compiling ${file.name} to SPIR-V", "Starting the shader compiler… (see Progress for status)")

@@ -41,11 +41,22 @@ class BuildCudaDebugExecutableAction : AnAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = e.project != null
+        val project = e.project
+        val flavorReason = project?.let {
+            GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(it).flavor)
+        }
+        e.presentation.isEnabled = project != null && flavorReason == null
+        e.presentation.description = flavorReason
+            ?: "Link selected .cu files into an executable for cuda-gdb, honoring -g/-G settings"
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
+        val flavorReason = GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(project).flavor)
+        if (flavorReason != null) {
+            CompileCudaAction.notifyNotApplicable(project, "CUDA debug build unavailable", flavorReason)
+            return
+        }
         val sources = chooseSources(project) ?: return
         FileDocumentManager.getInstance().saveAllDocuments()
         val output = chooseOutput(project, sources) ?: return

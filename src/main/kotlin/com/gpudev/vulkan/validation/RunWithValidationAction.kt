@@ -37,8 +37,27 @@ class RunWithValidationAction : AnAction() {
 
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
+    override fun update(e: AnActionEvent) {
+        val project = e.project
+        val flavorReason = project?.let {
+            com.gpudev.toolchain.actions.GpuActionPresentation.vulkanToolUnavailableReason(
+                GpuToolchain.activeProfile(it).flavor
+            )
+        }
+        e.presentation.isEnabled = project != null && flavorReason == null
+        e.presentation.description = flavorReason
+            ?: "Launch a program with VK_LAYER_KHRONOS_validation and summarize validation messages"
+    }
+
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
+        val flavorReason = com.gpudev.toolchain.actions.GpuActionPresentation.vulkanToolUnavailableReason(
+            GpuToolchain.activeProfile(project).flavor
+        )
+        if (flavorReason != null) {
+            notify(project, "Vulkan validation unavailable", flavorReason, NotificationType.WARNING)
+            return
+        }
         val dialog = RunWithValidationDialog(project)
         if (!dialog.showAndGet()) return
         val request = dialog.request

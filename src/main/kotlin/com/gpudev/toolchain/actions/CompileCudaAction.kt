@@ -34,7 +34,17 @@ class CompileCudaAction : AnAction() {
 
     override fun update(e: AnActionEvent) {
         val file = e.getData(CommonDataKeys.VIRTUAL_FILE)
-        e.presentation.isEnabled = file?.fileType == CudaFileType.INSTANCE
+        val isCudaFile = file?.fileType == CudaFileType.INSTANCE
+        val project = e.project
+        val flavorReason = project?.let {
+            GpuActionPresentation.cudaToolUnavailableReason(GpuToolchain.activeProfile(it).flavor)
+        }
+        e.presentation.isEnabled = isCudaFile && flavorReason == null
+        e.presentation.description = when {
+            !isCudaFile -> "Compile the current CUDA file with nvcc"
+            flavorReason != null -> flavorReason
+            else -> "Compile the current CUDA file with nvcc"
+        }
     }
 
     override fun actionPerformed(e: AnActionEvent) {
@@ -44,6 +54,11 @@ class CompileCudaAction : AnAction() {
         FileDocumentManager.getInstance().saveAllDocuments()
 
         val profile = GpuToolchain.activeProfile(project)
+        val flavorReason = GpuActionPresentation.cudaToolUnavailableReason(profile.flavor)
+        if (flavorReason != null) {
+            notifyNotApplicable(project, "CUDA compile unavailable", flavorReason)
+            return
+        }
         val filePath = file.path
         GpuConsoleService.getInstance(project)
             .print("Compiling ${file.name} with nvcc", "Starting… (see Progress for status)")
@@ -135,6 +150,12 @@ class CompileCudaAction : AnAction() {
                     "Install the CUDA Toolkit and add nvcc to PATH, or set its path in Settings | Tools | GPU Dev Accelerator.",
                     NotificationType.WARNING
                 ).notify(project)
+        }
+
+        fun notifyNotApplicable(project: Project, title: String, message: String) {
+            NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")
+                .createNotification(title, message, NotificationType.WARNING)
+                .notify(project)
         }
     }
 }

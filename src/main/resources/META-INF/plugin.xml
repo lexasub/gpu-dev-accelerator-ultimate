@@ -291,7 +291,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
                     description="Link selected .cu files into an executable for cuda-gdb, honoring -g/-G settings"/>
 
             <action id="GPUDev.ShowAssembly" class="com.gpudev.languages.cuda.actions.ShowAssemblyAction"
-                    text="Show Assembly (CUDA)" description="Compare CUDA source with generated SASS and optional PTX">
+                    text="Show Disassembly (SASS/PTX)" description="Compare CUDA source with generated SASS and optional PTX">
                 <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             </action>
 
@@ -329,12 +329,12 @@ Every feature is backed by a real tool integration or deterministic analysis —
             <separator/>
 
             <action id="GPUDev.MemoryCheck" class="com.gpudev.toolchain.actions.MemoryCheckAction"
-                    text="Memory Check (compute-sanitizer)" description="Run compute-sanitizer against a CUDA executable">
+                    text="Memory Check (compute-sanitizer)" description="Run compute-sanitizer or cuda-memcheck on an executable">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt M"/>
             </action>
 
             <action id="GPUDev.ProfileKernel" class="com.gpudev.toolchain.actions.ProfileKernelAction"
-                    text="Profile Executable (Nsight Compute)" description="Profile a CUDA executable with ncu or nvprof">
+                    text="Profile Executable (Nsight Compute)" description="Profile an executable with Nsight Compute (ncu) or nvprof">
                     <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift P"/>
             </action>
 

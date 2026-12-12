@@ -7,9 +7,12 @@ package com.gpudev.languages.spirv.actions
 import com.gpudev.languages.spirv.SpirvCompileService
 import com.gpudev.languages.spirv.SpirvDisassemblyResult
 import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.actions.GpuActionPresentation
 import com.gpudev.toolchain.pipeline.DisassemblyTarget
 import com.gpudev.toolchain.pipeline.GpuPipelineDispatch
 import com.gpudev.ui.console.GpuConsoleService
+import com.intellij.notification.NotificationGroupManager
+import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
@@ -30,15 +33,32 @@ class DisassembleSpirvAction : AnAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = GpuPipelineDispatch.isSpirvBinaryExtension(
+        val isSpirv = GpuPipelineDispatch.isSpirvBinaryExtension(
             e.getData(CommonDataKeys.VIRTUAL_FILE)?.extension
         )
+        val project = e.project
+        val flavorReason = project?.let {
+            GpuActionPresentation.vulkanToolUnavailableReason(GpuToolchain.activeProfile(it).flavor)
+        }
+        e.presentation.isEnabled = isSpirv && flavorReason == null
+        e.presentation.description = when {
+            !isSpirv -> "Show the readable disassembly of the current .spv file with spirv-dis"
+            flavorReason != null -> flavorReason
+            else -> "Show the readable disassembly of the current .spv file with spirv-dis"
+        }
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val file = e.getData(CommonDataKeys.VIRTUAL_FILE) ?: return
         if (!GpuPipelineDispatch.isSpirvBinaryExtension(file.extension)) return
+        val flavorReason = GpuActionPresentation.vulkanToolUnavailableReason(GpuToolchain.activeProfile(project).flavor)
+        if (flavorReason != null) {
+            NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")
+                .createNotification("SPIR-V disassembly unavailable", flavorReason, NotificationType.WARNING)
+                .notify(project)
+            return
+        }
         val target = GpuPipelineDispatch.defaultDisassemblyTargetForExtension(file.extension)
             ?: DisassemblyTarget.SPIRV_ASM
         GpuConsoleService.getInstance(project).print("Disassembling ${file.name}", "Starting spirv-dis…")
