@@ -60,12 +60,20 @@ internal data class AssemblyPaneData(
     val title: String = kind.title
 )
 
+/** Initial selection to apply once a comparison panel is built. Lines are 1-based. */
+internal data class AssemblyNavigation(
+    val sourceLine: Int? = null,
+    val kind: AssemblyOutputKind? = null,
+    val outputLine: Int? = null
+)
+
 internal data class AssemblyComparisonData(
     val sourcePath: String,
     val sourceName: String,
     val sourceText: String,
     val initialPane: AssemblyPaneData,
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val navigation: AssemblyNavigation? = null
 )
 
 internal sealed interface AssemblyOutputLoadResult {
@@ -142,6 +150,7 @@ private class AssemblyComparisonPanel(
     private var lastUsedTabs = false
     private var disposed = false
     private var updatingToggles = false
+    private var pendingNavigation: AssemblyNavigation? = null
 
     private val sassToggle = JCheckBox("SASS", initialPane.kind == AssemblyOutputKind.SASS)
     private val ptxToggle = JCheckBox("PTX", initialPane.kind == AssemblyOutputKind.PTX)
@@ -190,6 +199,11 @@ private class AssemblyComparisonPanel(
         refreshProfilerControls()
         rebuildContent()
         updateStatus(initialStatus)
+        data.navigation?.let { navigation ->
+            javax.swing.SwingUtilities.invokeLater {
+                if (!disposed) navigate(navigation.sourceLine, navigation.kind, navigation.outputLine)
+            }
+        }
         addComponentListener(object : ComponentAdapter() {
             override fun componentResized(event: ComponentEvent) {
                 val wantsTabs = width < TABS_WIDTH_THRESHOLD && enabledOutputs.size > 1
@@ -371,6 +385,10 @@ private class AssemblyComparisonPanel(
                         updateProfilerHighlights()
                         refreshSourceBaseHighlights()
                         updateStatus(null)
+                        pendingNavigation?.takeIf { it.kind == kind }?.let { navigation ->
+                            pendingNavigation = null
+                            navigate(navigation.sourceLine, navigation.kind, navigation.outputLine)
+                        }
                     }
                     is AssemblyOutputLoadResult.Failure -> {
                         enabledOutputs.remove(kind)
@@ -474,7 +492,10 @@ private class AssemblyComparisonPanel(
                 }
             }
             // requested output not loaded; ensure enabled then best effort
-            if (kind !in enabledOutputs) setOutputEnabled(kind, true)
+            if (output == null || kind !in enabledOutputs) {
+                pendingNavigation = AssemblyNavigation(sourceLine, kind, outputLine)
+                if (kind !in enabledOutputs) setOutputEnabled(kind, true)
+            }
         }
         if (sourceLine != null) {
             val line = sourceLine - 1

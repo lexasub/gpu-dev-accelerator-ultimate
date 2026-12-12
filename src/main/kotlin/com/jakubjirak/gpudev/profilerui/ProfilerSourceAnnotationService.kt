@@ -74,6 +74,7 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
         val ui = ProfilerUiService.getInstance(project)
         val metrics = ui.currentMappedNcuMetrics()
         if (metrics.isEmpty()) return
+        val mappedSourcePath = ui.currentMappedNcuSourcePath()
         val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return
         val editorPath = file.path
         val created = mutableListOf<RangeHighlighter>()
@@ -85,7 +86,7 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
                     .groupBy({ it.first }, { it.second })
                     .toSortedMap()
                 byLine.forEach { (lineNumber, lineMetrics) ->
-                    addOutputLineMarker(editor, markup, created, lineNumber, lineMetrics.distinct(), "PTX")
+                    addOutputLineMarker(editor, markup, created, lineNumber, lineMetrics.distinct(), "PTX", mappedSourcePath)
                 }
             }
             is SassFileType -> {
@@ -93,11 +94,11 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
                     .groupBy({ it.first }, { it.second })
                     .toSortedMap()
                 byLine.forEach { (lineNumber, lineMetrics) ->
-                    addOutputLineMarker(editor, markup, created, lineNumber, lineMetrics.distinct(), "SASS")
+                    addOutputLineMarker(editor, markup, created, lineNumber, lineMetrics.distinct(), "SASS", mappedSourcePath)
                 }
             }
             else -> {
-                val sourcePath = ui.currentMappedNcuSourcePath() ?: return
+                val sourcePath = mappedSourcePath ?: return
                 if (!samePath(editorPath, sourcePath)) return
                 val byLine = metrics.filter { it.sourceLine != null && it.sourceLine > 0 }
                     .groupBy { it.sourceLine!! }
@@ -114,7 +115,7 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
                         lineAttributes(),
                         HighlighterTargetArea.LINES_IN_RANGE
                     )
-                    highlighter.gutterIconRenderer = MetricGutterIconRenderer(lineNumber, lineMetrics)
+                    highlighter.gutterIconRenderer = MetricGutterIconRenderer(lineNumber, lineMetrics, null, editorPath)
                     highlighter.errorStripeTooltip = tooltipText(lineMetrics)
                     created.add(highlighter)
                 }
@@ -129,7 +130,8 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
         created: MutableList<RangeHighlighter>,
         lineNumber: Int,
         lineMetrics: List<MappedProfilerMetric>,
-        kind: String
+        kind: String,
+        sourcePath: String?
     ) {
         val line = lineNumber - 1
         if (line !in 0 until editor.document.lineCount) return
@@ -142,7 +144,7 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
             lineAttributes(),
             HighlighterTargetArea.LINES_IN_RANGE
         )
-        highlighter.gutterIconRenderer = MetricGutterIconRenderer(lineNumber, lineMetrics, kind)
+        highlighter.gutterIconRenderer = MetricGutterIconRenderer(lineNumber, lineMetrics, kind, sourcePath)
         highlighter.errorStripeTooltip = tooltipText(lineMetrics)
         created.add(highlighter)
     }
@@ -221,11 +223,44 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
     private inner class MetricGutterIconRenderer(
         private val line: Int,
         private val metrics: List<MappedProfilerMetric>,
-        private val outputKind: String? = null
+        private val outputKind: String? = null,
+        private val sourcePath: String? = null
     ) : GutterIconRenderer() {
         override fun getIcon(): Icon = AllIcons.Actions.Profile
         override fun getTooltipText(): String = tooltipText(metrics)
         override fun isNavigateAction(): Boolean = true
+
+        override fun getPopupMenuActions(): com.intellij.openapi.actionSystem.ActionGroup {
+            val group = com.intellij.openapi.actionSystem.DefaultActionGroup()
+            val sourceLine = if (outputKind == null) line else metrics.firstNotNullOfOrNull { it.sourceLine }
+            if (metrics.any { it.sassOutputLines.isNotEmpty() }) {
+                group.add(
+                    MappedAssemblyAction(
+                        "Show Mapped SASS for This Line",
+                        sourcePath,
+                        sourceLine,
+                        metrics,
+                        com.gpudev.accelerator.cuda.ptx.AssemblyOutputKind.SASS
+                    )
+                )
+            }
+            if (metrics.any { it.ptxOutputLines.isNotEmpty() }) {
+                group.add(
+                    MappedAssemblyAction(
+                        "Show Mapped PTX for This Line",
+                        sourcePath,
+                        sourceLine,
+                        metrics,
+                        com.gpudev.accelerator.cuda.ptx.AssemblyOutputKind.PTX
+                    )
+                )
+            }
+            if (sourceLine != null) {
+                group.add(MappedAssemblyAction("Show Assembly Comparison for This Line", sourcePath, sourceLine, metrics))
+            }
+            return group
+        }
+
         override fun getClickAction(): com.intellij.openapi.actionSystem.AnAction =
             object : com.intellij.openapi.actionSystem.AnAction("Show Profiler Metrics") {
                 override fun actionPerformed(e: com.intellij.openapi.actionSystem.AnActionEvent) {
@@ -270,9 +305,11 @@ class ProfilerSourceAnnotationService(private val project: Project) : Disposable
         }
 
         override fun equals(other: Any?): Boolean =
-            other is MetricGutterIconRenderer && other.line == line && other.metrics == metrics && other.outputKind == outputKind
+            other is MetricGutterIconRenderer && other.line == line && other.metrics == metrics &&
+                other.outputKind == outputKind && other.sourcePath == sourcePath
 
-        override fun hashCode(): Int = 31 * (31 * line + metrics.hashCode()) + (outputKind?.hashCode() ?: 0)
+        override fun hashCode(): Int =
+            31 * (31 * (31 * line + metrics.hashCode()) + (outputKind?.hashCode() ?: 0)) + (sourcePath?.hashCode() ?: 0)
     }
 
     private fun summary(metrics: List<MappedProfilerMetric>): String {

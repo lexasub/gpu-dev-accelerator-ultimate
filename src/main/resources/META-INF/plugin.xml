@@ -250,6 +250,12 @@ Every feature is backed by a real tool integration or deterministic analysis —
             <action id="GPUDev.ProfilerUi.ClearAnnotations"
                     class="com.jakubjirak.gpudev.profilerui.ClearProfilerAnnotationsAction"
                     text="Clear Profiler Annotations" description="Clear mapped NCU metrics and source annotations"/>
+            <action id="GPUDev.ProfilerUi.ShowAssemblyForLine"
+                    class="com.jakubjirak.gpudev.profilerui.ShowAssemblyForLineAction"
+                    text="Show Assembly for This Line (Profiler)"
+                    description="Open or navigate the assembly comparison to the PTX/SASS lines mapped to the current source line">
+                <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            </action>
         </group>
     </actions>
 </idea-plugin>
