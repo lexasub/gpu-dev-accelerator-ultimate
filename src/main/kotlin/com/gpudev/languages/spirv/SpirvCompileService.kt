@@ -4,6 +4,7 @@
  */
 package com.gpudev.languages.spirv
 
+import com.gpudev.languages.spirv.disasm.SpirvDisassemblyAdapters
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.exec.ToolArtifact
 import com.gpudev.toolchain.exec.ToolArtifactKind
@@ -107,38 +108,12 @@ internal object SpirvCompileService {
                 ToolResult(-1, "", "No disassembly target for ${File(spvPath).name}", false)
             )
         }
-        return when (target) {
-            DisassemblyTarget.SPIRV_ASM -> disassembleSpirv(project, spvPath)
-            DisassemblyTarget.VULKAN_ISA, DisassemblyTarget.AMD_ISA, DisassemblyTarget.NV_SHADER_ISA ->
-                SpirvDisassemblyResult(
-                    emptyList(),
-                    ToolResult(-1, "", "${target.label} disassembly is not implemented yet", false)
-                )
-            DisassemblyTarget.PTX, DisassemblyTarget.SASS ->
-                SpirvDisassemblyResult(
-                    emptyList(),
-                    ToolResult(-1, "", "${target.label} is produced from CUDA sources, not from SPIR-V binaries", false)
-                )
-        }
-    }
-
-    private fun disassembleSpirv(project: Project, spvPath: String): SpirvDisassemblyResult {
-        val spirvDis = GpuToolchain.spirvDis(project)
+        val adapter = SpirvDisassemblyAdapters.adapterFor(target)
             ?: return SpirvDisassemblyResult(
                 emptyList(),
-                ToolResult(-1, "", "spirv-dis was not found for the active toolchain profile", false)
+                ToolResult(-1, "", "${target.label} is not a SPIR-V binary disassembly target", false)
             )
-        val command = SpirvCommandBuilder.disassemble(spirvDis, spvPath)
-        val invocation = ToolInvocation(
-            command,
-            File(spvPath).parentFile,
-            listOf(ToolArtifact(File(spvPath), ToolArtifactKind.INPUT))
-        )
-        val result = GpuToolchain.execute(project, invocation, DISASSEMBLE_ACTION_ID)
-        if (!result.success) {
-            LOG.warn("spirv-dis failed for $spvPath: exit=${result.exitCode}, timedOut=${result.timedOut}")
-        }
-        return SpirvDisassemblyResult(command, result)
+        return adapter.disassemble(project, spvPath)
     }
 
     /**
