@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2026.9.2] - 2026-12-12
+
 ### Added
 - **Vulkan profile flavor**: toolchain profiles can be `CUDA`, `VULKAN` or `BOTH`. A Vulkan-only profile requires a shader compiler and treats CUDA tools as `N/A` instead of a blocking problem; CUDA profiles keep the previous required list and diagnostics output unchanged.
 - **SPIR-V tools**: compile the current GLSL/HLSL shader to SPIR-V with `glslc` (fallback `glslangValidator`), validate it with `spirv-val`, and disassemble `.spv` with `spirv-dis`. Shader compilation errors are clickable in the GPU Dev console.
@@ -31,6 +33,7 @@
 ### Fixed
 - Shared-filesystem SSH toolchains no longer try to download temporary PTX/SASS artifacts (which failed with "does not download files"); temp files are staged inside the mapped remote tree instead.
 - A toolchain probe can no longer stay in the "Probing…" state forever: a hard watchdog derived from the profile's connect timeout restores the controls with an explicit timeout notice, and probe start/completion/cancel/supersede/timeout are logged.
+- Probe results are now delivered while the modal toolchain wizard is open: completion is posted with `ModalityState.any()` instead of the default modality, so the "Probing…" state clears and the wizard no longer appears to hang (the watchdog remains the safety net).
 - Show PTX kept nvcc's stderr when the generated artifact could not be read, and the temporary `.ptx` file is now always removed.
 
 ## [2026.9.1] - 2026-11-12

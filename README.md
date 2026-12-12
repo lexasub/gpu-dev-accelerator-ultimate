@@ -1,14 +1,14 @@
 # GPU Dev Accelerator Ultimate
 
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) ![Version](https://img.shields.io/badge/version-2026.9.1-green)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE) ![Version](https://img.shields.io/badge/version-2026.9.2-green)
 
 > **Free & open source.** Since 2026.8.0 the plugin is completely free — every feature is unlocked for everyone, no license needed — and the source code is available under the Apache License 2.0.
 
-**CUDA, Metal, and OpenCL development for IntelliJ-based IDEs**
+**CUDA, Vulkan, Metal, and OpenCL development for IntelliJ-based IDEs**
 
 Write, compile, inspect, and analyze GPU code in one IDE. Every feature is backed by a
-real tool integration (nvcc, compute-sanitizer, Nsight Compute, nvidia-smi) or by
-deterministic static analysis — no mock data.
+real tool integration (nvcc, compute-sanitizer, Nsight Compute, nvidia-smi, glslc, spirv-val,
+vulkaninfo, renderdoccmd) or by deterministic static analysis — no mock data.
 
 ## Features
 
@@ -40,6 +40,14 @@ deterministic static analysis — no mock data.
   plugin-owned SSH backend for shared/NFS mounts (no sync and no transfers); see
   [Remote GPU hosts](#remote-gpu-hosts)
 
+### Vulkan
+- **Per-profile flavor** — CUDA, VULKAN, or BOTH; a Vulkan-only profile treats CUDA tools as `N/A`
+- **SPIR-V** — compile GLSL/HLSL with `glslc` (fallback `glslangValidator`), validate with `spirv-val`,
+  disassemble `.spv` with `spirv-dis`
+- **Validation layers** — run with `VK_LAYER_KHRONOS_validation` and read parsed VUID diagnostics
+- **Device info** — `vulkaninfo --summary` section in GPU Information
+- **RenderDoc** — launch under `renderdoccmd capture` and open or reveal the produced `.rdc`
+
 ### Static analysis
 - Inspections: GPU memory leaks (cudaMalloc/cudaFree pairing), unchecked CUDA API calls
   (with a **Wrap in CUDA_CHECK** quick fix), kernel performance heuristics
@@ -57,6 +65,8 @@ deterministic static analysis — no mock data.
   supported IDE (system `ssh` client with non-interactive key/agent auth); without either, tools run locally
 - NVIDIA CUDA Toolkit for compile/profile/sanitize/debug features (`nvcc`, `compute-sanitizer`, `ncu`,
   `cuda-gdb` on PATH, or set paths per toolchain profile in **Settings | Tools | GPU Dev Accelerator**)
+- Vulkan SDK/tools (`glslc`, `spirv-val`, `spirv-dis`, `vulkaninfo`, `renderdoccmd`) are optional and only
+  needed for the Vulkan features
 - macOS for Apple GPU detection
 
 ## Quick start

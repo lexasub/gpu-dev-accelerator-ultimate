@@ -3,20 +3,29 @@
     <name>GPU Dev Accelerator Ultimate</name>
     <vendor email="support@jakubjirak.com" url="https://github.com/JirakJ/gpu-dev-accelerator-ultimate">Jakub Jirak</vendor>
 
-    <description><![CDATA[<h2>GPU Dev Accelerator Ultimate — CUDA, Metal, and OpenCL Development</h2>
+    <description><![CDATA[<h2>GPU Dev Accelerator Ultimate — CUDA, Vulkan, Metal, and OpenCL Development</h2>
 
 <p>
-Write, compile, inspect, and analyze CUDA, Metal, and OpenCL code in a unified IDE environment.
+Write, compile, inspect, and analyze CUDA, Vulkan, Metal, and OpenCL code in a unified IDE environment.
 Every feature is backed by a real tool integration or deterministic analysis — no mock data.
 </p>
 
 <h3>GPU Language Support</h3>
 <ul>
   <li>Syntax highlighting for CUDA C/C++, Metal Shading Language, and OpenCL C (.cu, .cuh, .metal, .cl)</li>
-  <li>Code completion with API signatures for 100+ GPU builtins across all three languages</li>
+  <li>Code completion with API signatures for 100+ GPU builtins across CUDA, Metal, and OpenCL</li>
   <li>Quick documentation (Ctrl+Q) for kernel qualifiers, builtins, atomics, and warp primitives</li>
   <li>Line/block commenting (Ctrl+/) and brace matching</li>
   <li>Live templates: kernel skeletons, grid-stride loops, CUDA_CHECK macro, event timing, shared-memory tiles</li>
+</ul>
+
+<h3>Vulkan</h3>
+<ul>
+  <li>Per-profile flavor CUDA, VULKAN or BOTH; Vulkan-only profiles treat CUDA tools as N/A</li>
+  <li>SPIR-V workflow: compile GLSL/HLSL with glslc or glslangValidator, validate with spirv-val, disassemble .spv with spirv-dis</li>
+  <li>Validation layers: run programs with VK_LAYER_KHRONOS_validation and read parsed VUID diagnostics by severity</li>
+  <li>Vulkan device info via vulkaninfo --summary, including vendor, device type, driver and Vulkan version</li>
+  <li>RenderDoc capture launch; open or reveal the produced .rdc</li>
 </ul>
 
 <h3>Toolchain Integration</h3>
@@ -28,6 +37,8 @@ Every feature is backed by a real tool integration or deterministic analysis —
   <li>Kernel profiling via Nsight Compute (ncu) or nvprof</li>
   <li>GPU inventory from nvidia-smi and system_profiler (Apple GPUs)</li>
   <li>Live multi-GPU topology from nvidia-smi topo (NVLink/PIX/PHB/SYS links, utilization, memory)</li>
+  <li>Two remote backends: CLion's SSH toolchain, or the plugin-owned SSH backend for shared/NFS mounts (no sync, no transfers)</li>
+  <li>Tools are also discovered in well-known install locations such as /opt/cuda* and the Vulkan SDK ($VULKAN_SDK)</li>
   <li>Configurable toolchain paths, -arch, and extra nvcc flags in Settings | Tools | GPU Dev Accelerator</li>
 </ul>
 
@@ -42,7 +53,8 @@ Every feature is backed by a real tool integration or deterministic analysis —
 <h3>Requirements</h3>
 <ul>
   <li>Any IntelliJ-based IDE 2023.2 or newer</li>
-  <li>NVIDIA CUDA Toolkit for compile/profile/sanitize features</li>
+  <li>NVIDIA CUDA Toolkit for CUDA compile/profile/sanitize features</li>
+  <li>Vulkan SDK and tools (glslc, spirv-val, spirv-dis, vulkaninfo, renderdoccmd) are optional and only needed for Vulkan features</li>
   <li>macOS for Apple GPU detection</li>
 </ul>
 
@@ -55,6 +67,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
 </ul>]]></description>
 
     <change-notes><![CDATA[
+<h3>2026.9.2</h3><ul><li><b>Vulkan profile flavor</b> — profiles can be CUDA, VULKAN or BOTH; Vulkan-only profiles treat CUDA tools as N/A instead of reporting a blocking problem.</li><li><b>SPIR-V tools</b> — compile GLSL/HLSL shaders with <code>glslc</code>/<code>glslangValidator</code> and disassemble <code>.spv</code> with <code>spirv-dis</code>.</li><li><b>Validation layers</b> — run under <code>VK_LAYER_KHRONOS_validation</code> with parsed VUID diagnostics, severity summary and top VUIDs.</li><li><b>Vulkan device info</b> — GPU Information includes a <code>vulkaninfo --summary</code> section.</li><li><b>RenderDoc capture</b> — launch a command under <code>renderdoccmd capture</code> and open the produced <code>.rdc</code>.</li><li><b>Tool discovery</b> — CUDA/Vulkan tools are also found in <code>/opt/cuda*</code> and the Vulkan SDK.</li><li><b>Fixed</b> — shared-filesystem SSH toolchains stage PTX/SASS artifacts in the mapped tree instead of trying to download them.</li><li><b>Fixed</b> — the toolchain probe no longer appears to hang in the modal wizard; results are delivered while the wizard is open, with the watchdog as a safety net.</li></ul>
 <h3>2026.9.1</h3><ul><li>Removed: The "Metal SDK (xcrun -sdk)" setting: the plugin never invokes <code>xcrun</code> or the Metal compiler, so the value had no effect. Metal support is editor-only (highlighting, completion, documentation, Migrate Kernel).</li></ul>
 <h3>2026.9.0</h3><ul><li>Unchecked-CUDA-call inspection matches whole if/return keywords only.</li><li>Removed CUDA/Metal run configurations, the debug runner and breakpoint type that could not work.</li></ul>
 <h3>2026.8.0</h3><ul><li>The plugin is now completely free — all features unlocked, no license needed.</li><li>Source code is now open source under Apache-2.0: https://github.com/JirakJ/gpu-dev-accelerator-ultimate</li></ul>
