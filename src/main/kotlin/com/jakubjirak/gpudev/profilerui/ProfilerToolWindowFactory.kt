@@ -16,9 +16,11 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
         val service = ProfilerUiService.getInstance(project)
         val ncu = NcuReportPanel(
             onMetricSelected = { metric -> service.showMappedMetric(metric) },
-            onImport = { importNcuReport(project) }
+            onImport = { importNcuReport(project) },
+            onCompare = { compareNcuReport(project) }
         ).apply {
             showReport(service.currentNcu(), service.currentMappedNcuMetrics())
+            showComparison(service.currentNcuComparison())
         }
         val nsys = NsysTimelinePanel(
             onKernelSelected = { event -> service.showKernelEvent(event) },
@@ -34,6 +36,7 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
         }
         val listener: () -> Unit = {
             ncu.showReport(service.currentNcu(), service.currentMappedNcuMetrics())
+            ncu.showComparison(service.currentNcuComparison())
             nsys.showReport(service.currentNsys())
             empty.removeAll()
             empty.add(JLabel(

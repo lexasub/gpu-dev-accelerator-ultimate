@@ -6,6 +6,8 @@ import com.gpudev.accelerator.profiling.ProfilerReportKind
 import com.gpudev.accelerator.profiling.ProfilerLineMapper
 import com.gpudev.accelerator.profiling.MappedProfilerMetric
 import com.gpudev.accelerator.profiling.ProfilerMetric
+import com.jakubjirak.gpudev.profilerui.model.NcuComparison
+import com.jakubjirak.gpudev.profilerui.model.NcuComparisonResult
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
@@ -17,6 +19,7 @@ import java.io.File
 class ProfilerUiService(private val project: Project) {
     private var importedNcu: ImportedNcuReport? = null
     private var importedNsys: ImportedNsysReport? = null
+    private var ncuComparison: NcuComparisonResult? = null
     private var mappedNcu: List<MappedProfilerMetric> = emptyList()
     private var mappedNcuSourcePath: String? = null
     private val listeners = mutableSetOf<() -> Unit>()
@@ -44,6 +47,7 @@ class ProfilerUiService(private val project: Project) {
             }
             ApplicationManager.getApplication().invokeLater {
                 importedNcu = imported
+                ncuComparison = null
                 val sourcePath = sourcePath ?: context?.sourcePath ?: report.path
                 mappedNcuSourcePath = sourcePath
                 mappedNcu = if (imported.sourceMappedMetrics.isEmpty()) {
@@ -69,6 +73,54 @@ class ProfilerUiService(private val project: Project) {
                 onComplete(attachment)
                 notifyListeners()
                 if (openDetails) showNcu(imported)
+            }
+        }
+    }
+
+    /**
+     * Imports a second NCU report as candidate B and compares it against the currently imported
+     * report, which acts as baseline A. Neither the current report nor its source mapping changes.
+     */
+    fun compareNcuAsync(
+        candidate: VirtualFile,
+        onComplete: (NcuComparisonResult) -> Unit,
+        onFailure: (String?) -> Unit
+    ) {
+        val baseline = importedNcu
+        if (baseline == null) {
+            onFailure("Import an NCU report first; the current report is used as baseline A.")
+            return
+        }
+        if (baseline.model.metrics.isEmpty()) {
+            onFailure("The current NCU report has no kernel metrics to use as baseline A.")
+            return
+        }
+        ApplicationManager.getApplication().executeOnPooledThread {
+            val imported = runCatching {
+                ProfilerReportImportService.importNcu(project, candidate, candidate.path)
+            }.getOrElse { error ->
+                ApplicationManager.getApplication().invokeLater {
+                    onFailure("Could not import candidate NCU report: ${error.message ?: error.javaClass.simpleName}")
+                }
+                return@executeOnPooledThread
+            }
+            if (imported.model.metrics.isEmpty()) {
+                val reason = imported.diagnostics.firstOrNull()?.message ?: "the report has no kernel metric rows"
+                ApplicationManager.getApplication().invokeLater {
+                    onFailure("Could not compare NCU report: $reason")
+                }
+                return@executeOnPooledThread
+            }
+            val comparison = NcuComparison.compare(
+                baseline = baseline.model.metrics,
+                candidate = imported.model.metrics,
+                baselineLabel = baseline.model.reportName,
+                candidateLabel = imported.model.reportName
+            )
+            ApplicationManager.getApplication().invokeLater {
+                ncuComparison = comparison
+                notifyListeners()
+                onComplete(comparison)
             }
         }
     }
@@ -127,11 +179,13 @@ class ProfilerUiService(private val project: Project) {
 
     internal fun currentNcu(): ImportedNcuReport? = importedNcu
     internal fun currentNsys(): ImportedNsysReport? = importedNsys
+    fun currentNcuComparison(): NcuComparisonResult? = ncuComparison
     fun currentMappedNcuMetrics(): List<MappedProfilerMetric> = mappedNcu
     fun currentMappedNcuSourcePath(): String? = mappedNcuSourcePath
 
     fun clearNcu() {
         importedNcu = null
+        ncuComparison = null
         mappedNcu = emptyList()
         mappedNcuSourcePath = null
         notifyListeners()

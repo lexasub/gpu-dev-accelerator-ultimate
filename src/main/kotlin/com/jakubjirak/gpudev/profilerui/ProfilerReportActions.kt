@@ -13,6 +13,17 @@ internal fun importNcuReport(project: Project) {
     )
 }
 
+internal fun compareNcuReport(project: Project) {
+    val candidate = chooseReport(project, "ncu-rep", "Choose Candidate NCU Report (B)") ?: return
+    val service = ProfilerUiService.getInstance(project)
+    service.showMessage("Comparing against ${candidate.name}…")
+    service.compareNcuAsync(
+        candidate = candidate,
+        onComplete = {},
+        onFailure = { message -> if (message != null) service.showMessage(message) }
+    )
+}
+
 internal fun importNsysReport(project: Project) {
     val report = chooseReport(project, "nsys-rep", "Import Nsight Systems Report") ?: return
     ProfilerUiService.getInstance(project).importNsysAsync(
