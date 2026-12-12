@@ -149,6 +149,9 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <toolWindow id="GPU Dev" anchor="bottom" icon="AllIcons.Toolwindows.ToolWindowRun"
                     factoryClass="com.gpudev.accelerator.toolwindow.GpuDevToolWindowFactory"/>
 
+        <!-- Active toolchain profile in the status bar -->
+        <statusBarWidgetFactory implementation="com.gpudev.accelerator.toolwindow.GpuToolchainStatusBarWidgetFactory"/>
+
         <!-- GPU Profiler -->
         <toolWindow id="GPU Profiler" anchor="right"
                     factoryClass="com.jakubjirak.gpudev.profilerui.ProfilerToolWindowFactory"/>
