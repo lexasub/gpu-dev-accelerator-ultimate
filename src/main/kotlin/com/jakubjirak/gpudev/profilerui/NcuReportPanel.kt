@@ -1,5 +1,6 @@
 package com.jakubjirak.gpudev.profilerui
 
+import com.gpudev.accelerator.profiling.HotLineEntry
 import com.gpudev.accelerator.profiling.MappedProfilerMetric
 import com.gpudev.accelerator.profiling.ProfilerMetric
 import com.gpudev.accelerator.profiling.ProfilerMetricTableProjection
@@ -22,7 +23,8 @@ import javax.swing.table.DefaultTableCellRenderer
 internal class NcuReportPanel(
     private val onMetricSelected: (MappedProfilerMetric) -> Unit,
     private val onImport: () -> Unit,
-    private val onCompare: () -> Unit
+    private val onCompare: () -> Unit,
+    private val onHotLineSelected: (HotLineEntry) -> Unit = {}
 ) : JPanel(BorderLayout()) {
     private val title = JLabel("Import an NCU report to inspect kernel metrics")
     private val importButton = JButton("Import NCU report…").apply { addActionListener { onImport() } }
@@ -33,8 +35,10 @@ internal class NcuReportPanel(
     }
     private val table = JTable()
     private val comparisonPanel = NcuComparisonPanel()
+    private val hotLinesPanel = NcuHotLinesPanel(onHotLineSelected)
     private val tabs = JTabbedPane().apply {
         addTab("Metrics", JScrollPane(table))
+        addTab("Hot lines", hotLinesPanel)
         addTab("A/B Δ", comparisonPanel)
     }
     private var rows = emptyList<NcuMetricRow>()
@@ -72,6 +76,7 @@ internal class NcuReportPanel(
             title.text = "Import an NCU report to inspect kernel metrics"
             status.text = "Reports are imported from the project tree; profiler runs are not started here."
             table.model = MetricTableModel(emptyList())
+            hotLinesPanel.showMetrics(emptyList(), null)
             return
         }
         val mappedByMetric = mappings
@@ -94,13 +99,14 @@ internal class NcuReportPanel(
         }
         table.model = MetricTableModel(rows)
         table.columnModel.getColumn(2).preferredWidth = 240
+        hotLinesPanel.showMetrics(mappings, report.model.reportName)
     }
 
     fun showComparison(result: NcuComparisonResult?) {
         val changed = result != lastComparison
         lastComparison = result
         comparisonPanel.showComparison(result)
-        if (changed && result != null) tabs.selectedIndex = 1
+        if (changed && result != null) tabs.selectedComponent = comparisonPanel
     }
 
     private data class NcuMetricRow(val metric: ProfilerMetric, val mapping: MappedProfilerMetric?)

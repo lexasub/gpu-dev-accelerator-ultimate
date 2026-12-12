@@ -12,7 +12,11 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtilCore
@@ -81,6 +85,46 @@ internal object MappedAssemblyNavigator {
             sourceText,
             AssemblyNavigation(line, target?.first, target?.second)
         )
+        return true
+    }
+
+    /**
+     * Opens the mapped source file at [sourceLine] (1-based), focusing the caret and centring the
+     * editor. Used by the hot-lines table; unlike [show] this never needs an assembly comparison.
+     *
+     * Returns false only when the line is absent or the source file cannot be resolved; the
+     * notification then explains what to do instead of failing silently.
+     */
+    fun openSourceAtLine(project: Project, sourcePath: String?, sourceLine: Int?): Boolean {
+        val line = sourceLine?.takeIf { it > 0 } ?: return false
+        val file = resolveSourceFile(project, sourcePath) ?: run {
+            notify(
+                project,
+                "Source file not found",
+                "Could not resolve the mapped NCU source file; re-import the report with a reachable source path.",
+                NotificationType.WARNING
+            )
+            return false
+        }
+        val open = Runnable {
+            val document = FileDocumentManager.getInstance().getDocument(file)
+            if (document == null) {
+                FileEditorManager.getInstance(project).openFile(file, true)
+            } else {
+                val caretLine = (line - 1).coerceIn(0, (document.lineCount - 1).coerceAtLeast(0))
+                val offset = document.getLineStartOffset(caretLine)
+                val editor = FileEditorManager.getInstance(project)
+                    .openTextEditor(OpenFileDescriptor(project, file, offset), true)
+                if (editor == null) {
+                    OpenFileDescriptor(project, file, offset).navigate(true)
+                } else {
+                    editor.caretModel.moveToOffset(offset)
+                    editor.scrollingModel.scrollToCaret(ScrollType.CENTER)
+                }
+            }
+        }
+        val app = ApplicationManager.getApplication()
+        if (app.isDispatchThread) open.run() else app.invokeLater(open)
         return true
     }
 

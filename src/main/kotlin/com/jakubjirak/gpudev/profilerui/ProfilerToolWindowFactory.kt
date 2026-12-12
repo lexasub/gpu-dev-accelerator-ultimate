@@ -17,7 +17,14 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
         val ncu = NcuReportPanel(
             onMetricSelected = { metric -> service.showMappedMetric(metric) },
             onImport = { importNcuReport(project) },
-            onCompare = { compareNcuReport(project) }
+            onCompare = { compareNcuReport(project) },
+            onHotLineSelected = { entry ->
+                MappedAssemblyNavigator.openSourceAtLine(
+                    project,
+                    service.currentMappedNcuSourcePath(),
+                    entry.sourceLine
+                )
+            }
         ).apply {
             showReport(service.currentNcu(), service.currentMappedNcuMetrics())
             showComparison(service.currentNcuComparison())
