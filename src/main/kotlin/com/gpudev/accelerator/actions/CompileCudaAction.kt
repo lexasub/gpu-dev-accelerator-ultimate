@@ -13,10 +13,10 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
-import com.gpudev.accelerator.analysis.PtxasResourceUsage
-import com.gpudev.accelerator.analysis.PtxasUsageCache
-import com.gpudev.accelerator.analysis.PtxasUsageStore
-import com.gpudev.accelerator.cuda.CudaFileType
+import com.gpudev.gpu.analysis.PtxasResourceUsage
+import com.gpudev.gpu.analysis.PtxasUsageCache
+import com.gpudev.gpu.analysis.PtxasUsageStore
+import com.gpudev.languages.cuda.CudaFileType
 import com.gpudev.accelerator.settings.ToolchainProfile
 import com.gpudev.accelerator.tools.GpuConsoleService
 import com.gpudev.accelerator.tools.GpuToolchain

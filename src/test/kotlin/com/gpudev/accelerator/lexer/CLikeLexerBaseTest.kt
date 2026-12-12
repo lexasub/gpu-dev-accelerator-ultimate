@@ -15,10 +15,10 @@ import org.junit.jupiter.api.Test
 class CLikeLexerBaseTest {
 
     private fun createLexer(): LexerBase {
-        return com.gpudev.accelerator.opencl.OpenCLLexer()
+        return com.gpudev.languages.opencl.OpenCLLexer()
     }
 
-    private val tokens = com.gpudev.accelerator.opencl.OpenCLTokenTypes
+    private val tokens = com.gpudev.languages.opencl.OpenCLTokenTypes
 
     private fun tokenize(text: String): List<Pair<IElementType?, String>> {
         val lexer = createLexer()

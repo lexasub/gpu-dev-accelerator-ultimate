@@ -16,7 +16,7 @@ import com.intellij.openapi.fileChooser.FileSaverDescriptor
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
-import com.gpudev.accelerator.cuda.CudaFileType
+import com.gpudev.languages.cuda.CudaFileType
 import com.gpudev.accelerator.settings.NvccBuildPreset
 import com.gpudev.accelerator.settings.ToolchainProfile
 import com.gpudev.accelerator.tools.GpuConsoleService

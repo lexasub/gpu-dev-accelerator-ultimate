@@ -1,6 +1,6 @@
-package com.gpudev.accelerator.profiling
+package com.gpudev.profiler.core
 
-import com.gpudev.accelerator.cuda.ptx.SourceLineReference
+import com.gpudev.languages.cuda.ptx.SourceLineReference
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

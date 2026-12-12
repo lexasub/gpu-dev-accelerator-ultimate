@@ -11,7 +11,7 @@ import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.FormBuilder
-import com.gpudev.accelerator.analysis.OccupancyCalculator
+import com.gpudev.gpu.analysis.OccupancyCalculator
 import com.gpudev.accelerator.tools.GpuToolchain
 import javax.swing.JComponent
 import javax.swing.JSpinner

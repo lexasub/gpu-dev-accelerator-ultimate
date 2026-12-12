@@ -1,4 +1,4 @@
-package com.gpudev.accelerator.cuda
+package com.gpudev.languages.cuda
 
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test

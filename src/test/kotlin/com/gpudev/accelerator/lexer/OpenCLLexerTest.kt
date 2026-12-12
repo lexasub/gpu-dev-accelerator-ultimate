@@ -1,7 +1,7 @@
 package com.gpudev.accelerator.lexer
 
-import com.gpudev.accelerator.opencl.OpenCLLexer
-import com.gpudev.accelerator.opencl.OpenCLTokenTypes
+import com.gpudev.languages.opencl.OpenCLLexer
+import com.gpudev.languages.opencl.OpenCLTokenTypes
 import com.intellij.psi.TokenType
 import com.intellij.psi.tree.IElementType
 import org.junit.jupiter.api.Assertions.*

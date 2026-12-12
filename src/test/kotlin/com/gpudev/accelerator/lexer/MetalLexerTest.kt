@@ -1,7 +1,7 @@
 package com.gpudev.accelerator.lexer
 
-import com.gpudev.accelerator.metal.MetalLexer
-import com.gpudev.accelerator.metal.MetalTokenTypes
+import com.gpudev.languages.metal.MetalLexer
+import com.gpudev.languages.metal.MetalTokenTypes
 import com.intellij.psi.TokenType
 import com.intellij.psi.tree.IElementType
 import org.junit.jupiter.api.Assertions.*

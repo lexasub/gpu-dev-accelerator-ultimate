@@ -1,4 +1,4 @@
-package com.gpudev.accelerator.cuda.ptx
+package com.gpudev.languages.cuda.ptx
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue

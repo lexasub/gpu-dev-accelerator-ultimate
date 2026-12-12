@@ -9,8 +9,8 @@ import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.fileEditor.FileDocumentManager
-import com.gpudev.accelerator.cuda.CudaFileType
-import com.gpudev.accelerator.cuda.ptx.AssemblyShowFlow
+import com.gpudev.languages.cuda.CudaFileType
+import com.gpudev.languages.cuda.ptx.AssemblyShowFlow
 
 class ShowAssemblyAction : AnAction() {
 

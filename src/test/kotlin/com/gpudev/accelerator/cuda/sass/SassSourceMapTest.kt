@@ -1,6 +1,6 @@
-package com.gpudev.accelerator.cuda.sass
+package com.gpudev.languages.cuda.sass
 
-import com.gpudev.accelerator.cuda.ptx.SourceLineReference
+import com.gpudev.languages.cuda.ptx.SourceLineReference
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test

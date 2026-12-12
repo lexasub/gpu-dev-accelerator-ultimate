@@ -4,16 +4,16 @@
  */
 package com.gpudev.accelerator
 
-import com.gpudev.accelerator.analysis.CudaInspectionLogic
-import com.gpudev.accelerator.cuda.CudaSyntaxHighlighter
-import com.gpudev.accelerator.cuda.CudaTokenTypes
+import com.gpudev.gpu.analysis.CudaInspectionLogic
+import com.gpudev.languages.cuda.CudaSyntaxHighlighter
+import com.gpudev.languages.cuda.CudaTokenTypes
 import com.gpudev.accelerator.feedback.FeedbackNotifier
 import com.gpudev.accelerator.feedback.FeedbackState
-import com.gpudev.accelerator.inspections.CudaKernelOptimizationInspection
-import com.gpudev.accelerator.metal.MetalSyntaxHighlighter
-import com.gpudev.accelerator.metal.MetalTokenTypes
-import com.gpudev.accelerator.opencl.OpenCLSyntaxHighlighter
-import com.gpudev.accelerator.opencl.OpenCLTokenTypes
+import com.gpudev.gpu.inspections.CudaKernelOptimizationInspection
+import com.gpudev.languages.metal.MetalSyntaxHighlighter
+import com.gpudev.languages.metal.MetalTokenTypes
+import com.gpudev.languages.opencl.OpenCLSyntaxHighlighter
+import com.gpudev.languages.opencl.OpenCLTokenTypes
 import com.gpudev.accelerator.settings.GpuDevSettings
 import com.gpudev.accelerator.tools.ToolResult
 import com.intellij.openapi.util.TextRange

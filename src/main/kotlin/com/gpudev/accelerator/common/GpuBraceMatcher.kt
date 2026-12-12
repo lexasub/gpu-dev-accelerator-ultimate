@@ -8,9 +8,9 @@ import com.intellij.lang.BracePair
 import com.intellij.lang.PairedBraceMatcher
 import com.intellij.psi.PsiFile
 import com.intellij.psi.tree.IElementType
-import com.gpudev.accelerator.cuda.CudaTokenTypes
-import com.gpudev.accelerator.metal.MetalTokenTypes
-import com.gpudev.accelerator.opencl.OpenCLTokenTypes
+import com.gpudev.languages.cuda.CudaTokenTypes
+import com.gpudev.languages.metal.MetalTokenTypes
+import com.gpudev.languages.opencl.OpenCLTokenTypes
 
 /** Highlights matching (), {}, [] pairs. */
 abstract class GpuBraceMatcher(tokens: LanguageTokenTypes) : PairedBraceMatcher {

@@ -8,7 +8,7 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
-import com.gpudev.accelerator.analysis.KernelStaticAnalyzer
+import com.gpudev.gpu.analysis.KernelStaticAnalyzer
 import com.gpudev.accelerator.tools.GpuConsoleService
 
 /**

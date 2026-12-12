@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Jakub Jirák.
  * Licensed under the Apache License, Version 2.0. See LICENSE for details.
  */
-package com.gpudev.accelerator.analysis
+package com.gpudev.gpu.analysis
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull

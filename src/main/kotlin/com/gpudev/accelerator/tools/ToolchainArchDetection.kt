@@ -4,7 +4,7 @@
  */
 package com.gpudev.accelerator.tools
 
-import com.gpudev.accelerator.analysis.OccupancyCalculator
+import com.gpudev.gpu.analysis.OccupancyCalculator
 import com.gpudev.accelerator.settings.ToolchainKind
 import com.gpudev.accelerator.settings.ToolchainProfile
 

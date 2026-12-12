@@ -1,4 +1,4 @@
-package com.gpudev.accelerator.profiling
+package com.gpudev.profiler.core
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test

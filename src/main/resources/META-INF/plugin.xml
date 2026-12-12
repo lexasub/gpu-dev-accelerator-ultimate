@@ -85,45 +85,45 @@ Every feature is backed by a real tool integration or deterministic analysis —
 
     <extensionPoints>
         <extensionPoint name="profilerReportProvider"
-                        interface="com.gpudev.accelerator.profiling.ProfilerReportProvider"
+                        interface="com.gpudev.profiler.core.ProfilerReportProvider"
                         dynamic="true"/>
     </extensionPoints>
 
     <extensions defaultExtensionNs="com.jakubjirak.gpudev.ultimate">
-        <profilerReportProvider implementation="com.gpudev.profilerui.CoreDiffReportProvider"/>
+        <profilerReportProvider implementation="com.gpudev.profiler.nav.CoreDiffReportProvider"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij">
         <!-- File Types -->
-        <fileType name="CUDA" implementationClass="com.gpudev.accelerator.cuda.CudaFileType"
+        <fileType name="CUDA" implementationClass="com.gpudev.languages.cuda.CudaFileType"
                   fieldName="INSTANCE" language="CUDA" extensions="cu;cuh"/>
-        <fileType name="PTX" implementationClass="com.gpudev.accelerator.cuda.ptx.PtxFileType"
+        <fileType name="PTX" implementationClass="com.gpudev.languages.cuda.ptx.PtxFileType"
                   fieldName="INSTANCE" language="PTX" extensions="ptx"/>
-        <fileType name="CUDA SASS" implementationClass="com.gpudev.accelerator.cuda.sass.SassFileType"
+        <fileType name="CUDA SASS" implementationClass="com.gpudev.languages.cuda.sass.SassFileType"
                   fieldName="INSTANCE" language="CUDA_SASS" extensions="sassasm"/>
-        <fileType name="Metal" implementationClass="com.gpudev.accelerator.metal.MetalFileType"
+        <fileType name="Metal" implementationClass="com.gpudev.languages.metal.MetalFileType"
                   fieldName="INSTANCE" language="Metal" extensions="metal"/>
-        <fileType name="OpenCL" implementationClass="com.gpudev.accelerator.opencl.OpenCLFileType"
+        <fileType name="OpenCL" implementationClass="com.gpudev.languages.opencl.OpenCLFileType"
                   fieldName="INSTANCE" language="OpenCL" extensions="cl"/>
 
         <!-- Languages -->
-        <lang.parserDefinition language="CUDA" implementationClass="com.gpudev.accelerator.cuda.CudaParserDefinition"/>
-        <lang.parserDefinition language="PTX" implementationClass="com.gpudev.accelerator.cuda.ptx.PtxParserDefinition"/>
-        <lang.parserDefinition language="CUDA_SASS" implementationClass="com.gpudev.accelerator.cuda.sass.SassParserDefinition"/>
-        <lang.parserDefinition language="Metal" implementationClass="com.gpudev.accelerator.metal.MetalParserDefinition"/>
-        <lang.parserDefinition language="OpenCL" implementationClass="com.gpudev.accelerator.opencl.OpenCLParserDefinition"/>
+        <lang.parserDefinition language="CUDA" implementationClass="com.gpudev.languages.cuda.CudaParserDefinition"/>
+        <lang.parserDefinition language="PTX" implementationClass="com.gpudev.languages.cuda.ptx.PtxParserDefinition"/>
+        <lang.parserDefinition language="CUDA_SASS" implementationClass="com.gpudev.languages.cuda.sass.SassParserDefinition"/>
+        <lang.parserDefinition language="Metal" implementationClass="com.gpudev.languages.metal.MetalParserDefinition"/>
+        <lang.parserDefinition language="OpenCL" implementationClass="com.gpudev.languages.opencl.OpenCLParserDefinition"/>
 
         <!-- Syntax Highlighting -->
-        <lang.syntaxHighlighterFactory language="CUDA" implementationClass="com.gpudev.accelerator.cuda.CudaSyntaxHighlighterFactory"/>
-        <lang.syntaxHighlighterFactory language="PTX" implementationClass="com.gpudev.accelerator.cuda.ptx.PtxSyntaxHighlighterFactory"/>
-        <lang.syntaxHighlighterFactory language="CUDA_SASS" implementationClass="com.gpudev.accelerator.cuda.sass.SassSyntaxHighlighterFactory"/>
-        <lang.syntaxHighlighterFactory language="Metal" implementationClass="com.gpudev.accelerator.metal.MetalSyntaxHighlighterFactory"/>
-        <lang.syntaxHighlighterFactory language="OpenCL" implementationClass="com.gpudev.accelerator.opencl.OpenCLSyntaxHighlighterFactory"/>
+        <lang.syntaxHighlighterFactory language="CUDA" implementationClass="com.gpudev.languages.cuda.CudaSyntaxHighlighterFactory"/>
+        <lang.syntaxHighlighterFactory language="PTX" implementationClass="com.gpudev.languages.cuda.ptx.PtxSyntaxHighlighterFactory"/>
+        <lang.syntaxHighlighterFactory language="CUDA_SASS" implementationClass="com.gpudev.languages.cuda.sass.SassSyntaxHighlighterFactory"/>
+        <lang.syntaxHighlighterFactory language="Metal" implementationClass="com.gpudev.languages.metal.MetalSyntaxHighlighterFactory"/>
+        <lang.syntaxHighlighterFactory language="OpenCL" implementationClass="com.gpudev.languages.opencl.OpenCLSyntaxHighlighterFactory"/>
 
         <!-- Code Completion -->
-        <completion.contributor language="CUDA" implementationClass="com.gpudev.accelerator.cuda.CudaCompletionContributor"/>
-        <completion.contributor language="Metal" implementationClass="com.gpudev.accelerator.metal.MetalCompletionContributor"/>
-        <completion.contributor language="OpenCL" implementationClass="com.gpudev.accelerator.opencl.OpenCLCompletionContributor"/>
+        <completion.contributor language="CUDA" implementationClass="com.gpudev.languages.cuda.CudaCompletionContributor"/>
+        <completion.contributor language="Metal" implementationClass="com.gpudev.languages.metal.MetalCompletionContributor"/>
+        <completion.contributor language="OpenCL" implementationClass="com.gpudev.languages.opencl.OpenCLCompletionContributor"/>
 
         <!-- Quick Documentation -->
         <lang.documentationProvider language="CUDA" implementationClass="com.gpudev.accelerator.common.GpuDocumentationProvider"/>
@@ -141,7 +141,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <lang.braceMatcher language="OpenCL" implementationClass="com.gpudev.accelerator.common.OpenCLBraceMatcher"/>
 
         <!-- Live Templates -->
-        <liveTemplateContext contextId="GPUDEV" implementation="com.gpudev.accelerator.templates.GpuTemplateContext"/>
+        <liveTemplateContext contextId="GPUDEV" implementation="com.gpudev.languages.templates.GpuTemplateContext"/>
         <defaultLiveTemplates file="/liveTemplates/GPUDev.xml"/>
 
 
@@ -154,7 +154,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
 
         <!-- GPU Profiler -->
         <toolWindow id="GPU Profiler" anchor="right"
-                    factoryClass="com.gpudev.profilerui.ProfilerToolWindowFactory"/>
+                    factoryClass="com.gpudev.profiler.ui.ProfilerToolWindowFactory"/>
 
         <!-- Settings -->
         <applicationConfigurable parentId="tools"
@@ -169,7 +169,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
                         groupName="CUDA"
                         enabledByDefault="true"
                         level="WARNING"
-                        implementationClass="com.gpudev.accelerator.inspections.CudaMemoryLeakInspection"/>
+                        implementationClass="com.gpudev.gpu.inspections.CudaMemoryLeakInspection"/>
 
         <localInspection language="CUDA" shortName="CudaKernelOptimization"
                         bundle="messages.GPUDevBundle"
@@ -177,7 +177,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
                         groupName="CUDA"
                         enabledByDefault="true"
                         level="WEAK WARNING"
-                        implementationClass="com.gpudev.accelerator.inspections.CudaKernelOptimizationInspection"/>
+                        implementationClass="com.gpudev.gpu.inspections.CudaKernelOptimizationInspection"/>
 
         <localInspection language="CUDA" shortName="CudaErrorCheck"
                         bundle="messages.GPUDevBundle"
@@ -185,7 +185,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
                         groupName="CUDA"
                         enabledByDefault="true"
                         level="WEAK WARNING"
-                        implementationClass="com.gpudev.accelerator.inspections.CudaErrorCheckInspection"/>
+                        implementationClass="com.gpudev.gpu.inspections.CudaErrorCheckInspection"/>
 
         <localInspection language="CUDA" shortName="CudaBlockSize"
                         bundle="messages.GPUDevBundle"
@@ -193,7 +193,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
                         groupName="CUDA"
                         enabledByDefault="true"
                         level="WARNING"
-                        implementationClass="com.gpudev.accelerator.inspections.CudaBlockSizeInspection"/>
+                        implementationClass="com.gpudev.gpu.inspections.CudaBlockSizeInspection"/>
 
         <localInspection language="CUDA" shortName="CudaSharedMemory"
                         bundle="messages.GPUDevBundle"
@@ -201,7 +201,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
                         groupName="CUDA"
                         enabledByDefault="true"
                         level="WARNING"
-                        implementationClass="com.gpudev.accelerator.inspections.CudaSharedMemoryInspection"/>
+                        implementationClass="com.gpudev.gpu.inspections.CudaSharedMemoryInspection"/>
 
         <localInspection language="CUDA" shortName="CudaLaunchBounds"
                         bundle="messages.GPUDevBundle"
@@ -209,17 +209,17 @@ Every feature is backed by a real tool integration or deterministic analysis —
                         groupName="CUDA"
                         enabledByDefault="true"
                         level="WARNING"
-                        implementationClass="com.gpudev.accelerator.inspections.CudaLaunchBoundsInspection"/>
+                        implementationClass="com.gpudev.gpu.inspections.CudaLaunchBoundsInspection"/>
 
         <!-- Occupancy estimate at kernel launch sites -->
         <codeInsight.declarativeInlayProviderFactory
-                implementation="com.gpudev.accelerator.editor.CudaOccupancyInlayHintsProviderFactory"/>
+                implementation="com.gpudev.gpu.editor.CudaOccupancyInlayHintsProviderFactory"/>
 
 
         <notificationGroup id="GPU Dev Accelerator" displayType="BALLOON"/>
         <notificationGroup id="GPU Dev Accelerator Ultimate Feedback" displayType="BALLOON"/>
         <projectActivity implementation="com.gpudev.accelerator.feedback.FeedbackNotifier"/>
-        <projectActivity implementation="com.gpudev.profilerui.ProfilerAnnotationStartup"/>
+        <projectActivity implementation="com.gpudev.profiler.ui.ProfilerAnnotationStartup"/>
     </extensions>
 
     <actions>
@@ -297,19 +297,19 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <group id="GPUDev.ProfilerMenu" text="GPU Profiler" description="Imported NCU and NSYS reports">
             <add-to-group group-id="MainMenu" anchor="before" relative-to-action="HelpMenu"/>
             <action id="GPUDev.ProfilerUi.OpenNcuReport"
-                    class="com.gpudev.profilerui.action.OpenNcuReportAction"
+                    class="com.gpudev.profiler.actions.OpenNcuReportAction"
                     text="Open NCU Report" description="Import an existing Nsight Compute report"/>
             <action id="GPUDev.ProfilerUi.OpenNsysReport"
-                    class="com.gpudev.profilerui.action.OpenNsysReportAction"
+                    class="com.gpudev.profiler.actions.OpenNsysReportAction"
                     text="Open NSYS Timeline" description="Import an existing Nsight Systems report"/>
             <action id="GPUDev.ProfilerUi.ClearAnnotations"
-                    class="com.gpudev.profilerui.action.ClearProfilerAnnotationsAction"
+                    class="com.gpudev.profiler.actions.ClearProfilerAnnotationsAction"
                     text="Clear Profiler Annotations" description="Clear mapped NCU metrics and source annotations"/>
             <action id="GPUDev.ProfilerUi.ExportAnnotations"
-                    class="com.gpudev.profilerui.action.ExportProfilerAnnotationsAction"
+                    class="com.gpudev.profiler.actions.ExportProfilerAnnotationsAction"
                     text="Export Profiler Annotations…" description="Export mapped profiler annotations to CSV or Markdown"/>
             <action id="GPUDev.ProfilerUi.ShowAssemblyForLine"
-                    class="com.gpudev.profilerui.action.ShowAssemblyForLineAction"
+                    class="com.gpudev.profiler.actions.ShowAssemblyForLineAction"
                     text="Show Assembly for This Line (Profiler)"
                     description="Open or navigate the assembly comparison to the PTX/SASS lines mapped to the current source line">
                 <add-to-group group-id="EditorPopupMenu" anchor="last"/>

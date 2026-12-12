@@ -15,10 +15,10 @@ import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.testFramework.LightVirtualFile
 import com.intellij.util.ui.FormBuilder
-import com.gpudev.accelerator.cuda.CudaFileType
-import com.gpudev.accelerator.metal.MetalFileType
-import com.gpudev.accelerator.opencl.OpenCLFileType
-import com.gpudev.accelerator.migration.CrossPlatformMigrator
+import com.gpudev.languages.cuda.CudaFileType
+import com.gpudev.languages.metal.MetalFileType
+import com.gpudev.languages.opencl.OpenCLFileType
+import com.gpudev.languages.migration.CrossPlatformMigrator
 import com.gpudev.accelerator.tools.GpuConsoleService
 import javax.swing.JComponent
 

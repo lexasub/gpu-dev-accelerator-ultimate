@@ -1,7 +1,7 @@
 package com.gpudev.accelerator.lexer
 
-import com.gpudev.accelerator.cuda.CudaLexer
-import com.gpudev.accelerator.cuda.CudaTokenTypes
+import com.gpudev.languages.cuda.CudaLexer
+import com.gpudev.languages.cuda.CudaTokenTypes
 import com.intellij.psi.TokenType
 import com.intellij.psi.tree.IElementType
 import org.junit.jupiter.api.Assertions.*

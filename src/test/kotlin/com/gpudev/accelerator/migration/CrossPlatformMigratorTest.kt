@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Jakub Jirák.
  * Licensed under the Apache License, Version 2.0. See LICENSE for details.
  */
-package com.gpudev.accelerator.migration
+package com.gpudev.languages.migration
 
 import com.intellij.psi.PsiFile
 import io.mockk.every
