@@ -7,7 +7,10 @@ package com.gpudev.accelerator.tools
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.configurations.PathEnvironmentVariableUtil
 import com.intellij.execution.process.CapturingProcessHandler
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
+import com.gpudev.accelerator.settings.GpuDevSettings
+import com.gpudev.accelerator.settings.ToolchainKind
 import java.io.File
 import java.lang.reflect.InvocationTargetException
 
@@ -156,9 +159,31 @@ internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTrans
 
 internal class ToolExecutionRouter(
     internal val localAdapter: ToolExecutionAdapter = LocalToolExecutionAdapter(),
-    private val remoteForProject: (Project) -> ToolExecutionAdapter? = { ClionRemoteToolchain.current(it) }
+    private val clionAdapterForProject: (Project) -> ToolExecutionAdapter? = { ClionRemoteToolchain.current(it) },
+    private val stateProvider: () -> GpuDevSettings.State = { GpuDevSettings.getInstance().state }
 ) {
-    fun adapter(project: Project): ToolExecutionAdapter = remoteForProject(project) ?: localAdapter
+    fun adapter(
+        project: Project,
+        resolved: ResolvedToolchain = ToolchainResolver.resolve(stateProvider(), project)
+    ): ToolExecutionAdapter = when (resolved.profile.kind) {
+        ToolchainKind.LOCAL -> localAdapter
+        ToolchainKind.CLION_SSH_DEFAULT -> clionAdapterForProject(project) ?: localAdapter
+        ToolchainKind.PLUGIN_SSH_SHARED_FS -> pluginSshAdapter(resolved)
+    }
+
+    private fun pluginSshAdapter(resolved: ResolvedToolchain): ToolExecutionAdapter {
+        if (resolved.profile.remote.host.isBlank()) {
+            LOG.warn("Plugin SSH toolchain '${resolved.profile.name}' has no host; using local execution")
+            return localAdapter
+        }
+        return RemoteToolExecutionAdapter(
+            PluginSshSharedFsTransport(resolved.profile.remote, resolved.mapper)
+        )
+    }
+
+    private companion object {
+        private val LOG = Logger.getInstance(ToolExecutionRouter::class.java)
+    }
 }
 
 internal class LocalToolExecutionAdapter : ToolExecutionAdapter {

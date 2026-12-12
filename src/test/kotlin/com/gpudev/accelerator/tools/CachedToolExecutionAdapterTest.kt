@@ -20,9 +20,22 @@ class CachedToolExecutionAdapterTest {
         var builds = 0
         val remote = FakeAdapter()
 
-        assertSame(remote, CachedToolExecutionAdapter(project) { builds++; remote }.get())
-        assertSame(remote, CachedToolExecutionAdapter(project) { builds++; FakeAdapter() }.get())
+        assertSame(remote, CachedToolExecutionAdapter(project, "profile-a") { builds++; remote }.get())
+        assertSame(remote, CachedToolExecutionAdapter(project, "profile-a") { builds++; FakeAdapter() }.get())
         assertEquals(1, builds)
+    }
+
+    @Test
+    fun `rebuilds the adapter when the settings fingerprint changes`() {
+        val project = projectWithUserData()
+        var builds = 0
+        val first = FakeAdapter()
+        val second = FakeAdapter()
+
+        assertSame(first, CachedToolExecutionAdapter(project, "profile-a") { builds++; first }.get())
+        assertSame(second, CachedToolExecutionAdapter(project, "profile-b") { builds++; second }.get())
+        assertSame(second, CachedToolExecutionAdapter(project, "profile-b") { builds++; first }.get())
+        assertEquals(2, builds)
     }
 
     @Test
@@ -30,18 +43,18 @@ class CachedToolExecutionAdapterTest {
         val first = FakeAdapter()
         val second = FakeAdapter()
 
-        assertSame(first, CachedToolExecutionAdapter(projectWithUserData()) { first }.get())
-        assertSame(second, CachedToolExecutionAdapter(projectWithUserData()) { second }.get())
+        assertSame(first, CachedToolExecutionAdapter(projectWithUserData(), "same") { first }.get())
+        assertSame(second, CachedToolExecutionAdapter(projectWithUserData(), "same") { second }.get())
     }
 
     private fun projectWithUserData(): Project {
         val store = mutableMapOf<Key<*>, Any?>()
         val project = mockk<Project>(relaxed = true)
-        every { project.getUserData(any<Key<ToolExecutionAdapter>>()) } answers {
-            store[firstArg<Key<*>>()] as ToolExecutionAdapter?
+        every { project.getUserData(any<Key<Any>>()) } answers {
+            store[firstArg<Key<*>>()]
         }
-        every { project.putUserData(any<Key<ToolExecutionAdapter>>(), any()) } answers {
-            store[firstArg<Key<*>>()] = secondArg<ToolExecutionAdapter>()
+        every { project.putUserData(any<Key<Any>>(), any()) } answers {
+            store[firstArg<Key<*>>()] = secondArg<Any?>()
         }
         return project
     }

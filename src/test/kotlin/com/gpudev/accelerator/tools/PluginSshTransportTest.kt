@@ -1,0 +1,107 @@
+/*
+ * Copyright (c) 2026 Jakub Jirák.
+ * Licensed under the Apache License, Version 2.0. See LICENSE for details.
+ */
+package com.gpudev.accelerator.tools
+
+import com.gpudev.accelerator.settings.ToolchainRemoteSettings
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class PluginSshTransportTest {
+
+    @Test
+    fun `quotes arguments for a posix shell`() {
+        assertEquals("nvcc", SshCommandLine.quote("nvcc"))
+        assertEquals("-O3", SshCommandLine.quote("-O3"))
+        assertEquals("'\$HOME/k.cu'", SshCommandLine.quote("\$HOME/k.cu"))
+        assertEquals("'/opt/my tools/nvcc'", SshCommandLine.quote("/opt/my tools/nvcc"))
+        assertEquals("''", SshCommandLine.quote(""))
+        assertEquals("'it'\\''s'", SshCommandLine.quote("it's"))
+    }
+
+    @Test
+    fun `joins argv and changes directory safely`() {
+        assertEquals(
+            "nvcc -O3 '/tmp/a b.cu'",
+            SshCommandLine.remoteCommand(listOf("nvcc", "-O3", "/tmp/a b.cu"), null)
+        )
+        assertEquals(
+            "cd '/tmp/a b' && exec nvcc x",
+            SshCommandLine.remoteCommand(listOf("nvcc", "x"), "/tmp/a b")
+        )
+    }
+
+    @Test
+    fun `builds non-interactive ssh options and destination`() {
+        val remote = ToolchainRemoteSettings(
+            host = "gpu.example",
+            port = 2222,
+            user = "alice",
+            identityFile = "/home/alice/.ssh/id ed25519",
+            extraSshOptions = "-o StrictHostKeyChecking=no -o 'ProxyCommand=ssh jump nc %h %p'",
+            connectTimeoutSeconds = 7
+        )
+
+        assertEquals(
+            listOf(
+                "/usr/bin/ssh",
+                "-o", "BatchMode=yes",
+                "-o", "ConnectTimeout=7",
+                "-p", "2222",
+                "-i", "/home/alice/.ssh/id ed25519",
+                "-o", "StrictHostKeyChecking=no",
+                "-o", "ProxyCommand=ssh jump nc %h %p",
+                "alice@gpu.example"
+            ),
+            SshCommandLine.connectionArgs(remote, "/usr/bin/ssh")
+        )
+    }
+
+    @Test
+    fun `omits the user prefix when no user is configured`() {
+        val args = SshCommandLine.connectionArgs(ToolchainRemoteSettings(host = "gpu.example"), "ssh")
+
+        assertEquals(listOf("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-p", "22", "gpu.example"), args)
+    }
+
+    @Test
+    fun `rejects an invalid port and unbalanced quoting`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            SshCommandLine.connectionArgs(ToolchainRemoteSettings(host = "h", port = 0), "ssh")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SshCommandLine.splitOptions("-o 'unterminated")
+        }
+    }
+
+    @Test
+    fun `transport maps both directions through the shared-filesystem mapper`() {
+        val transport = PluginSshSharedFsTransport(
+            ToolchainRemoteSettings(host = "gpu.example"),
+            PrefixPathMapper("/local/workspace", "/remote/workspace")
+        )
+
+        assertEquals("/remote/workspace/src/k.cu", transport.toRemotePath("/local/workspace/src/k.cu"))
+        assertEquals("/local/workspace/src/k.cu", transport.toLocalPath("/remote/workspace/src/k.cu"))
+        assertNull(transport.toLocalPath("/other/k.cu"))
+        assertFalse(transport.needsTransfer("/local/workspace/src/k.cu", "/remote/workspace/src/k.cu"))
+        assertThrows(IllegalStateException::class.java) { transport.toRemotePath("/other/k.cu") }
+        assertThrows(IllegalStateException::class.java) { transport.upload("/local/a", "/remote/a") }
+        assertThrows(IllegalStateException::class.java) { transport.download("/remote/a", "/local/a") }
+    }
+
+    @Test
+    fun `transport reports a missing host instead of spawning ssh`() {
+        val transport = PluginSshSharedFsTransport(ToolchainRemoteSettings(), IdentityPathMapper())
+
+        val result = transport.run(listOf("true"), null, 1_000)
+
+        assertFalse(result.success)
+        assertTrue(result.stderr.contains("no host configured"))
+    }
+}

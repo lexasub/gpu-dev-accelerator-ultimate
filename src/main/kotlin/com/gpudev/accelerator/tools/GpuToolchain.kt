@@ -13,6 +13,7 @@ import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.util.Key
 import com.gpudev.accelerator.settings.GpuDevSettings
+import com.gpudev.accelerator.settings.ToolchainProfile
 import java.io.File
 
 /**
@@ -24,23 +25,25 @@ object GpuToolchain {
     private val LOG = Logger.getInstance(GpuToolchain::class.java)
     private val executionRouter = ToolExecutionRouter()
 
-    fun nvcc(project: Project): String? = resolve(project, GpuDevSettings.getInstance().state.nvccPath, "nvcc")
+    fun nvcc(project: Project): String? = resolve(project, activeProfile(project).nvccPath, "nvcc")
     fun nvdisasm(project: Project): String? {
-        resolve(project, "", "nvdisasm")?.let { return it }
-        val nvccPath = nvcc(project) ?: return null
+        val profile = activeProfile(project)
+        resolve(project, profile.nvdisasmPath, "nvdisasm")?.let { return it }
+        val nvccPath = resolve(project, profile.nvccPath, "nvcc") ?: return null
         val separator = maxOf(nvccPath.lastIndexOf('/'), nvccPath.lastIndexOf('\\'))
         if (separator < 0) return null
         val executable = if (nvccPath.endsWith(".exe", ignoreCase = true)) "nvdisasm.exe" else "nvdisasm"
         return nvccPath.substring(0, separator + 1) + executable
     }
     fun sanitizer(project: Project): String? =
-        resolve(project, GpuDevSettings.getInstance().state.sanitizerPath, "compute-sanitizer", "cuda-memcheck")
-    fun ncu(project: Project): String? = resolve(project, GpuDevSettings.getInstance().state.ncuPath, "ncu", "nvprof")
-    fun ncuForReports(project: Project): String? = resolve(project, GpuDevSettings.getInstance().state.ncuPath, "ncu")
-    fun cudaGdb(project: Project): String? =
-        resolve(project, GpuDevSettings.getInstance().state.cudaGdbPath, "cuda-gdb")
-    fun nsys(project: Project): String? = resolve(project, "", "nsys")
-    fun nvidiaSmi(project: Project): String? = resolve(project, "", "nvidia-smi")
+        resolve(project, activeProfile(project).sanitizerPath, "compute-sanitizer", "cuda-memcheck")
+    fun ncu(project: Project): String? = resolve(project, activeProfile(project).ncuPath, "ncu", "nvprof")
+    fun ncuForReports(project: Project): String? = resolve(project, activeProfile(project).ncuPath, "ncu")
+    fun cudaGdb(project: Project): String? = resolve(project, activeProfile(project).cudaGdbPath, "cuda-gdb")
+    fun nsys(project: Project): String? = resolve(project, activeProfile(project).nsysPath, "nsys")
+    fun nvidiaSmi(project: Project): String? = resolve(project, activeProfile(project).nvidiaSmiPath, "nvidia-smi")
+
+    private fun activeProfile(project: Project): ToolchainProfile = ToolchainResolver.resolve(project).profile
 
     /** True when the active toolchain backend is CLion's remote SSH toolchain. */
     fun isRemote(project: Project): Boolean = executor(project) !is LocalToolExecutionAdapter
@@ -49,8 +52,8 @@ object GpuToolchain {
         executor(project).resolve(configuredPath, *names)
 
     internal fun execute(project: Project, invocation: ToolInvocation): ToolResult {
-        val transferFiles = GpuDevSettings.getInstance().state.transferRemoteFiles
-        return executor(project).execute(invocation, timeoutMs(), transferFiles)
+        val resolved = ToolchainResolver.resolve(project)
+        return executor(project).execute(invocation, timeoutMs(resolved.profile), resolved.transferRequired)
     }
 
     fun run(project: Project, command: List<String>, workDir: File? = null): ToolResult =
@@ -59,11 +62,17 @@ object GpuToolchain {
     fun localPath(project: Project, toolchainPath: String): String? =
         executor(project).localPath(toolchainPath)
 
-    private fun executor(project: Project): ToolExecutionAdapter =
-        CachedToolExecutionAdapter(project) { executionRouter.adapter(project) }.get()
+    private fun executor(project: Project): ToolExecutionAdapter {
+        val resolved = ToolchainResolver.resolve(project)
+        return CachedToolExecutionAdapter(project, ToolchainResolver.cacheKey(resolved)) {
+            executionRouter.adapter(project, resolved)
+        }.get()
+    }
 
-    private fun timeoutMs(): Int =
-        (GpuDevSettings.getInstance().state.toolTimeoutSeconds * 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    private fun timeoutMs(profile: ToolchainProfile): Int =
+        (profile.toolTimeoutSeconds * 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+    private fun timeoutMs(): Int = timeoutMs(GpuDevSettings.getInstance().state.selectedProfile())
 
     /** Always runs on the local machine; bypasses the CLion remote toolchain. */
     fun runLocal(command: List<String>, workDir: File? = null): ToolResult =
@@ -97,7 +106,8 @@ object GpuToolchain {
 }
 
 /**
- * Caches the CLion-or-local [ToolExecutionAdapter] for the lifetime of one project.
+ * Caches the resolved [ToolExecutionAdapter] for the lifetime of one project and one settings
+ * fingerprint.
  *
  * Picking the adapter is expensive on CLion: it reflects through `CPPToolchains`,
  * `RemoteUtil.getCredentials` and friends. Console filters call [GpuToolchain.localPath] for
@@ -105,19 +115,27 @@ object GpuToolchain {
  * The result lives in project user data instead of a static map, so the project — and the adapter
  * holding it — become collectable together; nothing keeps a closed project alive.
  *
- * Invalidation: the adapter is cached until the project is closed. Changing the default CLion
- * toolchain (e.g. switching to a remote SSH toolchain) requires a project reload.
+ * Invalidation: the cached adapter is reused while [key] (selected profile and its full settings
+ * fingerprint) is unchanged. Changing the selected toolchain or any of its fields recomputes the
+ * adapter on the next call, so no project reload is needed.
  */
 internal class CachedToolExecutionAdapter(
     private val project: Project,
+    private val key: String,
     private val compute: () -> ToolExecutionAdapter
 ) {
-    fun get(): ToolExecutionAdapter = project.getUserData(ADAPTER_KEY) ?: synchronized(LOCK) {
-        project.getUserData(ADAPTER_KEY) ?: compute().also { project.putUserData(ADAPTER_KEY, it) }
+    fun get(): ToolExecutionAdapter {
+        project.getUserData(ADAPTER_KEY)?.takeIf { it.key == key }?.let { return it.adapter }
+        return synchronized(LOCK) {
+            project.getUserData(ADAPTER_KEY)?.takeIf { it.key == key }?.adapter
+                ?: compute().also { project.putUserData(ADAPTER_KEY, CachedAdapter(key, it)) }
+        }
     }
 
+    private data class CachedAdapter(val key: String, val adapter: ToolExecutionAdapter)
+
     private companion object {
-        val ADAPTER_KEY: Key<ToolExecutionAdapter> = Key.create("gpudev.execution.adapter")
+        val ADAPTER_KEY: Key<CachedAdapter> = Key.create("gpudev.execution.adapter")
 
         /** Stable lock: this wrapper may be allocated per call, so `this` would never contend. */
         val LOCK = Any()

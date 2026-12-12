@@ -1,0 +1,170 @@
+/*
+ * Copyright (c) 2026 Jakub Jirák.
+ * Licensed under the Apache License, Version 2.0. See LICENSE for details.
+ */
+package com.gpudev.accelerator.tools
+
+import com.gpudev.accelerator.settings.ToolchainRemoteSettings
+import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.execution.process.CapturingProcessHandler
+import com.intellij.openapi.diagnostic.Logger
+
+/**
+ * Remote transport for the plugin-owned SSH backend over a shared filesystem.
+ *
+ * The plugin does not deploy or synchronize anything here: the project is expected to be mounted
+ * on both machines (NFS/SMB/...), so [needsTransfer] is always false and transfers fail loudly.
+ * Authentication is expected to be non-interactive (agent or key) because `ssh` runs in BatchMode.
+ *
+ * Note: the IntelliJ Platform SSH API (`com.intellij.ssh.*`) is not part of the compile classpath
+ * of the oldest supported platform (IC 2023.2), so this transport drives the system OpenSSH client
+ * instead. That keeps the plugin compatible with `sinceBuild=232` and needs no extra dependency.
+ */
+internal class PluginSshSharedFsTransport(
+    private val remote: ToolchainRemoteSettings,
+    private val mapper: PathMapper,
+    private val sshExecutable: String = DEFAULT_SSH_EXECUTABLE
+) : RemoteToolTransport {
+
+    override fun resolve(configuredPath: String, vararg names: String): String? {
+        if (configuredPath.isNotBlank()) return configuredPath
+        for (name in names) {
+            val result = run(listOf("command", "-v", name), null, RESOLVE_TIMEOUT_MS)
+            val path = result.stdout.lineSequence().firstOrNull()?.trim()
+            if (result.success && !path.isNullOrBlank()) return path
+        }
+        LOG.warn("Plugin SSH resolve: none of [${names.joinToString()}] found on '${remote.host}'")
+        return null
+    }
+
+    override fun run(command: List<String>, workDirectory: String?, timeoutMs: Int): ToolResult {
+        if (remote.host.isBlank()) {
+            return ToolResult(-1, "", "Plugin SSH toolchain has no host configured", false)
+        }
+        return try {
+            val remoteCommand = SshCommandLine.remoteCommand(command, workDirectory)
+            val args = SshCommandLine.connectionArgs(remote, sshExecutable) + remoteCommand
+            val commandLine = GeneralCommandLine(args).withCharset(Charsets.UTF_8)
+            val output = CapturingProcessHandler(commandLine).runProcess(timeoutMs)
+            ToolResult(output.exitCode, output.stdout, output.stderr, output.isTimeout)
+        } catch (e: Exception) {
+            ToolResult(-1, "", e.message ?: "Failed to start $sshExecutable", false)
+        }
+    }
+
+    override fun toRemotePath(localPath: String): String =
+        mapper.toRemote(localPath) ?: error(
+            "No shared-filesystem path mapping from '$localPath' to '${remote.host}'; " +
+                "check the toolchain path mapping settings"
+        )
+
+    override fun toLocalPath(remotePath: String): String? = mapper.toLocal(remotePath)
+
+    override fun createTemporaryFile(): String {
+        val result = run(listOf("mktemp"), null, SHORT_TIMEOUT_MS)
+        val path = result.stdout.lineSequence().firstOrNull()?.trim()
+        if (!result.success || path.isNullOrBlank()) {
+            error("Plugin SSH could not create a remote temporary file: ${result.combined.ifBlank { "ssh failed" }}")
+        }
+        return path
+    }
+
+    override fun needsTransfer(localPath: String, remotePath: String): Boolean = false
+
+    override fun upload(localPath: String, remotePath: String) {
+        error(
+            "Shared-filesystem SSH toolchain does not upload files; " +
+                "mount the project on the remote host instead of enabling plugin-managed transfers"
+        )
+    }
+
+    override fun download(remotePath: String, localPath: String) {
+        error(
+            "Shared-filesystem SSH toolchain does not download files; " +
+                "mount the project on the remote host instead of enabling plugin-managed transfers"
+        )
+    }
+
+    override fun delete(remotePath: String, timeoutMs: Int) {
+        run(listOf("rm", "-f", remotePath), null, timeoutMs)
+    }
+
+    private companion object {
+        private val LOG = Logger.getInstance(PluginSshSharedFsTransport::class.java)
+        private const val DEFAULT_SSH_EXECUTABLE = "ssh"
+        private const val RESOLVE_TIMEOUT_MS = 15_000
+        private const val SHORT_TIMEOUT_MS = 15_000
+    }
+}
+
+/**
+ * Builds the local `ssh` command line. Pure functions so quoting and argument ordering can be
+ * tested without a server.
+ */
+internal object SshCommandLine {
+
+    private val SAFE_ARGUMENT = Regex("[A-Za-z0-9_@%+=:,./-]+")
+
+    /** Options and destination; the caller appends the remote command as one final argument. */
+    fun connectionArgs(remote: ToolchainRemoteSettings, sshExecutable: String): List<String> = buildList {
+        require(remote.port in 1..65535) { "Invalid SSH port: ${remote.port}" }
+        add(sshExecutable)
+        add("-o")
+        add("BatchMode=yes")
+        add("-o")
+        add("ConnectTimeout=${remote.connectTimeoutSeconds.coerceAtLeast(1)}")
+        add("-p")
+        add(remote.port.toString())
+        if (remote.identityFile.isNotBlank()) {
+            add("-i")
+            add(remote.identityFile)
+        }
+        addAll(splitOptions(remote.extraSshOptions))
+        add(if (remote.user.isBlank()) remote.host else "${remote.user}@${remote.host}")
+    }
+
+    /** Joins argv with POSIX quoting and prefixes a `cd` when a working directory is set. */
+    fun remoteCommand(command: List<String>, workDirectory: String?): String {
+        require(command.isNotEmpty()) { "Command must not be empty" }
+        val joined = command.joinToString(" ") { quote(it) }
+        return if (workDirectory.isNullOrBlank()) joined else "cd ${quote(workDirectory)} && exec $joined"
+    }
+
+    /** Single-quotes an argument unless it only contains characters that are safe in a shell. */
+    fun quote(argument: String): String {
+        if (argument.isNotEmpty() && SAFE_ARGUMENT.matches(argument)) return argument
+        return "'" + argument.replace("'", "'\\''") + "'"
+    }
+
+    /** Splits user-supplied ssh options, honoring single and double quotes. */
+    fun splitOptions(options: String): List<String> {
+        val result = mutableListOf<String>()
+        val current = StringBuilder()
+        var quote: Char? = null
+        var tokenStarted = false
+        for (character in options) {
+            when {
+                quote != null && character == quote -> quote = null
+                quote != null -> current.append(character)
+                character == '\'' || character == '"' -> {
+                    quote = character
+                    tokenStarted = true
+                }
+                character.isWhitespace() -> {
+                    if (tokenStarted) {
+                        result.add(current.toString())
+                        current.clear()
+                        tokenStarted = false
+                    }
+                }
+                else -> {
+                    current.append(character)
+                    tokenStarted = true
+                }
+            }
+        }
+        require(quote == null) { "Unbalanced quote in extra SSH options: $options" }
+        if (tokenStarted) result.add(current.toString())
+        return result
+    }
+}
