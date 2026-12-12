@@ -231,6 +231,18 @@ Every feature is backed by a real tool integration or deterministic analysis —
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt C"/>
             </action>
 
+            <action id="GPUDev.CompileShader" class="com.gpudev.languages.spirv.actions.CompileShaderAction"
+                    text="Compile Shader to SPIR-V"
+                    description="Compile the current GLSL/HLSL shader with glslc or glslangValidator">
+                <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            </action>
+
+            <action id="GPUDev.DisassembleSpirv" class="com.gpudev.languages.spirv.actions.DisassembleSpirvAction"
+                    text="Disassemble SPIR-V"
+                    description="Show the readable disassembly of the current .spv file with spirv-dis">
+                <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            </action>
+
             <group id="GPUDev.Toolchain" class="com.gpudev.toolchain.actions.GpuToolchainActionGroup"
                    text="GPU Toolchain" description="Choose the toolchain profile (remote host) for this project">
                 <add-to-group group-id="ToolsMenu" anchor="first"/>

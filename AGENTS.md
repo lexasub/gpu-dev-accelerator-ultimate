@@ -23,6 +23,22 @@ bd close <id>         # Complete work
 bd dolt push          # Push beads data to remote
 ```
 
+## Source File Headers
+
+New Kotlin files start with this header:
+
+```kotlin
+/*
+ * Copyright (c) 2026 Alex (github.com/lexasub).
+ * Licensed under the Apache License, Version 2.0. See LICENSE for details.
+ */
+```
+
+Do **not** copy the copyright line from an existing file: legacy files carry `Jakub Jirák`, and that
+attribution stays untouched. Never add a header to an existing headerless file, and never rewrite
+the header of a file you did not create. When you create a file, use the `Alex (github.com/lexasub)`
+line above.
+
 ## Non-Interactive Shell Commands
 
 **ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.

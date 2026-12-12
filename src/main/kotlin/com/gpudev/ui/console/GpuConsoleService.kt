@@ -141,8 +141,8 @@ private class CopyCommandHyperlink(private val command: String) : HyperlinkInfo 
 class GpuSourceLineFilter(private val project: Project, private val mapper: PathMapper? = null) : Filter {
 
     private val patterns = listOf(
-        Regex("""(/[^\s():]+\.(?:cu|cuh|metal|cl|c|cpp|cc|h|hpp))\((\d+)\)"""),
-        Regex("""(/[^\s():]+\.(?:cu|cuh|metal|cl|c|cpp|cc|h|hpp)):(\d+)""")
+        Regex("""(/[^\s():]+\.(?:cu|cuh|metal|cl|c|cpp|cc|h|hpp|vert|frag|comp|geom|tesc|tese|glsl|hlsl))\((\d+)\)"""),
+        Regex("""(/[^\s():]+\.(?:cu|cuh|metal|cl|c|cpp|cc|h|hpp|vert|frag|comp|geom|tesc|tese|glsl|hlsl)):(\d+)""")
     )
 
     override fun applyFilter(line: String, entireLength: Int): Filter.Result? {

@@ -2,6 +2,21 @@
 
 This file provides instructions and context for AI coding agents working on this project.
 
+## Source File Headers
+
+New Kotlin files start with:
+
+```kotlin
+/*
+ * Copyright (c) 2026 Alex (github.com/lexasub).
+ * Licensed under the Apache License, Version 2.0. See LICENSE for details.
+ */
+```
+
+Do not copy the copyright line from an existing file (legacy files say `Jakub Jirák`; leave them
+as they are). Never add a header to an existing headerless file and never rewrite a header of a
+file you did not create.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->
 ## Beads Issue Tracker
 

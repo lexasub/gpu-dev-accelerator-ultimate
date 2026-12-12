@@ -3,6 +3,12 @@
 ## [Unreleased]
 
 ### Added
+- **Vulkan profile flavor**: toolchain profiles can be `CUDA`, `VULKAN` or `BOTH`. A Vulkan-only profile requires a shader compiler and treats CUDA tools as `N/A` instead of a blocking problem; CUDA profiles keep the previous required list and diagnostics output unchanged.
+- **SPIR-V tools**: compile the current GLSL/HLSL shader to SPIR-V with `glslc` (fallback `glslangValidator`), validate it with `spirv-val`, and disassemble `.spv` with `spirv-dis`. Shader compilation errors are clickable in the GPU Dev console.
+- **Validation layers**: run a program with `VK_LAYER_KHRONOS_validation` and read parsed VUID diagnostics (severity, VUID, objects, `file:line`) with a per-severity summary and top VUIDs.
+- **Vulkan device info**: GPU Information gains a `vulkaninfo --summary` section (vendor, device type, driver, Vulkan version, validation-layer availability), so AMD/Intel machines show devices without NVIDIA tooling.
+- **RenderDoc capture**: launch a command under `renderdoccmd capture` and open or reveal the produced `.rdc`.
+- **Tool discovery**: CUDA and Vulkan tools are also found in well-known install locations (`/opt/cuda*`, `/usr/local/cuda*`, `$VULKAN_SDK`, `/opt/vulkan-sdk*`, …) and diagnostics report where each tool was found.
 - **Show Assembly (CUDA)** for CUDA displays source beside SASS by default, with optional PTX, source-line mapping, and syntax highlighting.
 - **Occupancy Calculator** now models register and shared-memory allocation granularity, and its presets cover CC 7.0–12.1: Volta through Hopper, Jetson Orin (8.7), Blackwell B200/GB200 (10.0), Blackwell RTX 50xx (12.0) and Blackwell GB10 / DGX Spark (12.1). The configured `-arch` preselects the matching device.
 - **Named toolchain profiles** with per-profile executable paths (`nvcc`, `compute-sanitizer`, `ncu`, `nsys`, `nvdisasm`, `nvidia-smi`, `cuda-gdb`), `-arch`, extra nvcc flags, `-g`/`-G` debug toggles, timeout, transfer policy, SSH settings and path mapping. Profiles can be added, duplicated, renamed, removed and selected per project; flat settings from earlier releases migrate into `Local` and `CLion SSH (default)` profiles.
@@ -23,6 +29,8 @@
 - Background tool failures are surfaced in the GPU Dev console and as a notification instead of being swallowed.
 
 ### Fixed
+- Shared-filesystem SSH toolchains no longer try to download temporary PTX/SASS artifacts (which failed with "does not download files"); temp files are staged inside the mapped remote tree instead.
+- A toolchain probe can no longer stay in the "Probing…" state forever: a hard watchdog derived from the profile's connect timeout restores the controls with an explicit timeout notice, and probe start/completion/cancel/supersede/timeout are logged.
 - Show PTX kept nvcc's stderr when the generated artifact could not be read, and the temporary `.ptx` file is now always removed.
 
 ## [2026.9.1] - 2026-11-12
