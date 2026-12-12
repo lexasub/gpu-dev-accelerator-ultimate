@@ -24,6 +24,14 @@ data class ToolchainRemoteSettings(
     var host: String = "",
     var port: Int = 22,
     var user: String = "",
+    /**
+     * Remote working root for the plugin SSH backend ([ToolchainKind.PLUGIN_SSH_SHARED_FS]).
+     *
+     * Commands that do not set their own working directory run here; a per-command directory always
+     * wins, and paths still come from the mapping settings, so this is a fallback rather than a
+     * second source of paths. Empty preserves the previous behaviour (the ssh login directory).
+     * CLion's default SSH toolchain ignores it because CLion owns its deployment mapping.
+     */
     var target: String = "",
     var identityFile: String = "",
     var extraSshOptions: String = "",

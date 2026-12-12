@@ -77,7 +77,10 @@ internal class ToolchainProfileEditor {
             "Pass -G: device-side debug info for cuda-gdb. Disables device optimizations (forced -O0), " +
                 "so use it only for debug builds."
         cudaGdbField.toolTipText = "Path to cuda-gdb; empty = resolve cuda-gdb on PATH"
-        targetField.toolTipText = "Remote deployment target path exposed to commands; empty = project root"
+        targetField.toolTipText =
+            "Remote working root for the Plugin SSH toolchain: commands that do not set their own " +
+                "directory run here. Empty = ssh login directory. The path must exist on the host; " +
+                "CLion SSH profiles ignore it because CLion owns its deployment mapping."
         extraSshOptionsField.toolTipText = "Extra options passed to ssh, e.g. -o StrictHostKeyChecking=no"
     }
 
@@ -177,7 +180,7 @@ internal class ToolchainProfileEditor {
         .addLabeledComponent("Host:", hostField)
         .addLabeledComponent("Port:", portSpinner)
         .addLabeledComponent("User:", userField)
-        .addLabeledComponent("Deployment target:", targetField)
+        .addLabeledComponent("Remote working root (Plugin SSH):", targetField)
         .addLabeledComponent("Identity file:", identityFileField)
         .addLabeledComponent("Extra ssh options:", extraSshOptionsField)
         .addLabeledComponent("Connect timeout (seconds):", connectTimeoutSpinner)

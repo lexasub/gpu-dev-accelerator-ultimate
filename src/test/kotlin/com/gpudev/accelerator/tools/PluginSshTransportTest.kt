@@ -37,6 +37,26 @@ class PluginSshTransportTest {
     }
 
     @Test
+    fun `remote working root applies only when a command has no working directory`() {
+        assertEquals("/deploy/project", SshCommandLine.workDirectory(null, "/deploy/project"))
+        assertEquals("/deploy/project", SshCommandLine.workDirectory("   ", " /deploy/project "))
+        assertEquals("/scoped", SshCommandLine.workDirectory("/scoped", "/deploy/project"))
+        assertNull(SshCommandLine.workDirectory(null, " "))
+        assertNull(SshCommandLine.workDirectory(null, ""))
+        assertEquals(
+            "cd /deploy/project && exec nvidia-smi",
+            SshCommandLine.remoteCommand(
+                listOf("nvidia-smi"),
+                SshCommandLine.workDirectory(null, "/deploy/project")
+            )
+        )
+        assertEquals(
+            "true",
+            SshCommandLine.remoteCommand(listOf("true"), SshCommandLine.workDirectory(null, ""))
+        )
+    }
+
+    @Test
     fun `builds non-interactive ssh options and destination`() {
         val remote = ToolchainRemoteSettings(
             host = "gpu.example",

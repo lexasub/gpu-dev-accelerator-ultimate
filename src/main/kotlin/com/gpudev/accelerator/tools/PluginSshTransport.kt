@@ -42,7 +42,10 @@ internal class PluginSshSharedFsTransport(
             return ToolResult(-1, "", "Plugin SSH toolchain has no host configured", false)
         }
         return try {
-            val remoteCommand = SshCommandLine.remoteCommand(command, workDirectory)
+            val remoteCommand = SshCommandLine.remoteCommand(
+                command,
+                SshCommandLine.workDirectory(workDirectory, remote.target)
+            )
             val args = SshCommandLine.connectionArgs(remote, sshExecutable) + remoteCommand
             val commandLine = GeneralCommandLine(args).withCharset(Charsets.UTF_8)
             val output = CapturingProcessHandler(commandLine).runProcess(timeoutMs)
@@ -129,6 +132,14 @@ internal object SshCommandLine {
         val joined = command.joinToString(" ") { quote(it) }
         return if (workDirectory.isNullOrBlank()) joined else "cd ${quote(workDirectory)} && exec $joined"
     }
+
+    /**
+     * Working directory for one command: an explicitly resolved directory wins; otherwise the
+     * profile's remote working root ([ToolchainRemoteSettings.target]) applies. A blank target or a
+     * blank explicit directory yields `null`, which keeps the previous "no `cd`" behaviour.
+     */
+    fun workDirectory(workDirectory: String?, target: String): String? =
+        workDirectory?.takeIf(String::isNotBlank) ?: target.trim().takeIf(String::isNotBlank)
 
     /** Single-quotes an argument unless it only contains characters that are safe in a shell. */
     fun quote(argument: String): String {
