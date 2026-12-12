@@ -4,12 +4,15 @@ import com.intellij.ui.JBColor
 import com.gpudev.profiler.model.NcuComparisonResult
 import com.gpudev.profiler.model.NcuDeltaVerdict
 import com.gpudev.profiler.model.NcuMetricDelta
+import com.gpudev.profiler.model.label
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
+import java.awt.FlowLayout
 import java.awt.Font
 import java.util.Locale
 import javax.swing.BorderFactory
+import javax.swing.JButton
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
@@ -23,11 +26,21 @@ import javax.swing.table.DefaultTableCellRenderer
  *
  * Rows are pre-sorted by impact (largest relative change first); the top three regressions and
  * improvements are tinted so the interesting rows stand out even before the user sorts a column.
+ * [onExport] receives the comparison currently shown, so the CSV/Markdown export always writes
+ * what the user is looking at.
  */
-internal class NcuComparisonPanel : JPanel(BorderLayout()) {
+internal class NcuComparisonPanel(
+    private val onExport: (NcuComparisonResult) -> Unit = {}
+) : JPanel(BorderLayout()) {
     private val summary = JLabel("Import an NCU report, then compare it against a second run.")
+    private val exportButton = JButton("Export…").apply {
+        toolTipText = "Write the A/B comparison table to a CSV or Markdown file."
+        isEnabled = false
+        addActionListener { lastResult?.let(onExport) }
+    }
     private val table = JTable()
     private var rows = emptyList<NcuMetricDelta>()
+    private var lastResult: NcuComparisonResult? = null
     private var topRegressions = emptySet<NcuMetricDelta>()
     private var topImprovements = emptySet<NcuMetricDelta>()
 
@@ -38,15 +51,20 @@ internal class NcuComparisonPanel : JPanel(BorderLayout()) {
         table.fillsViewportHeight = true
         table.setDefaultRenderer(Double::class.java, DeltaCellRenderer())
         table.setDefaultRenderer(String::class.java, DeltaCellRenderer())
-        add(summary, BorderLayout.NORTH)
+        add(JPanel(BorderLayout()).apply {
+            add(summary, BorderLayout.CENTER)
+            add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 2)).apply { add(exportButton) }, BorderLayout.EAST)
+        }, BorderLayout.NORTH)
         add(JScrollPane(table), BorderLayout.CENTER)
         showComparison(null)
     }
 
     fun showComparison(result: NcuComparisonResult?) {
+        lastResult = result
         rows = result?.sortedByImpact.orEmpty()
         topRegressions = rows.filter { it.verdict == NcuDeltaVerdict.REGRESSION }.take(TOP_ROWS).toSet()
         topImprovements = rows.filter { it.verdict == NcuDeltaVerdict.IMPROVEMENT }.take(TOP_ROWS).toSet()
+        exportButton.isEnabled = result != null && result.deltas.isNotEmpty()
         summary.text = when {
             result == null -> "Import an NCU report, then compare it against a second run."
             result.deltas.isEmpty() -> "Both reports contain no kernel metrics to compare."
@@ -144,14 +162,7 @@ internal class NcuComparisonPanel : JPanel(BorderLayout()) {
         val IMPROVEMENT_BACKGROUND = JBColor(Color(0xE6F4E6), Color(0x243A24))
         val MISSING_BACKGROUND = JBColor(Color(0xF2F2F2), Color(0x333333))
 
-        fun verdictLabel(verdict: NcuDeltaVerdict): String = when (verdict) {
-            NcuDeltaVerdict.IMPROVEMENT -> "Improvement"
-            NcuDeltaVerdict.REGRESSION -> "Regression"
-            NcuDeltaVerdict.UNCHANGED -> "No change"
-            NcuDeltaVerdict.UNKNOWN -> "Change (unknown direction)"
-            NcuDeltaVerdict.ONLY_IN_BASELINE -> "Only in A"
-            NcuDeltaVerdict.ONLY_IN_CANDIDATE -> "Only in B"
-        }
+        fun verdictLabel(verdict: NcuDeltaVerdict): String = verdict.label
 
         fun formatNumber(value: Double?): String =
             if (value == null || value.isNaN()) "—" else String.format(Locale.ROOT, "%.4g", value)

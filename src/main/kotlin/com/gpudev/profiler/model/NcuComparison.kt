@@ -5,6 +5,14 @@ import kotlin.math.abs
 /** Whether a metric value going up or down is desirable. */
 enum class MetricDirection { LOWER_IS_BETTER, HIGHER_IS_BETTER, UNKNOWN }
 
+/** Human-readable direction, shared by the delta table and its exports. */
+val MetricDirection.label: String
+    get() = when (this) {
+        MetricDirection.LOWER_IS_BETTER -> "lower is better"
+        MetricDirection.HIGHER_IS_BETTER -> "higher is better"
+        MetricDirection.UNKNOWN -> "unknown"
+    }
+
 /**
  * Explicit, ordered rule set mapping an NCU metric name (or unit) to a [MetricDirection].
  *
@@ -55,6 +63,17 @@ enum class NcuDeltaVerdict {
     ONLY_IN_BASELINE,
     ONLY_IN_CANDIDATE
 }
+
+/** Human-readable verdict, shared by the delta table, its exports and their summaries. */
+val NcuDeltaVerdict.label: String
+    get() = when (this) {
+        NcuDeltaVerdict.IMPROVEMENT -> "Improvement"
+        NcuDeltaVerdict.REGRESSION -> "Regression"
+        NcuDeltaVerdict.UNCHANGED -> "No change"
+        NcuDeltaVerdict.UNKNOWN -> "Change (unknown direction)"
+        NcuDeltaVerdict.ONLY_IN_BASELINE -> "Only in A"
+        NcuDeltaVerdict.ONLY_IN_CANDIDATE -> "Only in B"
+    }
 
 /** One matched (or one-sided) metric row with its A/B values and deltas. */
 data class NcuMetricDelta(

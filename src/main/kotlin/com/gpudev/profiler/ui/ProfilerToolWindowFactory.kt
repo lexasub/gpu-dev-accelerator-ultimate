@@ -10,6 +10,7 @@ import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.ui.content.ContentFactory
 import com.gpudev.profiler.actions.compareNcuReport
+import com.gpudev.profiler.actions.exportNcuComparison
 import com.gpudev.profiler.actions.importNcuReport
 import com.gpudev.profiler.actions.importNsysReport
 import com.gpudev.profiler.actions.reopenRecentReport
@@ -38,7 +39,8 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
                 )
             },
             recentReports = recentReports,
-            onRecentSelected = openRecent
+            onRecentSelected = openRecent,
+            onExportComparison = { result -> exportNcuComparison(project, result) }
         ).apply {
             showReport(service.currentNcu(), service.currentMappedNcuMetrics())
             showComparison(service.currentNcuComparison())

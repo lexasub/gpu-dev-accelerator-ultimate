@@ -24,13 +24,15 @@ import javax.swing.table.DefaultTableCellRenderer
 import com.gpudev.profiler.import.ImportedNcuReport
 import com.gpudev.profiler.ui.RecentReportsButton
 
+@Suppress("LongParameterList")
 internal class NcuReportPanel(
     private val onMetricSelected: (MappedProfilerMetric) -> Unit,
     private val onImport: () -> Unit,
     private val onCompare: () -> Unit,
     private val onHotLineSelected: (HotLineEntry) -> Unit = {},
     recentReports: () -> List<ProfilerReportHistoryEntry> = { emptyList() },
-    onRecentSelected: (ProfilerReportHistoryEntry) -> Unit = {}
+    onRecentSelected: (ProfilerReportHistoryEntry) -> Unit = {},
+    onExportComparison: (NcuComparisonResult) -> Unit = {}
 ) : JPanel(BorderLayout()) {
     private val title = JLabel("Import an NCU report to inspect kernel metrics")
     private val importButton = JButton("Import NCU report…").apply { addActionListener { onImport() } }
@@ -41,7 +43,7 @@ internal class NcuReportPanel(
         addActionListener { onCompare() }
     }
     private val table = JTable()
-    private val comparisonPanel = NcuComparisonPanel()
+    private val comparisonPanel = NcuComparisonPanel(onExportComparison)
     private val hotLinesPanel = NcuHotLinesPanel(onHotLineSelected)
     private val tabs = JTabbedPane().apply {
         addTab("Metrics", JScrollPane(table))

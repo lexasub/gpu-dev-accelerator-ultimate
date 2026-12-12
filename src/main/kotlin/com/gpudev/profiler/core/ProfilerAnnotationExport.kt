@@ -76,15 +76,9 @@ object ProfilerAnnotationExport {
     }
 
     private fun markdownRow(cells: List<String>): String =
-        cells.joinToString(" | ", prefix = "| ", postfix = " |") { mdField(it) }
+        cells.joinToString(" | ", prefix = "| ", postfix = " |") { ExportText.markdownField(it) }
 
     private fun formatValue(value: Double): String = value.toString()
 
-    private fun csvField(value: String): String {
-        val needsQuotes = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
-        return if (needsQuotes) "\"${value.replace("\"", "\"\"")}\"" else value
-    }
-
-    private fun mdField(value: String): String =
-        value.replace("\\", "\\\\").replace("|", "\\|").replace("\r\n", "<br>").replace("\n", "<br>").replace("\r", "<br>")
+    private fun csvField(value: String): String = ExportText.csvField(value)
 }
