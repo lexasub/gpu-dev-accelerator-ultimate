@@ -162,6 +162,9 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <toolWindow id="GPU Dev" anchor="bottom" icon="AllIcons.Toolwindows.ToolWindowRun"
                     factoryClass="com.gpudev.ui.console.GpuDevToolWindowFactory"/>
 
+        <!-- CUDA GDB run configuration (terminal-backed; DAP extension point documented in code) -->
+        <configurationType implementation="com.gpudev.toolchain.debug.runconfig.CudaGdbRunConfigurationType"/>
+
         <!-- Active toolchain profile in the status bar -->
         <statusBarWidgetFactory implementation="com.gpudev.ui.statusbar.GpuToolchainStatusBarWidgetFactory"/>
 
