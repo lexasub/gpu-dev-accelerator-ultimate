@@ -89,6 +89,10 @@ Every feature is backed by a real tool integration or deterministic analysis —
                         dynamic="true"/>
     </extensionPoints>
 
+    <extensions defaultExtensionNs="com.jakubjirak.gpudev.ultimate">
+        <profilerReportProvider implementation="com.jakubjirak.gpudev.profilerui.CoreDiffReportProvider"/>
+    </extensions>
+
     <extensions defaultExtensionNs="com.intellij">
         <!-- File Types -->
         <fileType name="CUDA" implementationClass="com.gpudev.accelerator.cuda.CudaFileType"
@@ -144,6 +148,10 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <!-- GPU Dev console -->
         <toolWindow id="GPU Dev" anchor="bottom" icon="AllIcons.Toolwindows.ToolWindowRun"
                     factoryClass="com.gpudev.accelerator.toolwindow.GpuDevToolWindowFactory"/>
+
+        <!-- GPU Profiler -->
+        <toolWindow id="GPU Profiler" anchor="right"
+                    factoryClass="com.jakubjirak.gpudev.profilerui.ProfilerToolWindowFactory"/>
 
         <!-- Settings -->
         <applicationConfigurable parentId="tools"
@@ -228,6 +236,16 @@ Every feature is backed by a real tool integration or deterministic analysis —
                     text="Multi-GPU Topology" description="Visualize the real GPU topology reported by nvidia-smi">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt G"/>
             </action>
+        </group>
+
+        <group id="GPUDev.ProfilerMenu" text="GPU Profiler" description="Imported NCU and NSYS reports">
+            <add-to-group group-id="MainMenu" anchor="before" relative-to-action="HelpMenu"/>
+            <action id="GPUDev.ProfilerUi.OpenNcuReport"
+                    class="com.jakubjirak.gpudev.profilerui.OpenNcuReportAction"
+                    text="Open NCU Report" description="Import an existing Nsight Compute report"/>
+            <action id="GPUDev.ProfilerUi.OpenNsysReport"
+                    class="com.jakubjirak.gpudev.profilerui.OpenNsysReportAction"
+                    text="Open NSYS Timeline" description="Import an existing Nsight Systems report"/>
         </group>
     </actions>
 </idea-plugin>
