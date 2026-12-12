@@ -338,8 +338,9 @@ internal object NsysJsonLinesParser {
         NsysEventKind.CUDA_API, NsysEventKind.API ->
             "${mapping.family.displayName} API · thread ${record.int("globalTid") ?: 0}"
         else -> {
-            val unit = record.int("streamId") ?: record.int("queueId") ?: 0
-            "GPU ${record.int("deviceId") ?: 0} · ${mapping.family.gpuLaneUnit} $unit"
+            val unit = record.int("streamId") ?: record.int("queueId") ?: record.int("contextId") ?: 0
+            val device = record.int("deviceId") ?: record.int("gpu") ?: 0
+            "GPU $device · ${mapping.family.gpuLaneUnit} $unit"
         }
     }
 

@@ -37,16 +37,16 @@ internal data class NsysTableMapping(
  * are the table names the importer has always consumed. They are verified by the existing
  * fixtures and keep their historical event names, kinds and lanes.
  *
- * ## Vulkan candidates (unverified)
- * No `.nsys-rep` containing Vulkan events is available in this repository, so the exact JSON
- * Lines table names below are **candidates**, not confirmed facts. They are plausible under the
- * same naming convention NSYS uses for CUDA tables, but must be validated against a real
- * `nsys export --type jsonlines` before being treated as first-class:
+ * ## Verified Vulkan tables
+ * Confirmed against a real `nsys profile --trace=vulkan` export (JSON Lines, NSYS 2026.3.2):
  *
- * | Candidate table    | Kind       |
- * |--------------------|------------|
- * | `VULKAN_API`       | [NsysEventKind.API]      |
- * | `VULKAN_GPU_WORK`  | [NsysEventKind.GPU_WORK] |
+ * | Table name        | Kind                     |
+ * |-------------------|--------------------------|
+ * | `VULKAN_API`      | [NsysEventKind.API]      |
+ * | `VULKAN_WORKLOAD` | [NsysEventKind.GPU_WORK] |
+ *
+ * `VULKAN_GPU_WORK` is kept as a backward-compatible candidate alias (some naming schemes
+ * suggested it); it is not removed so older/other exports that use it still parse.
  *
  * ## Conservative inference
  * [lookup] additionally recognises activity tables it has never seen when the name itself states
@@ -64,7 +64,9 @@ internal object NsysTableCatalog {
         "CUPTI_ACTIVITY_KIND_KERNEL" to CUDA_KERNEL,
         "CUPTI_ACTIVITY_KIND_MEMCPY" to CUDA_MEMCPY,
         "CUPTI_ACTIVITY_KIND_RUNTIME" to CUDA_API,
-        "VULKAN_API" to NsysTableMapping(NsysEventKind.API, NsysActivityFamily.VULKAN, false),
+        "VULKAN_API" to NsysTableMapping(NsysEventKind.API, NsysActivityFamily.VULKAN, true),
+        "VULKAN_WORKLOAD" to NsysTableMapping(NsysEventKind.GPU_WORK, NsysActivityFamily.VULKAN, true),
+        // Backward-compatible candidate alias; not observed in the verified NSYS 2026.3.2 export.
         "VULKAN_GPU_WORK" to NsysTableMapping(NsysEventKind.GPU_WORK, NsysActivityFamily.VULKAN, false)
     )
 

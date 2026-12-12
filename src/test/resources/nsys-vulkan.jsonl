@@ -1,0 +1,5 @@
+{"table":"StringIds","id":1,"value":"vkQueueSubmit"}
+{"table":"StringIds","id":2,"value":"vkBeginCommandBuffer"}
+{"table":"VULKAN_API","correlationId":7,"end":200,"eventClass":53,"globalTid":4200,"id":3,"nameId":2,"start":100,"table":"VULKAN_API"}
+{"table":"VULKAN_API","correlationId":8,"end":350,"eventClass":60,"globalTid":4200,"id":4,"nameId":1,"start":300,"table":"VULKAN_API"}
+{"table":"VULKAN_WORKLOAD","contextId":2,"correlationId":8,"end":500,"endCorrelationId":8,"eventClass":54,"globalTid":4200,"gpu":0,"nameId":1,"start":320,"table":"VULKAN_WORKLOAD"}
