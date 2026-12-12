@@ -4,20 +4,13 @@
  */
 package com.gpudev.languages.spirv.actions
 
-import com.gpudev.languages.spirv.SpirvCompileService
-import com.gpudev.languages.spirv.SpirvDisassemblyResult
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.actions.GpuActionPresentation
-import com.gpudev.toolchain.pipeline.DisassemblyTarget
 import com.gpudev.toolchain.pipeline.GpuPipelineDispatch
-import com.gpudev.ui.console.GpuConsoleService
-import com.intellij.notification.NotificationGroupManager
-import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
-import com.intellij.openapi.project.Project
 
 /**
  * Disassembles the current `.spv` file with `spirv-dis` and prints the readable SPIR-V assembly to
@@ -52,33 +45,6 @@ class DisassembleSpirvAction : AnAction() {
         val project = e.project ?: return
         val file = e.getData(CommonDataKeys.VIRTUAL_FILE) ?: return
         if (!GpuPipelineDispatch.isSpirvBinaryExtension(file.extension)) return
-        val flavorReason = GpuActionPresentation.vulkanToolUnavailableReason(GpuToolchain.activeProfile(project).flavor)
-        if (flavorReason != null) {
-            NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")
-                .createNotification("SPIR-V disassembly unavailable", flavorReason, NotificationType.WARNING)
-                .notify(project)
-            return
-        }
-        val target = GpuPipelineDispatch.defaultDisassemblyTargetForExtension(file.extension)
-            ?: DisassemblyTarget.SPIRV_ASM
-        GpuConsoleService.getInstance(project).print("Disassembling ${file.name}", "Starting spirv-dis…")
-        GpuToolchain.inBackground(project, "Disassembling ${file.name}", { _ ->
-            SpirvCompileService.disassemble(project, file.path, target)
-        }, { result ->
-            report(project, result)
-        })
-    }
-
-    private fun report(project: Project, result: SpirvDisassemblyResult) {
-        val console = GpuConsoleService.getInstance(project)
-        if (result.command.isEmpty()) {
-            console.print("spirv-dis unavailable", result.result.stderr, error = true)
-            return
-        }
-        console.print(
-            "spirv-dis: ${result.command.joinToString(" ")}",
-            result.text ?: result.result.combined.ifBlank { "(no output)" },
-            !result.result.success
-        )
+        SpirvDisassembleFlow.disassemble(project, file.path, file.name, file.extension)
     }
 }

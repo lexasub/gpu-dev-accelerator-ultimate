@@ -26,12 +26,12 @@ class GpuPipelineDispatchTest {
     }
 
     @Test
-    fun `shader source kind is not guessed from extension`() {
-        // Shader sources need content-aware stage detection (ShaderFiles); extension-only lookup
-        // must not misclassify arbitrary glsl/hlsl files.
-        assertNull(SourceArtifactKind.fromExtension("glsl"))
-        assertNull(SourceArtifactKind.fromExtension("vert"))
-        assertNull(SourceArtifactKind.fromExtension("hlsl"))
+    fun `shader source kind is recognized from shader extensions`() {
+        // Stage detection remains content-aware (ShaderFiles), but source-kind dispatch can classify
+        // shader extensions so unified compile actions route them consistently.
+        assertEquals(SourceArtifactKind.SHADER_SOURCE, SourceArtifactKind.fromExtension("glsl"))
+        assertEquals(SourceArtifactKind.SHADER_SOURCE, SourceArtifactKind.fromExtension("vert"))
+        assertEquals(SourceArtifactKind.SHADER_SOURCE, SourceArtifactKind.fromExtension("hlsl"))
         assertTrue(SourceArtifactKind.SHADER_SOURCE.isCompilableSource)
         assertTrue(SourceArtifactKind.CUDA_SOURCE.isCompilableSource)
         assertFalse(SourceArtifactKind.SPIRV_BINARY.isCompilableSource)
@@ -44,6 +44,18 @@ class GpuPipelineDispatchTest {
         assertTrue(GpuPipelineDispatch.isSpirvBinaryExtension("spv"))
         assertTrue(GpuPipelineDispatch.isSpirvBinaryExtension("SPV"))
         assertFalse(GpuPipelineDispatch.isSpirvBinaryExtension("cu"))
+    }
+
+    @Test
+    fun `dispatch recognizes shader sources and compile capability`() {
+        assertTrue(GpuPipelineDispatch.isShaderSourceExtension("glsl"))
+        assertTrue(GpuPipelineDispatch.isShaderSourceExtension("comp"))
+        assertFalse(GpuPipelineDispatch.isShaderSourceExtension("cu"))
+        assertTrue(GpuPipelineDispatch.canCompileExtension("cu"))
+        assertTrue(GpuPipelineDispatch.canCompileExtension("vert"))
+        assertTrue(GpuPipelineDispatch.canCompileExtension("hlsl"))
+        assertFalse(GpuPipelineDispatch.canCompileExtension("spv"))
+        assertFalse(GpuPipelineDispatch.canCompileExtension("ptx"))
     }
 
     @Test
@@ -108,5 +120,16 @@ class GpuPipelineDispatchTest {
         assertEquals("Compile Shader to SPIR-V", GpuPipelineDispatch.compileLabel(SourceArtifactKind.SHADER_SOURCE))
         assertNull(GpuPipelineDispatch.compileLabel(SourceArtifactKind.SPIRV_BINARY))
         assertNull(GpuPipelineDispatch.compileLabel(SourceArtifactKind.PTX_TEXT))
+        assertEquals("Compile CUDA", GpuPipelineDispatch.compileLabelForExtension("cu"))
+        assertEquals("Compile Shader to SPIR-V", GpuPipelineDispatch.compileLabelForExtension("glsl"))
+        assertNull(GpuPipelineDispatch.compileLabelForExtension("spv"))
+    }
+
+    @Test
+    fun `disassemble labels are artifact aware`() {
+        assertEquals("Show Disassembly (SASS/PTX)", GpuPipelineDispatch.disassembleLabelForExtension("cu"))
+        assertEquals("Disassemble SPIR-V", GpuPipelineDispatch.disassembleLabelForExtension("spv"))
+        assertNull(GpuPipelineDispatch.disassembleLabelForExtension("glsl"))
+        assertNull(GpuPipelineDispatch.disassembleLabelForExtension("txt"))
     }
 }

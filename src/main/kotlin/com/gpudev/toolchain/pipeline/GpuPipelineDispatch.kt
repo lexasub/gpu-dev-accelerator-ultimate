@@ -18,8 +18,14 @@ object GpuPipelineDispatch {
     fun isCudaSourceExtension(extension: String?): Boolean =
         sourceKindForExtension(extension) == SourceArtifactKind.CUDA_SOURCE
 
+    fun isShaderSourceExtension(extension: String?): Boolean =
+        sourceKindForExtension(extension) == SourceArtifactKind.SHADER_SOURCE
+
     fun isSpirvBinaryExtension(extension: String?): Boolean =
         sourceKindForExtension(extension) == SourceArtifactKind.SPIRV_BINARY
+
+    fun canCompileExtension(extension: String?): Boolean =
+        sourceKindForExtension(extension)?.isCompilableSource == true
 
     /** Disassembly targets that can be produced from a file with [extension]. */
     fun disassemblyTargetsForExtension(extension: String?): List<DisassemblyTarget> {
@@ -43,5 +49,19 @@ object GpuPipelineDispatch {
         SourceArtifactKind.CUDA_SOURCE -> "Compile CUDA"
         SourceArtifactKind.SHADER_SOURCE -> "Compile Shader to SPIR-V"
         SourceArtifactKind.SPIRV_BINARY, SourceArtifactKind.CUBIN_BINARY, SourceArtifactKind.PTX_TEXT -> null
+    }
+
+    fun compileLabelForExtension(extension: String?): String? =
+        sourceKindForExtension(extension)?.let { compileLabel(it) }
+
+    fun disassembleLabelForExtension(extension: String?): String? {
+        val kind = sourceKindForExtension(extension) ?: return null
+        val targets = DisassemblyTarget.implementedForInput(kind)
+        if (targets.isEmpty()) return null
+        return when (kind) {
+            SourceArtifactKind.CUDA_SOURCE -> "Show Disassembly (SASS/PTX)"
+            SourceArtifactKind.SPIRV_BINARY -> "Disassemble SPIR-V"
+            else -> "Disassemble ${kind.label}"
+        }
     }
 }

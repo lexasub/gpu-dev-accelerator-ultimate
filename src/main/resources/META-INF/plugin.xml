@@ -247,6 +247,11 @@ Every feature is backed by a real tool integration or deterministic analysis —
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt C"/>
             </action>
 
+            <action id="GPUDev.CompileGpuSource" class="com.gpudev.toolchain.actions.CompileGpuSourceAction"
+                    text="Compile GPU Source" description="Compile the current GPU source file (CUDA or Vulkan shader)">
+                <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            </action>
+
             <action id="GPUDev.CompileShader" class="com.gpudev.languages.spirv.actions.CompileShaderAction"
                     text="Compile Shader to SPIR-V"
                     description="Compile the current GLSL/HLSL shader with glslc or glslangValidator">
@@ -289,6 +294,11 @@ Every feature is backed by a real tool integration or deterministic analysis —
                     class="com.gpudev.toolchain.actions.BuildCudaDebugExecutableAction"
                     text="Build CUDA Debug Executable"
                     description="Link selected .cu files into an executable for cuda-gdb, honoring -g/-G settings"/>
+
+            <action id="GPUDev.DisassembleGpuArtifact" class="com.gpudev.toolchain.actions.DisassembleGpuArtifactAction"
+                    text="Disassemble GPU Artifact" description="Disassemble the current GPU artifact (CUDA SASS/PTX or SPIR-V)">
+                <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+            </action>
 
             <action id="GPUDev.ShowAssembly" class="com.gpudev.languages.cuda.actions.ShowAssemblyAction"
                     text="Show Disassembly (SASS/PTX)" description="Compare CUDA source with generated SASS and optional PTX">

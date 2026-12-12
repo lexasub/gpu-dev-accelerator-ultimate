@@ -18,8 +18,8 @@ enum class SourceArtifactKind(
     val extensions: Set<String> = emptySet()
 ) {
     CUDA_SOURCE("CUDA source", ToolDomain.CUDA, setOf("cu")),
-    /** GLSL/HLSL shader source; concrete extensions/stages are resolved by ShaderFiles. */
-    SHADER_SOURCE("Shader source", ToolDomain.VULKAN),
+    /** GLSL/HLSL shader source; concrete stage is resolved by ShaderFiles. */
+    SHADER_SOURCE("Shader source", ToolDomain.VULKAN, setOf("vert", "frag", "comp", "geom", "tesc", "tese", "glsl", "hlsl")),
     SPIRV_BINARY("SPIR-V binary", ToolDomain.VULKAN, setOf("spv")),
     CUBIN_BINARY("CUDA cubin", ToolDomain.CUDA, setOf("cubin")),
     PTX_TEXT("PTX", ToolDomain.CUDA, setOf("ptx"));
