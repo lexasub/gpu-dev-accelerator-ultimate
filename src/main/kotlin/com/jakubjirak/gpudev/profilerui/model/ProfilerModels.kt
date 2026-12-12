@@ -11,7 +11,20 @@ data class ReportDiagnostic(val message: String)
 
 data class NcuReportModel(val reportName: String, val metrics: List<ReportMetric>)
 
-enum class NsysEventKind { KERNEL, MEMCPY, CUDA_API }
+/**
+ * Kind of an NSYS activity row.
+ *
+ * [KERNEL], [MEMCPY] and [CUDA_API] preserve the historical CUDA-only kinds (and their names in
+ * the event table). [API] and [GPU_WORK] are generic kinds that can also describe non-CUDA
+ * activity such as Vulkan API calls and Vulkan queue work.
+ */
+enum class NsysEventKind(val displayName: String) {
+    KERNEL("Kernel"),
+    MEMCPY("Memcpy"),
+    CUDA_API("CUDA API"),
+    API("API"),
+    GPU_WORK("GPU work")
+}
 
 data class NsysTrack(val name: String)
 

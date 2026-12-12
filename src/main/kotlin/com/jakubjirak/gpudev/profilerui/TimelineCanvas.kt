@@ -99,7 +99,24 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
                 g.drawString(item.name.take(18), rect.x + 5, y + 12)
             }
         }
+        paintLegend(g, data)
         g.dispose()
+    }
+
+    /** Legend labels come from the kinds present in the report, not from a hardcoded API name. */
+    private fun paintLegend(g: Graphics2D, data: NsysReportModel) {
+        val kinds = data.events.map(NsysEvent::kind).distinct().sortedBy(NsysEventKind::ordinal)
+        if (kinds.isEmpty()) return
+        val baseline = height - 5
+        g.font = font.deriveFont(Font.PLAIN, 10f)
+        var x = 8
+        kinds.forEach { kind ->
+            g.color = eventColor(kind)
+            g.fillRoundRect(x, baseline - 8, 10, 9, 2, 2)
+            g.color = INK_MUTED
+            g.drawString(kind.displayName, x + 14, baseline)
+            x += 14 + g.fontMetrics.stringWidth(kind.displayName) + 14
+        }
     }
 
     private fun paintAxis(g: Graphics2D, left: Int, right: Int, y: Int, start: Double, span: Double) {
@@ -137,6 +154,8 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         NsysEventKind.KERNEL -> KERNEL_COLOR
         NsysEventKind.MEMCPY -> COPY_COLOR
         NsysEventKind.CUDA_API -> API_COLOR
+        NsysEventKind.API -> API_COLOR
+        NsysEventKind.GPU_WORK -> GPU_WORK_COLOR
     }
 
     private fun selectEvent(event: NsysEvent?) {
@@ -158,5 +177,6 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         private val KERNEL_COLOR = JBColor(0x2A78D6, 0x3987E5)
         private val COPY_COLOR = JBColor(0xEB6834, 0xD95926)
         private val API_COLOR = JBColor(0x1BAF7A, 0x199E70)
+        private val GPU_WORK_COLOR = JBColor(0x8B5CF6, 0xA78BFA)
     }
 }

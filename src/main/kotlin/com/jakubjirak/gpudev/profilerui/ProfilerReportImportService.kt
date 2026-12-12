@@ -222,12 +222,12 @@ internal object NsysJsonLinesParser {
                 else -> if (table == null) diagnostics.add(ReportDiagnostic("NSYS JSONL record has no table name."))
             }
         }
-        readNsysEvents(file, stringIds, events, diagnostics)
+        readNsysEvents(file, stringIds, events)
         val tracks = events.map(NsysEvent::lane).distinct().sorted().map(::NsysTrack)
         val origin = events.minOfOrNull(NsysEvent::startNs) ?: 0L
         val end = events.maxOfOrNull(NsysEvent::endNs) ?: origin
         if (events.isEmpty()) {
-            diagnostics.add(ReportDiagnostic("NSYS report contains no supported CUDA activity events."))
+            diagnostics.add(ReportDiagnostic("NSYS report contains no supported GPU or API activity events."))
         }
         return ImportedNsysReport(
             NsysReportModel(
@@ -244,23 +244,24 @@ internal object NsysJsonLinesParser {
     private fun readNsysEvents(
         file: File,
         stringIds: Map<Int, String>,
-        events: MutableList<NsysEvent>,
-        diagnostics: MutableList<ReportDiagnostic>
+        events: MutableList<NsysEvent>
     ) {
         readJsonLines(file) { record ->
             val table = record.string("table") ?: return@readJsonLines
-            val kind = when (table) {
-                "CUPTI_ACTIVITY_KIND_KERNEL" -> NsysEventKind.KERNEL
-                "CUPTI_ACTIVITY_KIND_MEMCPY" -> NsysEventKind.MEMCPY
-                "CUPTI_ACTIVITY_KIND_RUNTIME" -> NsysEventKind.CUDA_API
-                else -> return@readJsonLines
-            }
+            val mapping = NsysTableCatalog.lookup(table) ?: return@readJsonLines
             val start = record.long("start") ?: return@readJsonLines
             val end = record.long("end") ?: return@readJsonLines
             if (start < 0 || end < start) return@readJsonLines
-            events.add(toEvent(record, kind, start, end, stringIds))
+            events.add(toEvent(record, NsysActivityRow(table, mapping, start, end), stringIds))
         }
     }
+
+    private data class NsysActivityRow(
+        val table: String,
+        val mapping: NsysTableMapping,
+        val start: Long,
+        val end: Long
+    )
 
     private fun readJsonLines(file: File, onRecord: (com.google.gson.JsonObject) -> Unit) {
         FileReader(file).use { reader ->
@@ -274,34 +275,67 @@ internal object NsysJsonLinesParser {
 
     private fun toEvent(
         record: com.google.gson.JsonObject,
-        kind: NsysEventKind,
-        start: Long,
-        end: Long,
+        row: NsysActivityRow,
         stringIds: Map<Int, String>
     ): NsysEvent {
         val kernelId = record.int("demangledName") ?: record.int("mangledName") ?: record.int("shortName")
-        val name = when (kind) {
-            NsysEventKind.KERNEL -> kernelId?.let(stringIds::get) ?: "CUDA kernel"
-            NsysEventKind.MEMCPY -> "CUDA memcpy"
-            NsysEventKind.CUDA_API -> record.int("nameId")?.let(stringIds::get) ?: "CUDA API"
+        return NsysEvent(
+            eventName(record, row.mapping, kernelId, stringIds),
+            row.mapping.kind,
+            row.start,
+            row.end,
+            eventLane(record, row.mapping),
+            eventDetails(record, row, kernelId, stringIds)
+        )
+    }
+
+    private fun eventName(
+        record: com.google.gson.JsonObject,
+        mapping: NsysTableMapping,
+        kernelId: Int?,
+        stringIds: Map<Int, String>
+    ): String {
+        val family = mapping.family.displayName
+        val nameId = record.int("nameId")?.let(stringIds::get)
+        val kernelName = kernelId?.let(stringIds::get)
+        return when (mapping.kind) {
+            NsysEventKind.KERNEL -> kernelName ?: "$family kernel"
+            NsysEventKind.MEMCPY -> "$family memcpy"
+            NsysEventKind.CUDA_API -> nameId ?: "CUDA API"
+            NsysEventKind.API -> nameId ?: kernelName ?: "$family API"
+            NsysEventKind.GPU_WORK -> nameId ?: kernelName ?: "$family GPU work"
         }
-        val lane = when (kind) {
-            NsysEventKind.CUDA_API -> "CUDA API · thread ${record.int("globalTid") ?: 0}"
-            else -> "GPU ${record.int("deviceId") ?: 0} · stream ${record.int("streamId") ?: 0}"
+    }
+
+    private fun eventLane(
+        record: com.google.gson.JsonObject,
+        mapping: NsysTableMapping
+    ): String = when (mapping.kind) {
+        NsysEventKind.CUDA_API, NsysEventKind.API ->
+            "${mapping.family.displayName} API · thread ${record.int("globalTid") ?: 0}"
+        else -> {
+            val unit = record.int("streamId") ?: record.int("queueId") ?: 0
+            "GPU ${record.int("deviceId") ?: 0} · ${mapping.family.gpuLaneUnit} $unit"
         }
-        val details = buildMap {
-            kernelId?.let { put("kernelId", stringIds[it].orEmpty()) }
-            record.int("correlationId")?.let { put("correlation", it.toString()) }
-            record.long("bytes")?.let { put("bytes", it.toString()) }
-            record.int("gridX")?.let { x ->
-                put("grid", "$x×${record.int("gridY") ?: 0}×${record.int("gridZ") ?: 0}")
-            }
-            record.int("blockX")?.let { x ->
-                put("block", "$x×${record.int("blockY") ?: 0}×${record.int("blockZ") ?: 0}")
-            }
-            record.int("registersPerThread")?.let { put("registers/thread", it.toString()) }
+    }
+
+    private fun eventDetails(
+        record: com.google.gson.JsonObject,
+        row: NsysActivityRow,
+        kernelId: Int?,
+        stringIds: Map<Int, String>
+    ): Map<String, String> = buildMap {
+        if (!row.mapping.isFirstClassCuda) put("table", row.table)
+        kernelId?.let { put("kernelId", stringIds[it].orEmpty()) }
+        record.int("correlationId")?.let { put("correlation", it.toString()) }
+        record.long("bytes")?.let { put("bytes", it.toString()) }
+        record.int("gridX")?.let { x ->
+            put("grid", "$x×${record.int("gridY") ?: 0}×${record.int("gridZ") ?: 0}")
         }
-        return NsysEvent(name, kind, start, end, lane, details)
+        record.int("blockX")?.let { x ->
+            put("block", "$x×${record.int("blockY") ?: 0}×${record.int("blockZ") ?: 0}")
+        }
+        record.int("registersPerThread")?.let { put("registers/thread", it.toString()) }
     }
 
     private fun com.google.gson.JsonObject.string(name: String): String? =
