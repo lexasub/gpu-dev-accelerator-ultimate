@@ -19,25 +19,69 @@ import com.gpudev.toolchain.ssh.ClionRemoteToolchain
 import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
 
 /**
- * [executedCommand] is the exact line that ran, rendered for the machine that ran it (see
- * [ExecutedCommandLine]). It is `null` when no process was started, for example on a staging or
- * transport failure, because then no command line exists to copy honestly.
+ * Output of one command of a [ToolInvocation]. A single-command invocation produces one step; the
+ * SASS flow (nvcc cubin, then nvdisasm) produces two, so nothing that an earlier command printed —
+ * `ptxas -Xptxas=-v` resource usage, for example — is lost behind the last command's output.
+ *
+ * [command] is the argv as it was handed to the adapter, after artifact path mapping, so callers
+ * can tell which tool produced this output.
  */
-data class ToolResult(
+data class ToolStepOutput(
+    val command: List<String>,
     val exitCode: Int,
     val stdout: String,
     val stderr: String,
     val timedOut: Boolean,
     val executedCommand: ExecutedCommandLine? = null
 ) {
-    val combined: String get() = buildString {
-        if (stdout.isNotBlank()) append(stdout)
-        if (stderr.isNotBlank()) {
-            if (isNotEmpty()) append('\n')
-            append(stderr)
+    val combined: String get() = combineOutput(stdout, stderr)
+    val success: Boolean get() = exitCode == 0 && !timedOut
+}
+
+/**
+ * [executedCommand] is the exact line that ran, rendered for the machine that ran it (see
+ * [ExecutedCommandLine]). It is `null` when no process was started, for example on a staging or
+ * transport failure, because then no command line exists to copy honestly.
+ *
+ * The top-level fields mirror the **last** step, so single-command consumers that predate
+ * [steps] keep reading `stdout`/`stderr`/`exitCode` unchanged. Adapters build results with
+ * [fromSteps]; results constructed by hand simply have no [steps] and are treated as one
+ * anonymous command by consumers that need per-step detail.
+ */
+data class ToolResult(
+    val exitCode: Int,
+    val stdout: String,
+    val stderr: String,
+    val timedOut: Boolean,
+    val executedCommand: ExecutedCommandLine? = null,
+    /** Per-command output in execution order; empty for hand-built results and legacy transports. */
+    val steps: List<ToolStepOutput> = emptyList()
+) {
+    val combined: String get() = combineOutput(stdout, stderr)
+    val success: Boolean get() = exitCode == 0 && !timedOut
+
+    companion object {
+        /** Wraps [steps] into a result whose top-level fields report the last step. */
+        internal fun fromSteps(steps: List<ToolStepOutput>): ToolResult {
+            val last = steps.lastOrNull() ?: return ToolResult(-1, "", "No command was provided", false)
+            return ToolResult(
+                exitCode = last.exitCode,
+                stdout = last.stdout,
+                stderr = last.stderr,
+                timedOut = last.timedOut,
+                executedCommand = last.executedCommand,
+                steps = steps
+            )
         }
     }
-    val success: Boolean get() = exitCode == 0 && !timedOut
+}
+
+private fun combineOutput(stdout: String, stderr: String): String = buildString {
+    if (stdout.isNotBlank()) append(stdout)
+    if (stderr.isNotBlank()) {
+        if (isNotEmpty()) append('\n')
+        append(stderr)
+    }
 }
 
 internal enum class ToolArtifactKind { INPUT, OUTPUT, TEMPORARY_OUTPUT, INTERMEDIATE_OUTPUT, PATH_REFERENCE }
@@ -107,12 +151,20 @@ internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTrans
             uploadInputs(invocation, staged.paths, transferFiles)
             val commands = invocation.commands.map { command -> command.map { staged.paths[it] ?: it } }
             val workDirectory = invocation.workDir?.let { transport.toRemotePath(it.absolutePath) }
-            var result: ToolResult? = null
+            val steps = mutableListOf<ToolStepOutput>()
             for (command in commands) {
-                result = transport.run(command, workDirectory, timeoutMs, invocation.environment)
-                if (!result.success) break
+                val step = transport.run(command, workDirectory, timeoutMs, invocation.environment)
+                steps += ToolStepOutput(
+                    command = command,
+                    exitCode = step.exitCode,
+                    stdout = step.stdout,
+                    stderr = step.stderr,
+                    timedOut = step.timedOut,
+                    executedCommand = step.executedCommand
+                )
+                if (!step.success) break
             }
-            val finalResult = result ?: ToolResult(-1, "", "No command was provided", false)
+            val finalResult = ToolResult.fromSteps(steps)
             if (finalResult.success) retrieveOutputs(invocation, staged.paths, transferFiles)
             finalResult
         } catch (e: Exception) {
@@ -232,7 +284,7 @@ internal class LocalToolExecutionAdapter(private val shell: CommandShell = HostS
     }
 
     override fun execute(invocation: ToolInvocation, timeoutMs: Int, transferFiles: Boolean): ToolResult {
-        var result: ToolResult? = null
+        val steps = mutableListOf<ToolStepOutput>()
         for (command in invocation.commands) {
             val executed = if (command.isEmpty()) null else describe(command, invocation.workDir, invocation.environment)
             val commandLine = GeneralCommandLine(command)
@@ -240,15 +292,16 @@ internal class LocalToolExecutionAdapter(private val shell: CommandShell = HostS
             EnvironmentVariables.parse(invocation.environment)
                 .forEach { commandLine.withEnvironment(it.name, it.value) }
             commandLine.charset = Charsets.UTF_8
-            result = try {
+            val step = try {
                 val output = CapturingProcessHandler(commandLine).runProcess(timeoutMs)
-                ToolResult(output.exitCode, output.stdout, output.stderr, output.isTimeout, executed)
+                ToolStepOutput(command, output.exitCode, output.stdout, output.stderr, output.isTimeout, executed)
             } catch (e: Exception) {
-                ToolResult(-1, "", e.message ?: "Failed to start ${command.firstOrNull()}", false, executed)
+                ToolStepOutput(command, -1, "", e.message ?: "Failed to start ${command.firstOrNull()}", false, executed)
             }
-            if (!result.success) return result
+            steps += step
+            if (!step.success) break
         }
-        return result ?: ToolResult(-1, "", "No command was provided", false)
+        return ToolResult.fromSteps(steps)
     }
 
     /**

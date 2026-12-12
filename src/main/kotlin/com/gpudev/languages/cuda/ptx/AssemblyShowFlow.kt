@@ -1,6 +1,8 @@
 package com.gpudev.languages.cuda.ptx
 
+import com.gpudev.gpu.analysis.PtxasResourceUsage
 import com.gpudev.languages.cuda.sass.SassFileType
+import com.gpudev.languages.cuda.sass.SassGenerationResult
 import com.gpudev.languages.cuda.sass.SassGenerationService
 import com.gpudev.ui.console.GpuConsoleService
 import com.gpudev.toolchain.GpuToolchain
@@ -30,6 +32,7 @@ internal object AssemblyShowFlow {
         GpuToolchain.inBackground(project, "Generating SASS for $sourceName", { _ ->
             SassGenerationService.generate(project, sourcePath)
         }, { sass ->
+            reportPtxas(project, sass)
             if (sass.success && sass.sassText != null) {
                 showComparison(
                     project,
@@ -54,6 +57,17 @@ internal object AssemblyShowFlow {
                 showPtxFallback(project, sourcePath, sourceName, sourceText, message, navigation)
             }
         })
+    }
+
+    /**
+     * Echoes the `ptxas` resource report of the cubin compile, exactly like the compile action:
+     * same header, same one-line-per-kernel formatting. Runs on the EDT (the generation itself
+     * already stored the facts in [com.gpudev.gpu.analysis.PtxasUsageCache]).
+     */
+    private fun reportPtxas(project: Project, sass: SassGenerationResult) {
+        if (sass.ptxasUsages.isEmpty()) return
+        GpuConsoleService.getInstance(project)
+            .print("ptxas resource usage", PtxasResourceUsage.summary(sass.ptxasUsages))
     }
 
     private fun showPtxFallback(
@@ -134,6 +148,7 @@ internal object AssemblyShowFlow {
                     "Generating SASS for ${sourcePath.substringAfterLast('/')}",
                     { _ -> SassGenerationService.generate(project, sourcePath) },
                     { sass ->
+                        reportPtxas(project, sass)
                         if (sass.success && sass.sassText != null) {
                             onComplete(
                                 AssemblyOutputLoadResult.Success(

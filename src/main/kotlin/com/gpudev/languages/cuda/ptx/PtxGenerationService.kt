@@ -7,6 +7,7 @@ import com.gpudev.toolchain.nvcc.NvccCommandBuilder
 import com.gpudev.toolchain.nvcc.NvccCommandOptions
 import com.gpudev.toolchain.exec.ToolArtifact
 import com.gpudev.toolchain.exec.ToolArtifactKind
+import com.gpudev.toolchain.exec.PtxasUsageCapture
 import com.gpudev.toolchain.exec.ToolInvocation
 import com.gpudev.toolchain.exec.ToolResult
 import java.io.File
@@ -54,6 +55,9 @@ object PtxGenerationService {
         )
         return try {
             val result = GpuToolchain.execute(project, invocation)
+            // `-ptx` never runs ptxas, so this normally finds nothing; it keeps the capture in
+            // one place should the profile's extra flags ever request a report.
+            PtxasUsageCapture.record(project, sourcePath, profile.gpuArch, result)
             val ptx = runCatching {
                 ptxFile.takeIf { result.success && it.exists() }?.readText()?.takeIf { it.isNotBlank() }
             }.onFailure { error ->

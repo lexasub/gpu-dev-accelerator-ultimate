@@ -1,5 +1,6 @@
 package com.gpudev.languages.cuda.sass
 
+import com.gpudev.gpu.analysis.PtxasResourceUsage
 import com.gpudev.languages.cuda.ptx.SourceLineReference
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
@@ -8,6 +9,7 @@ import com.gpudev.toolchain.nvcc.NvccCommandBuilder
 import com.gpudev.toolchain.nvcc.NvccCommandOptions
 import com.gpudev.toolchain.exec.ToolArtifact
 import com.gpudev.toolchain.exec.ToolArtifactKind
+import com.gpudev.toolchain.exec.PtxasUsageCapture
 import com.gpudev.toolchain.exec.ToolInvocation
 import com.gpudev.toolchain.exec.ToolResult
 import java.io.File
@@ -19,7 +21,12 @@ data class SassGenerationResult(
     val result: ToolResult,
     val sassText: String?,
     val references: List<SourceLineReference>,
-    val architecture: String
+    val architecture: String,
+    /**
+     * `ptxas` facts the cubin compile reported (`-Xptxas=-v`). They are already stored in the
+     * project cache; they are repeated here so the caller can echo them on the EDT.
+     */
+    val ptxasUsages: List<PtxasResourceUsage.KernelUsage> = emptyList()
 ) {
     val success: Boolean get() = result.success && sassText != null
 }
@@ -36,7 +43,8 @@ object SassGenerationService {
             nvcc,
             nvdisasm,
             NvccCommandOptions.fromProfile(profile),
-            profile.gpuArch.ifBlank { "toolchain default" }
+            profile.gpuArch.ifBlank { "toolchain default" },
+            profile.gpuArch
         )
         val cubinFile = Files.createTempFile("gpudev-", ".cubin").toFile()
         return try {
@@ -67,6 +75,10 @@ object SassGenerationService {
             followUpCommands = listOf(disassembleCommand)
         )
         val result = GpuToolchain.execute(project, invocation)
+        // The cubin compile printed the ptxas report; nvdisasm overwrote the last-step output,
+        // so the facts have to come from the per-step list. They are stored even when the
+        // disassembly step failed: the compiler's numbers are still real measurements.
+        val ptxasUsages = PtxasUsageCapture.record(project, sourcePath, tools.arch, result)
         val sass = result.stdout.takeIf { result.success && it.isNotBlank() }
         val reportedResult = reportEmptyOutput(result, sass)
         logFailure(sourcePath, reportedResult)
@@ -82,7 +94,8 @@ object SassGenerationService {
             reportedResult,
             sass,
             references,
-            tools.architecture
+            tools.architecture,
+            ptxasUsages
         )
     }
 
@@ -119,6 +132,9 @@ object SassGenerationService {
         val nvcc: String,
         val nvdisasm: String,
         val options: NvccCommandOptions,
-        val architecture: String
+        /** Display label: the profile arch, or "toolchain default" when none is configured. */
+        val architecture: String,
+        /** Raw profile arch, used as the cache key so `sm_86` and `compute_86a` agree. */
+        val arch: String
     )
 }

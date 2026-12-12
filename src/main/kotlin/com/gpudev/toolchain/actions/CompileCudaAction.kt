@@ -14,8 +14,6 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.gpudev.gpu.analysis.PtxasResourceUsage
-import com.gpudev.gpu.analysis.PtxasUsageCache
-import com.gpudev.gpu.analysis.PtxasUsageStore
 import com.gpudev.languages.cuda.CudaFileType
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.ui.console.GpuConsoleService
@@ -23,6 +21,7 @@ import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.nvcc.NvccCommandBuilder
 import com.gpudev.toolchain.nvcc.NvccCommandOptions
 import com.gpudev.toolchain.exec.NvccOutputParser
+import com.gpudev.toolchain.exec.PtxasUsageCapture
 import com.gpudev.toolchain.exec.ToolArtifact
 import com.gpudev.toolchain.exec.ToolArtifactKind
 import com.gpudev.toolchain.exec.ToolInvocation
@@ -58,7 +57,7 @@ class CompileCudaAction : AnAction() {
             val (command, result) = pair
             val console = GpuConsoleService.getInstance(project)
             console.print("nvcc: ${command.joinToString(" ")}", result.combined.ifBlank { "(no output)" }, !result.success)
-            if (result.success) cachePtxasUsage(project, filePath, profile.gpuArch, result.combined, console)
+            if (result.success) cachePtxasUsage(project, filePath, profile.gpuArch, result, console)
             val errors = NvccOutputParser.errorCount(result.combined)
             val warnings = NvccOutputParser.warningCount(result.combined)
             val group = NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")
@@ -88,18 +87,11 @@ class CompileCudaAction : AnAction() {
         project: Project,
         filePath: String,
         arch: String,
-        output: String,
+        result: ToolResult,
         console: GpuConsoleService
     ) {
-        val usages = PtxasResourceUsage.parse(output)
-        if (usages.isEmpty()) return
-        PtxasUsageCache.getInstance(project).store(
-            filePath,
-            arch,
-            PtxasUsageStore.Snapshot.of(File(filePath)),
-            usages
-        )
-        console.print("ptxas resource usage", PtxasResourceUsage.summary(usages))
+        val usages = PtxasUsageCapture.record(project, filePath, arch, result)
+        if (usages.isNotEmpty()) console.print("ptxas resource usage", PtxasResourceUsage.summary(usages))
     }
 
     private fun compileCuda(
