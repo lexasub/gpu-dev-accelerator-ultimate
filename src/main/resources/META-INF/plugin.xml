@@ -250,6 +250,9 @@ Every feature is backed by a real tool integration or deterministic analysis —
             <action id="GPUDev.ProfilerUi.ClearAnnotations"
                     class="com.jakubjirak.gpudev.profilerui.ClearProfilerAnnotationsAction"
                     text="Clear Profiler Annotations" description="Clear mapped NCU metrics and source annotations"/>
+            <action id="GPUDev.ProfilerUi.ExportAnnotations"
+                    class="com.jakubjirak.gpudev.profilerui.ExportProfilerAnnotationsAction"
+                    text="Export Profiler Annotations…" description="Export mapped profiler annotations to CSV or Markdown"/>
             <action id="GPUDev.ProfilerUi.ShowAssemblyForLine"
                     class="com.jakubjirak.gpudev.profilerui.ShowAssemblyForLineAction"
                     text="Show Assembly for This Line (Profiler)"
