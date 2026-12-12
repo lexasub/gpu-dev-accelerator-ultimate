@@ -1,9 +1,9 @@
-package com.jakubjirak.gpudev.profilerui
+package com.gpudev.profilerui
 
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 
-class ClearProfilerAnnotationsAction : AnAction() {
+class ClearProfilerAnnotationsAction : com.intellij.openapi.actionSystem.AnAction() {
     override fun actionPerformed(event: AnActionEvent) {
         val project = event.project ?: return
         ProfilerSourceAnnotationService.getInstance(project).clear()

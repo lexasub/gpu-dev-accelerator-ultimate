@@ -1,9 +1,9 @@
-package com.jakubjirak.gpudev.profilerui
+package com.gpudev.profilerui
 
 import com.intellij.ui.JBColor
-import com.jakubjirak.gpudev.profilerui.model.NcuComparisonResult
-import com.jakubjirak.gpudev.profilerui.model.NcuDeltaVerdict
-import com.jakubjirak.gpudev.profilerui.model.NcuMetricDelta
+import com.gpudev.profilerui.model.NcuComparisonResult
+import com.gpudev.profilerui.model.NcuDeltaVerdict
+import com.gpudev.profilerui.model.NcuMetricDelta
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component

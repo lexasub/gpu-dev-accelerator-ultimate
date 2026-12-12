@@ -1,4 +1,4 @@
-package com.jakubjirak.gpudev.profilerui
+package com.gpudev.profilerui
 
 import com.gpudev.accelerator.cuda.CudaFileType
 import com.intellij.notification.NotificationGroupManager

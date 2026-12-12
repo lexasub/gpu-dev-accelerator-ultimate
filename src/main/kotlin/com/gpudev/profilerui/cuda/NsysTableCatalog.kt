@@ -1,6 +1,6 @@
-package com.jakubjirak.gpudev.profilerui
+package com.gpudev.profilerui
 
-import com.jakubjirak.gpudev.profilerui.model.NsysEventKind
+import com.gpudev.profilerui.model.NsysEventKind
 
 /**
  * GPU API family an NSYS table belongs to.

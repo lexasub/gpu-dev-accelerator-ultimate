@@ -1,9 +1,9 @@
-package com.jakubjirak.gpudev.profilerui
+package com.gpudev.profilerui
 
-import com.jakubjirak.gpudev.profilerui.model.NsysAggregateTableProjection
-import com.jakubjirak.gpudev.profilerui.model.NsysDurationFormat
-import com.jakubjirak.gpudev.profilerui.model.NsysKernelAggregate
-import com.jakubjirak.gpudev.profilerui.model.NsysSelectionStats
+import com.gpudev.profilerui.model.NsysAggregateTableProjection
+import com.gpudev.profilerui.model.NsysDurationFormat
+import com.gpudev.profilerui.model.NsysKernelAggregate
+import com.gpudev.profilerui.model.NsysSelectionStats
 import java.awt.BorderLayout
 import java.awt.Component
 import java.awt.FlowLayout
@@ -22,7 +22,7 @@ import javax.swing.table.DefaultTableCellRenderer
 /**
  * Kernel aggregate table plus the selected-range stats footer for the NSYS panel.
  *
- * All numbers come from [com.jakubjirak.gpudev.profilerui.model.NsysAggregates]; this class only
+ * All numbers come from [com.gpudev.profilerui.model.NsysAggregates]; this class only
  * renders them and offers a way to clear the timeline range selection.
  */
 internal class NsysAggregatePanel(

@@ -1,11 +1,11 @@
-package com.jakubjirak.gpudev.profilerui
+package com.gpudev.profilerui
 
 import com.gpudev.accelerator.profiling.ProfilerReportKind
-import com.jakubjirak.gpudev.profilerui.model.NsysAggregates
-import com.jakubjirak.gpudev.profilerui.model.NsysEvent
-import com.jakubjirak.gpudev.profilerui.model.NsysEventKind
-import com.jakubjirak.gpudev.profilerui.model.NsysReportModel
-import com.jakubjirak.gpudev.profilerui.model.ProfilerReportHistoryEntry
+import com.gpudev.profilerui.model.NsysAggregates
+import com.gpudev.profilerui.model.NsysEvent
+import com.gpudev.profilerui.model.NsysEventKind
+import com.gpudev.profilerui.model.NsysReportModel
+import com.gpudev.profilerui.model.ProfilerReportHistoryEntry
 import java.awt.BorderLayout
 import java.awt.Dimension
 import java.awt.FlowLayout

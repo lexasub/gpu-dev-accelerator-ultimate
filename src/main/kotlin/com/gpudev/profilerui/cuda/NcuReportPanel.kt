@@ -1,4 +1,4 @@
-package com.jakubjirak.gpudev.profilerui
+package com.gpudev.profilerui
 
 import com.gpudev.accelerator.profiling.HotLineEntry
 import com.gpudev.accelerator.profiling.MappedProfilerMetric
@@ -6,8 +6,8 @@ import com.gpudev.accelerator.profiling.ProfilerMetric
 import com.gpudev.accelerator.profiling.ProfilerMetricTableProjection
 import com.gpudev.accelerator.profiling.ProfilerReportKind
 import com.intellij.ui.JBColor
-import com.jakubjirak.gpudev.profilerui.model.NcuComparisonResult
-import com.jakubjirak.gpudev.profilerui.model.ProfilerReportHistoryEntry
+import com.gpudev.profilerui.model.NcuComparisonResult
+import com.gpudev.profilerui.model.ProfilerReportHistoryEntry
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.awt.Font
