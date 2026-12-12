@@ -37,8 +37,13 @@ object GpuToolchain {
         resolve(project, GpuDevSettings.getInstance().state.sanitizerPath, "compute-sanitizer", "cuda-memcheck")
     fun ncu(project: Project): String? = resolve(project, GpuDevSettings.getInstance().state.ncuPath, "ncu", "nvprof")
     fun ncuForReports(project: Project): String? = resolve(project, GpuDevSettings.getInstance().state.ncuPath, "ncu")
+    fun cudaGdb(project: Project): String? =
+        resolve(project, GpuDevSettings.getInstance().state.cudaGdbPath, "cuda-gdb")
     fun nsys(project: Project): String? = resolve(project, "", "nsys")
     fun nvidiaSmi(project: Project): String? = resolve(project, "", "nvidia-smi")
+
+    /** True when the active toolchain backend is CLion's remote SSH toolchain. */
+    fun isRemote(project: Project): Boolean = executor(project) !is LocalToolExecutionAdapter
 
     private fun resolve(project: Project, configuredPath: String, vararg names: String): String? =
         executor(project).resolve(configuredPath, *names)

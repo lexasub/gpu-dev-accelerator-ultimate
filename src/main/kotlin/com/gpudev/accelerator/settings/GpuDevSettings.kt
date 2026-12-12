@@ -27,8 +27,15 @@ class GpuDevSettings : PersistentStateComponent<GpuDevSettings.State> {
         var extraNvccFlags: String = "",
         var sanitizerPath: String = "",
         var ncuPath: String = "",
+        var cudaGdbPath: String = "",
+        var nvccDebugHost: Boolean = false,
+        var nvccDebugDevice: Boolean = false,
         var toolTimeoutSeconds: Int = 300,
-        var transferRemoteFiles: Boolean = false
+        var transferRemoteFiles: Boolean = false,
+        var cudaGdbLastExecutable: String = "",
+        var cudaGdbProgramArguments: String = "",
+        var cudaGdbWorkingDirectory: String = "",
+        var cudaGdbExtraArgs: String = ""
     )
 
     private var myState = State()

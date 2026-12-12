@@ -21,10 +21,13 @@ class GPUDevSettingsConfigurable : Configurable {
     private val nvccField = TextFieldWithBrowseButton()
     private val sanitizerField = TextFieldWithBrowseButton()
     private val ncuField = TextFieldWithBrowseButton()
+    private val cudaGdbField = TextFieldWithBrowseButton()
     private val archField = JBTextField()
     private val flagsField = JBTextField()
     private val timeoutSpinner = JSpinner(SpinnerNumberModel(300, 10, 3600, 10))
     private val transferRemoteFilesCheckBox = JBCheckBox("Enable plugin-managed remote file transfers")
+    private val debugHostCheckBox = JBCheckBox("Include host debug info in nvcc builds (-g)")
+    private val debugDeviceCheckBox = JBCheckBox("Include device debug info in nvcc builds (-G)")
 
     override fun getDisplayName(): String = "GPU Dev Accelerator"
 
@@ -33,12 +36,19 @@ class GPUDevSettingsConfigurable : Configurable {
         nvccField.addBrowseFolderListener("Select nvcc Executable", null, null, descriptor)
         sanitizerField.addBrowseFolderListener("Select compute-sanitizer Executable", null, null, descriptor)
         ncuField.addBrowseFolderListener("Select Nsight Compute (ncu) Executable", null, null, descriptor)
+        cudaGdbField.addBrowseFolderListener("Select cuda-gdb Executable", null, null, descriptor)
 
         nvccField.toolTipText = "Local executable path, or path on CLion's default SSH toolchain; empty = PATH"
         sanitizerField.toolTipText = "Local executable path, or path on CLion's default SSH toolchain"
         ncuField.toolTipText = "Local executable path, or path on CLion's default SSH toolchain"
+        cudaGdbField.toolTipText = "Path to cuda-gdb; empty = resolve cuda-gdb on PATH"
         archField.toolTipText = "e.g. sm_86 — passed as -arch=<value>; empty = nvcc default"
         flagsField.toolTipText = "Extra flags appended to every nvcc invocation, e.g. -O3 --use_fast_math"
+        debugHostCheckBox.toolTipText =
+            "Pass -g: host-side debug info. Kernels stay optimized; add -lineinfo for source correlation."
+        debugDeviceCheckBox.toolTipText =
+            "Pass -G: device-side debug info for cuda-gdb. Disables device optimizations (forced -O0), " +
+                "so use it only for debug builds."
         transferRemoteFilesCheckBox.toolTipText =
             "Off by default for shared mounts or CLion-synchronized projects. " +
                 "Enable only when plugin-managed source uploads and output downloads are needed."
@@ -47,8 +57,11 @@ class GPUDevSettingsConfigurable : Configurable {
             .addLabeledComponent("nvcc path (empty = PATH):", nvccField)
             .addLabeledComponent("GPU architecture (-arch):", archField)
             .addLabeledComponent("Extra nvcc flags:", flagsField)
+            .addComponent(debugHostCheckBox)
+            .addComponent(debugDeviceCheckBox)
             .addLabeledComponent("compute-sanitizer path:", sanitizerField)
             .addLabeledComponent("Nsight Compute (ncu) path:", ncuField)
+            .addLabeledComponent("cuda-gdb path (empty = PATH):", cudaGdbField)
             .addLabeledComponent("Tool timeout (seconds):", timeoutSpinner)
             .addComponent(transferRemoteFilesCheckBox)
             .addComponentFillVertically(JPanel(), 0)
@@ -64,6 +77,9 @@ class GPUDevSettingsConfigurable : Configurable {
             flagsField.text != s.extraNvccFlags ||
             sanitizerField.text != s.sanitizerPath ||
             ncuField.text != s.ncuPath ||
+            cudaGdbField.text != s.cudaGdbPath ||
+            debugHostCheckBox.isSelected != s.nvccDebugHost ||
+            debugDeviceCheckBox.isSelected != s.nvccDebugDevice ||
             (timeoutSpinner.value as Int) != s.toolTimeoutSeconds ||
             transferRemoteFilesCheckBox.isSelected != s.transferRemoteFiles
     }
@@ -75,6 +91,9 @@ class GPUDevSettingsConfigurable : Configurable {
         s.extraNvccFlags = flagsField.text.trim()
         s.sanitizerPath = sanitizerField.text.trim()
         s.ncuPath = ncuField.text.trim()
+        s.cudaGdbPath = cudaGdbField.text.trim()
+        s.nvccDebugHost = debugHostCheckBox.isSelected
+        s.nvccDebugDevice = debugDeviceCheckBox.isSelected
         s.toolTimeoutSeconds = timeoutSpinner.value as Int
         s.transferRemoteFiles = transferRemoteFilesCheckBox.isSelected
     }
@@ -86,6 +105,9 @@ class GPUDevSettingsConfigurable : Configurable {
         flagsField.text = s.extraNvccFlags
         sanitizerField.text = s.sanitizerPath
         ncuField.text = s.ncuPath
+        cudaGdbField.text = s.cudaGdbPath
+        debugHostCheckBox.isSelected = s.nvccDebugHost
+        debugDeviceCheckBox.isSelected = s.nvccDebugDevice
         timeoutSpinner.value = s.toolTimeoutSeconds
         transferRemoteFilesCheckBox.isSelected = s.transferRemoteFiles
     }

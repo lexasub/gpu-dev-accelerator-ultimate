@@ -88,4 +88,76 @@ class NvccCommandBuilderTest {
             )
         )
     }
+
+    @Test
+    fun `debug flags are absent unless requested`() {
+        assertEquals(
+            listOf("nvcc", "-c", "kernel.cu", "-o", "kernel.o", "-arch=sm_90"),
+            NvccCommandBuilder.compile("nvcc", "kernel.cu", "kernel.o", NvccCommandOptions("sm_90"))
+        )
+    }
+
+    @Test
+    fun `debug flags follow architecture and precede extra flags`() {
+        assertEquals(
+            listOf(
+                "nvcc", "-c", "kernel.cu", "-o", "kernel.o", "-I", "/repo", "-arch=sm_90",
+                "-g", "-G", "-O3", "--use_fast_math"
+            ),
+            NvccCommandBuilder.compile(
+                "nvcc",
+                "kernel.cu",
+                "kernel.o",
+                NvccCommandOptions(
+                    "sm_90",
+                    "-O3 --use_fast_math",
+                    listOf("/repo"),
+                    debugHost = true,
+                    debugDevice = true
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `device debug flag can be enabled on its own`() {
+        assertEquals(
+            listOf("nvcc", "-c", "kernel.cu", "-o", "kernel.o", "-G"),
+            NvccCommandBuilder.compile(
+                "nvcc",
+                "kernel.cu",
+                "kernel.o",
+                NvccCommandOptions(debugDevice = true)
+            )
+        )
+    }
+
+    @Test
+    fun `link command keeps sources in order and appends debug options`() {
+        assertEquals(
+            listOf(
+                "nvcc", "/repo/a.cu", "/repo/b.cu", "-o", "/repo/app", "-I", "/repo", "-arch=sm_86",
+                "-g", "-G"
+            ),
+            NvccCommandBuilder.link(
+                "nvcc",
+                listOf("/repo/a.cu", "/repo/b.cu"),
+                "/repo/app",
+                NvccCommandOptions(
+                    "sm_86",
+                    includeDirectories = listOf("/repo"),
+                    debugHost = true,
+                    debugDevice = true
+                )
+            )
+        )
+    }
+
+    @Test
+    fun `link command without options ends at the output path`() {
+        assertEquals(
+            listOf("nvcc", "/repo/a.cu", "-o", "/repo/app"),
+            NvccCommandBuilder.link("nvcc", listOf("/repo/a.cu"), "/repo/app", NvccCommandOptions())
+        )
+    }
 }
