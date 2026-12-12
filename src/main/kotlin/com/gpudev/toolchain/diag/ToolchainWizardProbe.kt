@@ -16,10 +16,9 @@ import com.gpudev.toolchain.exec.RemoteToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolInvocation
 import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.toolchain.GpuToolResolver
 import com.gpudev.toolchain.nvcc.CudaTool
-import com.gpudev.toolchain.nvcc.CudaToolResolver
 import com.gpudev.toolchain.nvcc.ResolvedTool
-import com.gpudev.toolchain.vulkan.VulkanToolResolver
 import com.gpudev.toolchain.ssh.ClionRemoteToolchain
 import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
 
@@ -267,10 +266,7 @@ internal object ToolchainWizardProbe {
         adapter: ToolExecutionAdapter,
         profile: ToolchainProfile,
         tool: FlavorTool
-    ): ResolvedTool? = when (tool) {
-        is FlavorTool.Cuda -> CudaToolResolver.resolve(adapter, profile, tool.tool, tool.tool.aliases())
-        is FlavorTool.Vulkan -> VulkanToolResolver.resolve(adapter, profile, tool.tool, tool.tool.aliases())
-    }
+    ): ResolvedTool? = GpuToolResolver.resolve(adapter, profile, tool.tool, tool.tool.aliases())
 
     private fun missingHint(requirement: ToolRequirement): String =
         if (requirement.family == ToolFamily.VULKAN) {
@@ -283,7 +279,7 @@ internal object ToolchainWizardProbe {
     @Suppress("ReturnCount")
     private fun probeNvidiaSmi(adapter: ToolExecutionAdapter, profile: ToolchainProfile): SmiProbe {
         val resolved = runCatching {
-            CudaToolResolver.resolve(adapter, profile, CudaTool.NVIDIA_SMI, listOf(NVIDIA_SMI))
+            GpuToolResolver.resolve(adapter, profile, CudaTool.NVIDIA_SMI, listOf(NVIDIA_SMI))
         }.getOrNull()
         val executable = resolved?.path
             ?: return SmiProbe(

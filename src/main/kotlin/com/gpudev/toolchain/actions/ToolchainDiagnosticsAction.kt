@@ -130,10 +130,8 @@ class ToolchainDiagnosticsAction : AnAction() {
         )
     }
 
-    private fun resolve(project: Project, tool: FlavorTool): ResolvedTool? = when (tool) {
-        is FlavorTool.Cuda -> GpuToolchain.resolvedTool(project, tool.tool)
-        is FlavorTool.Vulkan -> GpuToolchain.resolvedVulkanTool(project, tool.tool)
-    }
+    private fun resolve(project: Project, tool: FlavorTool): ResolvedTool? =
+        GpuToolchain.resolvedTool(project, tool.tool)
 
     private fun missingHint(requirement: ToolRequirement): String =
         if (requirement.family == ToolFamily.VULKAN) {

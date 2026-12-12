@@ -23,10 +23,8 @@ import com.gpudev.toolchain.exec.ToolExecutionRouter
 import com.gpudev.toolchain.exec.ToolInvocation
 import com.gpudev.toolchain.exec.ToolResult
 import com.gpudev.toolchain.nvcc.CudaTool
-import com.gpudev.toolchain.nvcc.CudaToolResolver
 import com.gpudev.toolchain.nvcc.ResolvedTool
 import com.gpudev.toolchain.vulkan.VulkanTool
-import com.gpudev.toolchain.vulkan.VulkanToolResolver
 import com.gpudev.ui.console.GpuConsoleService
 
 /**
@@ -38,36 +36,48 @@ object GpuToolchain {
     private val LOG = Logger.getInstance(GpuToolchain::class.java)
     private val executionRouter = ToolExecutionRouter()
 
-    fun nvcc(project: Project): String? = resolve(project, CudaTool.NVCC)
+    fun nvcc(project: Project): String? = toolPath(project, CudaTool.NVCC)
     fun nvdisasm(project: Project): String? {
-        resolvedTool(project, CudaTool.NVDISASM)?.let { return it.path }
-        val nvccPath = resolvedTool(project, CudaTool.NVCC)?.path ?: return null
+        resolvedTool(project, CudaTool.NVDISASM as GpuTool)?.let { return it.path }
+        val nvccPath = resolvedTool(project, CudaTool.NVCC as GpuTool)?.path ?: return null
         val separator = maxOf(nvccPath.lastIndexOf('/'), nvccPath.lastIndexOf('\\'))
         if (separator < 0) return null
         val executable = if (nvccPath.endsWith(".exe", ignoreCase = true)) "nvdisasm.exe" else "nvdisasm"
         return nvccPath.substring(0, separator + 1) + executable
     }
-    fun sanitizer(project: Project): String? = resolve(project, CudaTool.SANITIZER)
-    fun ncu(project: Project): String? = resolve(project, CudaTool.NCU)
-    fun ncuForReports(project: Project): String? = resolve(project, CudaTool.NCU, "ncu")
-    fun cudaGdb(project: Project): String? = resolve(project, CudaTool.CUDA_GDB)
-    fun nsys(project: Project): String? = resolve(project, CudaTool.NSYS)
-    fun nvidiaSmi(project: Project): String? = resolve(project, CudaTool.NVIDIA_SMI)
+    fun sanitizer(project: Project): String? = toolPath(project, CudaTool.SANITIZER)
+    fun ncu(project: Project): String? = toolPath(project, CudaTool.NCU)
+    fun ncuForReports(project: Project): String? = toolPath(project, CudaTool.NCU, "ncu")
+    fun cudaGdb(project: Project): String? = toolPath(project, CudaTool.CUDA_GDB)
+    fun nsys(project: Project): String? = toolPath(project, CudaTool.NSYS)
+    fun nvidiaSmi(project: Project): String? = toolPath(project, CudaTool.NVIDIA_SMI)
 
-    fun glslc(project: Project): String? = resolveVulkan(project, VulkanTool.GLSLC)
-    fun glslangValidator(project: Project): String? = resolveVulkan(project, VulkanTool.GLSLANG_VALIDATOR)
-    fun spirvDis(project: Project): String? = resolveVulkan(project, VulkanTool.SPIRV_DIS)
-    fun spirvVal(project: Project): String? = resolveVulkan(project, VulkanTool.SPIRV_VAL)
-    fun vulkanInfo(project: Project): String? = resolveVulkan(project, VulkanTool.VULKANINFO)
-    fun renderdoc(project: Project): String? = resolveVulkan(project, VulkanTool.RENDERDOC)
+    fun glslc(project: Project): String? = toolPath(project, VulkanTool.GLSLC)
+    fun glslangValidator(project: Project): String? = toolPath(project, VulkanTool.GLSLANG_VALIDATOR)
+    fun spirvDis(project: Project): String? = toolPath(project, VulkanTool.SPIRV_DIS)
+    fun spirvVal(project: Project): String? = toolPath(project, VulkanTool.SPIRV_VAL)
+    fun vulkanInfo(project: Project): String? = toolPath(project, VulkanTool.VULKANINFO)
+    fun renderdoc(project: Project): String? = toolPath(project, VulkanTool.RENDERDOC)
+
+    /** Generic lookup by stable tool id (e.g. `cuda:nvcc`, `vulkan:glslc`) or executable name. */
+    fun toolPath(project: Project, toolId: String): String? =
+        GpuToolResolver.byId(toolId)?.let { toolPath(project, it) }
+
+    /** Generic resolution for any registered GPU tool. */
+    fun toolPath(project: Project, tool: GpuTool, vararg names: String): String? =
+        resolvedTool(project, tool, names.toList())?.path
+
+    /** Resolution with provenance for any registered GPU tool. */
+    internal fun resolvedTool(project: Project, tool: GpuTool, names: List<String> = tool.aliases()): ResolvedTool? =
+        GpuToolResolver.resolve(executor(project), activeProfile(project), tool, names)
 
     /** Resolution with provenance, used by diagnostics and the wizard summary. */
     internal fun resolvedTool(project: Project, tool: CudaTool): ResolvedTool? =
-        resolveTool(project, tool, tool.aliases())
+        resolvedTool(project, tool as GpuTool, tool.aliases())
 
     /** Vulkan counterpart of [resolvedTool], same precedence and provenance. */
     internal fun resolvedVulkanTool(project: Project, tool: VulkanTool): ResolvedTool? =
-        VulkanToolResolver.resolve(executor(project), activeProfile(project), tool, tool.aliases())
+        resolvedTool(project, tool as GpuTool, tool.aliases())
 
     /**
      * The profile that currently governs [project]: per-run override, then the project
@@ -84,14 +94,6 @@ object GpuToolchain {
     /** True when the active toolchain backend is CLion's remote SSH toolchain. */
     fun isRemote(project: Project): Boolean = executor(project) !is LocalToolExecutionAdapter
 
-    private fun resolve(project: Project, tool: CudaTool, vararg names: String): String? =
-        resolveTool(project, tool, names.toList())?.path
-
-    private fun resolveVulkan(project: Project, tool: VulkanTool): String? =
-        resolvedVulkanTool(project, tool)?.path
-
-    private fun resolveTool(project: Project, tool: CudaTool, names: List<String>): ResolvedTool? =
-        CudaToolResolver.resolve(executor(project), activeProfile(project), tool, names)
 
     internal fun execute(
         project: Project,

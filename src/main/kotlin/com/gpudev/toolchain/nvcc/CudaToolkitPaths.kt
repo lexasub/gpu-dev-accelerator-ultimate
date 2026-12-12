@@ -4,10 +4,15 @@
  */
 package com.gpudev.toolchain.nvcc
 
+import com.gpudev.toolchain.GpuTool
+import com.gpudev.toolchain.ToolDomain
 import com.gpudev.toolchain.settings.ToolchainProfile
 
 /** A CUDA Toolkit executable that a profile's toolkit root can provide. */
-internal enum class CudaTool(val posixName: String, val windowsName: String) {
+internal enum class CudaTool(
+    override val posixName: String,
+    override val windowsName: String
+) : GpuTool {
     NVCC("nvcc", "nvcc.exe"),
     SANITIZER("compute-sanitizer", "compute-sanitizer.exe"),
     NCU("ncu", "ncu.exe"),
@@ -16,10 +21,10 @@ internal enum class CudaTool(val posixName: String, val windowsName: String) {
     NVIDIA_SMI("nvidia-smi", "nvidia-smi.exe"),
     CUDA_GDB("cuda-gdb", "cuda-gdb.exe");
 
-    fun executable(windows: Boolean): String = if (windows) windowsName else posixName
+    override val domain: ToolDomain get() = ToolDomain.CUDA
 
     /** Executable names to try on PATH and in well-known locations, including legacy aliases. */
-    fun aliases(): List<String> = when (this) {
+    override fun aliases(): List<String> = when (this) {
         SANITIZER -> listOf(posixName, "cuda-memcheck")
         NCU -> listOf(posixName, "nvprof")
         else -> listOf(posixName)

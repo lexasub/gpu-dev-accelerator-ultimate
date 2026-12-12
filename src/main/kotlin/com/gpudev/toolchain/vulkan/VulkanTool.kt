@@ -4,10 +4,15 @@
  */
 package com.gpudev.toolchain.vulkan
 
+import com.gpudev.toolchain.GpuTool
+import com.gpudev.toolchain.ToolDomain
 import com.gpudev.toolchain.settings.ToolchainProfile
 
 /** A Vulkan / SPIR-V executable that a profile's Vulkan SDK root can provide. */
-internal enum class VulkanTool(val posixName: String, val windowsName: String) {
+internal enum class VulkanTool(
+    override val posixName: String,
+    override val windowsName: String
+) : GpuTool {
     GLSLC("glslc", "glslc.exe"),
     GLSLANG_VALIDATOR("glslangValidator", "glslangValidator.exe"),
     SPIRV_DIS("spirv-dis", "spirv-dis.exe"),
@@ -15,10 +20,10 @@ internal enum class VulkanTool(val posixName: String, val windowsName: String) {
     VULKANINFO("vulkaninfo", "vulkaninfo.exe"),
     RENDERDOC("renderdoccmd", "renderdoccmd.exe");
 
-    fun executable(windows: Boolean): String = if (windows) windowsName else posixName
+    override val domain: ToolDomain get() = ToolDomain.VULKAN
 
     /** Executable names to try on PATH and in well-known locations, including legacy aliases. */
-    fun aliases(): List<String> = when (this) {
+    override fun aliases(): List<String> = when (this) {
         GLSLANG_VALIDATOR -> listOf(posixName, "glslang")
         else -> listOf(posixName)
     }

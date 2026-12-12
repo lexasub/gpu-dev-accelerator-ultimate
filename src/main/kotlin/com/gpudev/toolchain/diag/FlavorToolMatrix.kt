@@ -4,6 +4,8 @@
  */
 package com.gpudev.toolchain.diag
 
+import com.gpudev.toolchain.GpuTool
+import com.gpudev.toolchain.ToolDomain
 import com.gpudev.toolchain.nvcc.CudaTool
 import com.gpudev.toolchain.settings.ToolchainFlavor
 import com.gpudev.toolchain.vulkan.VulkanTool
@@ -11,23 +13,24 @@ import com.gpudev.toolchain.vulkan.VulkanTool
 /** Tool family, used to explain why a tool is not applicable to a profile. */
 internal enum class ToolFamily(val label: String) {
     CUDA("CUDA"),
-    VULKAN("Vulkan")
+    VULKAN("Vulkan");
+
+    companion object {
+        fun of(domain: ToolDomain): ToolFamily = when (domain) {
+            ToolDomain.CUDA -> CUDA
+            ToolDomain.VULKAN -> VULKAN
+        }
+    }
 }
 
 /** One concrete executable that can satisfy a [ToolRequirement]. */
 internal sealed interface FlavorTool {
-    val executableName: String
-    val family: ToolFamily
+    val tool: GpuTool
+    val executableName: String get() = tool.posixName
+    val family: ToolFamily get() = ToolFamily.of(tool.domain)
 
-    data class Cuda(val tool: CudaTool) : FlavorTool {
-        override val executableName: String get() = tool.posixName
-        override val family: ToolFamily get() = ToolFamily.CUDA
-    }
-
-    data class Vulkan(val tool: VulkanTool) : FlavorTool {
-        override val executableName: String get() = tool.posixName
-        override val family: ToolFamily get() = ToolFamily.VULKAN
-    }
+    data class Cuda(override val tool: CudaTool) : FlavorTool
+    data class Vulkan(override val tool: VulkanTool) : FlavorTool
 }
 
 /**
