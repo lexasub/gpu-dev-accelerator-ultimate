@@ -250,6 +250,13 @@ Every feature is backed by a real tool integration or deterministic analysis —
                 <add-to-group group-id="ToolsMenu" anchor="last"/>
             </action>
 
+            <action id="GPUDev.RenderDocCapture"
+                    class="com.gpudev.vulkan.renderdoc.RenderDocCaptureAction"
+                    text="Capture with RenderDoc…"
+                    description="Launch a program under renderdoccmd capture and open the produced .rdc">
+                <add-to-group group-id="ToolsMenu" anchor="last"/>
+            </action>
+
             <group id="GPUDev.Toolchain" class="com.gpudev.toolchain.actions.GpuToolchainActionGroup"
                    text="GPU Toolchain" description="Choose the toolchain profile (remote host) for this project">
                 <add-to-group group-id="ToolsMenu" anchor="first"/>
