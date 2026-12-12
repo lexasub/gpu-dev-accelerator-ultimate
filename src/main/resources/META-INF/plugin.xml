@@ -241,6 +241,11 @@ Every feature is backed by a real tool integration or deterministic analysis —
             <action id="GPUDev.ShowGPUInfo" class="com.gpudev.accelerator.actions.ShowGPUInfoAction"
                     text="GPU Information" description="Show detected GPU devices and toolchain versions"/>
 
+            <action id="GPUDev.ToolchainDiagnostics"
+                    class="com.gpudev.accelerator.actions.ToolchainDiagnosticsAction"
+                    text="GPU Toolchain Diagnostics"
+                    description="Check the active toolchain profile: tool versions, driver, GPU and -arch match"/>
+
             <separator/>
 
             <action id="GPUDev.AnalyzeKernel" class="com.gpudev.accelerator.actions.AnalyzeKernelAction"

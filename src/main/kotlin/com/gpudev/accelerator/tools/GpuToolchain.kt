@@ -62,10 +62,16 @@ object GpuToolchain {
     private fun resolve(project: Project, configuredPath: String, vararg names: String): String? =
         executor(project).resolve(configuredPath, *names)
 
-    internal fun execute(project: Project, invocation: ToolInvocation, actionId: String? = null): ToolResult {
+    internal fun execute(
+        project: Project,
+        invocation: ToolInvocation,
+        actionId: String? = null,
+        timeoutMsOverride: Int? = null
+    ): ToolResult {
         val resolved = ToolchainResolver.resolve(project)
         if (actionId != null) recordProfileUsage(project, actionId, resolved.profile)
-        return executor(project).execute(invocation, timeoutMs(resolved.profile), resolved.transferRequired)
+        val timeout = timeoutMsOverride ?: timeoutMs(resolved.profile)
+        return executor(project).execute(invocation, timeout, resolved.transferRequired)
     }
 
     fun run(project: Project, command: List<String>, workDir: File? = null): ToolResult =
