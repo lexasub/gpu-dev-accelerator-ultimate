@@ -112,6 +112,41 @@ class ProbeUiStateTest {
     }
 
     @Test
+    fun `deadline forces a terminal timeout notice and ignores a late completion`() {
+        val started = ProbeUiState().start("host", "ssh host 'true'", 0L, budgetMillis = 10_000L)
+
+        assertFalse(started.deadlineExceeded(9_999L))
+        assertTrue(started.deadlineExceeded(10_000L))
+        assertTrue(started.timeout(9_999L).isRunning)
+
+        val timedOut = started.watchdog(10_000L)
+
+        assertEquals(ProbePhase.TIMED_OUT, timedOut.phase)
+        assertFalse(timedOut.isRunning)
+        assertTrue(timedOut.controlsEnabled)
+        assertEquals(
+            "No answer after 10 s — the target may be unreachable; test again.",
+            timedOut.notice
+        )
+        assertEquals(timedOut, timedOut.watchdog(60_000L))
+
+        val late = timedOut.complete(started.generation)
+        assertFalse(late.applyResult)
+        assertFalse(late.state.isRunning)
+        assertTrue(late.state.controlsEnabled)
+        assertEquals(timedOut.notice, late.state.notice)
+    }
+
+    @Test
+    fun `a run inside its budget is not timed out`() {
+        val started = ProbeUiState().start("host", null, 5_000L, budgetMillis = 30_000L)
+
+        assertEquals(started, started.watchdog(34_999L))
+        assertTrue(started.isRunning)
+        assertTrue(started.timeoutNotice().startsWith("No answer after 30 s"))
+    }
+
+    @Test
     fun `a notice keeps the last command for diagnosis`() {
         val started = ProbeUiState().start("host", "ssh host 'nvidia-smi'", 0L)
         val noted = started.withNotice(ProbeUiState.SUPERSEDED_NOTICE)

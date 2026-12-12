@@ -4,11 +4,13 @@
  */
 package com.gpudev.toolchain.settings
 
+import com.gpudev.toolchain.diag.ProbeBudget
 import com.gpudev.toolchain.diag.ProbeCommandPreview
 import com.gpudev.toolchain.diag.WizardProbeOutcome
 import com.gpudev.toolchain.nvcc.CudaToolkitPaths
 import com.gpudev.toolchain.diag.ToolchainWizardProbe
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
@@ -416,6 +418,12 @@ internal class ToolchainWizard(
         probedKey = null
         archPrompted = false
         // A different location invalidates an in-flight probe: its late result is dropped.
+        if (probe.isRunning) {
+            LOG.info(
+                "Probe superseded: generation=${probe.generation}, target='${probe.target}', " +
+                    "reason=location changed"
+            )
+        }
         probe = ProbeUiState()
         stopProbeTimer()
         probeButton.text = PROBE_LABEL
@@ -460,37 +468,79 @@ internal class ToolchainWizard(
         val key = connectionKey(snapshot)
         val project = projectForOverride() ?: openProjects.firstOrNull()
         val command = ProbeCommandPreview.wizard(snapshot)?.display
+        val budget = ProbeBudget.budgetMs(snapshot)
         probe = probe.start(
             ToolchainWizardProbe.targetLabel(snapshot),
             command,
-            System.currentTimeMillis()
+            System.currentTimeMillis(),
+            budget
         )
         val generation = probe.generation
-        setErrorText(null)
-        renderProbe()
-        ApplicationManager.getApplication().executeOnPooledThread {
-            val outcome = runCatching { ToolchainWizardProbe.run(snapshot, project) }
-                .getOrElse { WizardProbeOutcome.failed(it.message ?: it.javaClass.simpleName) }
-            ApplicationManager.getApplication().invokeLater {
-                if (isDisposed) return@invokeLater
-                // The controls are restored on every path; only the result is generation-gated.
-                val completion = probe.complete(generation)
-                probe = completion.state
-                renderProbe()
-                if (completion.applyResult) applyProbe(outcome, key)
+        val startedAt = probe.startedAtMillis
+        LOG.info(
+            "Probe start: target='${probe.target}', generation=$generation, budgetMs=$budget, " +
+                "command=${commandSummary(command)}"
+        )
+        try {
+            setErrorText(null)
+            renderProbe()
+            ApplicationManager.getApplication().executeOnPooledThread {
+                val outcome = runCatching { ToolchainWizardProbe.run(snapshot, project) }
+                    .getOrElse {
+                        LOG.warn("Probe worker failed: generation=$generation", it)
+                        WizardProbeOutcome.failed(it.message ?: it.javaClass.simpleName)
+                    }
+                try {
+                    ApplicationManager.getApplication().invokeLater {
+                        if (isDisposed) return@invokeLater
+                        // The controls are restored on every path; only the result is generation-gated.
+                        val completion = probe.complete(generation)
+                        if (!completion.applyResult) {
+                            LOG.info(
+                                "Probe result ignored: generation=$generation, " +
+                                    "current=${probe.generation}, phase=${probe.phase}"
+                            )
+                            return@invokeLater
+                        }
+                        probe = completion.state
+                        renderProbe()
+                        LOG.info(
+                            "Probe complete: generation=$generation, " +
+                                "elapsedMs=${System.currentTimeMillis() - startedAt}, " +
+                                "connected=${outcome.connected}, tools=${outcome.probes.size}, " +
+                                "missingRequired=${outcome.missingRequired.size}"
+                        )
+                        applyProbe(outcome, key)
+                    }
+                } catch (e: Exception) {
+                    LOG.warn("Probe completion could not be scheduled: generation=$generation", e)
+                }
             }
+        } catch (e: Exception) {
+            // A failure between start() and the pooled submission must not strand RUNNING.
+            LOG.warn("Probe could not start: generation=$generation, target='${probe.target}'", e)
+            probe = probe.cancel("Probe could not start — ${e.message ?: e.javaClass.simpleName}")
+            renderProbe()
         }
     }
 
     /** Restores the UI immediately; the pooled thread finishes harmlessly and is ignored. */
     private fun cancelProbe() {
         if (!probe.isRunning) return
+        LOG.info(
+            "Probe cancel: generation=${probe.generation}, target='${probe.target}', " +
+                "elapsedMs=${System.currentTimeMillis() - probe.startedAtMillis}"
+        )
         probe = probe.cancel()
         renderProbe()
     }
 
     private fun applyProbe(outcome: WizardProbeOutcome, key: String) {
         if (key != connectionKey(profile)) {
+            LOG.info(
+                "Probe superseded: generation=${probe.generation}, target='${probe.target}', " +
+                    "reason=connection settings changed"
+            )
             detection = null
             probedKey = null
             probe = probe.withNotice(ProbeUiState.SUPERSEDED_NOTICE)
@@ -514,6 +564,14 @@ internal class ToolchainWizard(
 
     /** Renders progress, labels and enablement from [probe] alone; safe to call any time. */
     private fun renderProbe(nowMillis: Long = System.currentTimeMillis()) {
+        if (probe.deadlineExceeded(nowMillis)) {
+            val expired = probe
+            probe = probe.watchdog(nowMillis)
+            LOG.info(
+                "Probe deadline: generation=${expired.generation}, target='${expired.target}', " +
+                    "budgetMs=${expired.budgetMillis}"
+            )
+        }
         val running = probe.isRunning
         probeButton.text = if (running) CANCEL_LABEL else PROBE_LABEL
         detectButton.text = if (running) CANCEL_LABEL else DETECT_LABEL
@@ -953,6 +1011,12 @@ internal class ToolchainWizard(
     private data class ProjectChoice(val project: Project?, val label: String)
 
     private companion object {
+        private val LOG = Logger.getInstance(ToolchainWizard::class.java)
+
+        /** One log-safe line: the first non-blank line of an already-redacted renderer. */
+        fun commandSummary(command: String?): String =
+            command?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(300) ?: "(none)"
+
         const val WIDTH = 600
         const val INDENT = 26
         const val PROBE_LABEL = "Test connection"

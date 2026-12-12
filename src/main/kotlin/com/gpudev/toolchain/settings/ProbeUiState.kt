@@ -19,7 +19,10 @@ internal enum class ProbePhase {
     SUPERSEDED,
 
     /** The user cancelled; the detached thread may still finish harmlessly. */
-    CANCELLED
+    CANCELLED,
+
+    /** The hard deadline passed without an answer; the UI is restored and the late result ignored. */
+    TIMED_OUT
 }
 
 /** Decision returned by [ProbeUiState.complete]: the next state and whether to apply the outcome. */
@@ -47,7 +50,9 @@ internal data class ProbeUiState(
     /** Copyable block describing the exact command(s) being probed, when one can be rendered. */
     val command: String? = null,
     val startedAtMillis: Long = 0L,
-    /** Explanatory text shown instead of a result: superseded, cancelled, stale settings. */
+    /** Hard upper bound for one run; the timer forces a terminal state once it passes. */
+    val budgetMillis: Long = DEFAULT_BUDGET_MILLIS,
+    /** Explanatory text shown instead of a result: superseded, cancelled, timed out, stale settings. */
     val notice: String? = null
 ) {
     val isRunning: Boolean get() = phase == ProbePhase.RUNNING
@@ -55,12 +60,18 @@ internal data class ProbeUiState(
     val controlsEnabled: Boolean get() = !isRunning
 
     /** Starts a run; every earlier callback is invalidated by the new generation. */
-    fun start(target: String, command: String?, nowMillis: Long): ProbeUiState = ProbeUiState(
+    fun start(
+        target: String,
+        command: String?,
+        nowMillis: Long,
+        budgetMillis: Long = DEFAULT_BUDGET_MILLIS
+    ): ProbeUiState = ProbeUiState(
         generation = generation + 1,
         phase = ProbePhase.RUNNING,
         target = target,
         command = command,
         startedAtMillis = nowMillis,
+        budgetMillis = budgetMillis,
         notice = null
     )
 
@@ -86,6 +97,25 @@ internal data class ProbeUiState(
     /** Replaces the notice, ending a still-running run so the UI cannot stay busy. */
     fun withNotice(message: String): ProbeUiState =
         if (isRunning) interrupt(ProbePhase.SUPERSEDED, message) else copy(notice = message)
+
+    /** True when a run has been in flight for at least its budget. */
+    fun deadlineExceeded(nowMillis: Long): Boolean =
+        isRunning && nowMillis - startedAtMillis >= budgetMillis
+
+    /**
+     * Forces the terminal [ProbePhase.TIMED_OUT] state once [deadlineExceeded]; a no-op before the
+     * deadline and after any earlier terminal transition. Bumping the generation makes the late
+     * worker completion fail the generation check, so its outcome cannot overwrite this notice.
+     */
+    fun timeout(nowMillis: Long): ProbeUiState =
+        if (deadlineExceeded(nowMillis)) interrupt(ProbePhase.TIMED_OUT, timeoutNotice()) else this
+
+    /** Applies [timeout] only when due; the Swing timer calls this on every tick. */
+    fun watchdog(nowMillis: Long): ProbeUiState = timeout(nowMillis)
+
+    /** Explicit "no answer" notice naming the budget in whole seconds. */
+    fun timeoutNotice(): String = "No answer after ${budgetMillis / 1000L} s — " +
+        "the target may be unreachable; test again."
 
     /** Seconds since [startedAtMillis]; zero unless a run is in flight. */
     fun elapsedSeconds(nowMillis: Long): Long =
@@ -119,6 +149,9 @@ internal data class ProbeUiState(
     companion object {
         /** After this long, the status shows elapsed seconds so "slow" is distinguishable from "stuck". */
         const val WATCHDOG_AFTER_MILLIS = 5_000L
+
+        /** Fallback budget when a caller has no profile-derived value (two minutes). */
+        const val DEFAULT_BUDGET_MILLIS = 120_000L
 
         const val SUPERSEDED_NOTICE =
             "Probe finished, but the settings changed meanwhile — test again."

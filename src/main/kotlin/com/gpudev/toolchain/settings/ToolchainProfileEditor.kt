@@ -8,6 +8,7 @@ import com.gpudev.toolchain.diag.ArchDetectionOutcome
 import com.gpudev.toolchain.nvcc.CudaTool
 import com.gpudev.toolchain.nvcc.CudaToolkitPaths
 import com.gpudev.toolchain.diag.DetectedGpu
+import com.gpudev.toolchain.diag.ProbeBudget
 import com.gpudev.toolchain.diag.ProbeCommand
 import com.gpudev.toolchain.diag.ProbeCommandPreview
 import com.gpudev.toolchain.exec.EnvironmentVariables
@@ -18,6 +19,7 @@ import com.gpudev.toolchain.diag.ToolchainWizardProbe
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
@@ -328,23 +330,65 @@ internal class ToolchainProfileEditor {
             return
         }
         val profileId = profile.id
+        val budget = ProbeBudget.budgetMs(profile)
         archProbe = archProbe.start(
             ToolchainWizardProbe.targetLabel(profile),
             preview?.display,
-            System.currentTimeMillis()
+            System.currentTimeMillis(),
+            budget
         )
         val generation = archProbe.generation
-        setArchCommand(preview)
-        renderArchProbe()
+        val startedAt = archProbe.startedAtMillis
+        LOG.info(
+            "Detection start: target='${archProbe.target}', generation=$generation, budgetMs=$budget, " +
+                "command=${commandSummary(preview?.display)}"
+        )
+        try {
+            setArchCommand(preview)
+            renderArchProbe()
+            runArchDetection(profile, project, profileId, generation, startedAt)
+        } catch (e: Exception) {
+            LOG.warn("Detection could not start: generation=$generation, target='${archProbe.target}'", e)
+            archProbe = archProbe.cancel("Detection could not start — ${e.message ?: e.javaClass.simpleName}")
+            renderArchProbe()
+        }
+    }
+
+    private fun runArchDetection(
+        profile: ToolchainProfile,
+        project: Project?,
+        profileId: String,
+        generation: Long,
+        startedAt: Long
+    ) {
         ApplicationManager.getApplication().executeOnPooledThread {
             val outcome = runCatching { ToolchainArchDetector.detect(profile, project) }
-                .getOrElse { ArchDetectionOutcome.Failed(it.message ?: it.javaClass.simpleName) }
-            ApplicationManager.getApplication().invokeLater {
-                // Controls are restored on every path; only the outcome is generation-gated.
-                val completion = archProbe.complete(generation)
-                archProbe = completion.state
-                renderArchProbe()
-                if (completion.applyResult) applyDetection(profileId, outcome)
+                .getOrElse {
+                    LOG.warn("Detection worker failed: generation=$generation", it)
+                    ArchDetectionOutcome.Failed(it.message ?: it.javaClass.simpleName)
+                }
+            try {
+                ApplicationManager.getApplication().invokeLater {
+                    // Controls are restored on every path; only the outcome is generation-gated.
+                    val completion = archProbe.complete(generation)
+                    if (!completion.applyResult) {
+                        LOG.info(
+                            "Detection result ignored: generation=$generation, " +
+                                "current=${archProbe.generation}, phase=${archProbe.phase}"
+                        )
+                        return@invokeLater
+                    }
+                    archProbe = completion.state
+                    renderArchProbe()
+                    LOG.info(
+                        "Detection complete: generation=$generation, " +
+                            "elapsedMs=${System.currentTimeMillis() - startedAt}, " +
+                            "outcome=${outcome::class.simpleName}"
+                    )
+                    applyDetection(profileId, outcome)
+                }
+            } catch (e: Exception) {
+                LOG.warn("Detection completion could not be scheduled: generation=$generation", e)
             }
         }
     }
@@ -352,6 +396,10 @@ internal class ToolchainProfileEditor {
     /** Restores the button and status immediately; the pooled thread is ignored when it finishes. */
     private fun cancelArchDetection() {
         if (!archProbe.isRunning) return
+        LOG.info(
+            "Detection cancel: generation=${archProbe.generation}, target='${archProbe.target}', " +
+                "elapsedMs=${System.currentTimeMillis() - archProbe.startedAtMillis}"
+        )
         archProbe = archProbe.cancel()
         renderArchProbe()
     }
@@ -363,6 +411,14 @@ internal class ToolchainProfileEditor {
     }
 
     private fun renderArchProbe(nowMillis: Long = System.currentTimeMillis()) {
+        if (archProbe.deadlineExceeded(nowMillis)) {
+            val expired = archProbe
+            archProbe = archProbe.watchdog(nowMillis)
+            LOG.info(
+                "Detection deadline: generation=${expired.generation}, target='${expired.target}', " +
+                    "budgetMs=${expired.budgetMillis}"
+            )
+        }
         val running = archProbe.isRunning
         detectArchButton.isEnabled = !running
         cancelArchButton.isVisible = running
@@ -555,6 +611,12 @@ internal class ToolchainProfileEditor {
         }
 
     private companion object {
+        private val LOG = Logger.getInstance(ToolchainProfileEditor::class.java)
+
+        /** One log-safe line: the first non-blank line of an already-redacted renderer. */
+        fun commandSummary(command: String?): String =
+            command?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(300) ?: "(none)"
+
         const val WATCHDOG_TICK_MILLIS = 1_000
     }
 }
