@@ -6,6 +6,7 @@ package com.gpudev.toolchain.ssh
 
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import com.gpudev.toolchain.debug.CudaGdbAttachCommand
+import com.gpudev.toolchain.debug.CudaGdbStartupPresets
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -26,6 +27,7 @@ class CudaGdbRemoteCommandTest {
     private fun failure(plan: CudaGdbRemoteCommand.Plan): CudaGdbRemoteCommand.Plan.Failure =
         assertInstanceOf(CudaGdbRemoteCommand.Plan.Failure::class.java, plan)
 
+    @Suppress("LongParameterList")
     private fun plan(
         remote: ToolchainRemoteSettings = this.remote,
         mapper: PathMapper = IdentityPathMapper(),
@@ -33,7 +35,8 @@ class CudaGdbRemoteCommandTest {
         extraArguments: String = "",
         executable: String = "/ws/build/app",
         programArguments: String = "",
-        workDirectory: String? = "/ws/build"
+        workDirectory: String? = "/ws/build",
+        presets: CudaGdbStartupPresets = CudaGdbStartupPresets.NONE
     ): CudaGdbRemoteCommand.Plan = CudaGdbRemoteCommand.plan(
         remote = remote,
         mapper = mapper,
@@ -41,23 +44,27 @@ class CudaGdbRemoteCommandTest {
         extraArguments = extraArguments,
         executable = executable,
         programArguments = programArguments,
-        workDirectory = workDirectory
+        workDirectory = workDirectory,
+        presets = presets
     )
 
+    @Suppress("LongParameterList")
     private fun attachPlan(
         remote: ToolchainRemoteSettings = this.remote,
         mapper: PathMapper = IdentityPathMapper(),
         gdb: String = "cuda-gdb",
         extraArguments: String = "",
         pid: Long = 4242L,
-        quiet: Boolean = false
+        quiet: Boolean = false,
+        presets: CudaGdbStartupPresets = CudaGdbStartupPresets.NONE
     ): CudaGdbRemoteCommand.Plan = CudaGdbRemoteCommand.planAttach(
         remote = remote,
         mapper = mapper,
         gdb = gdb,
         extraArguments = extraArguments,
         pid = pid,
-        quiet = quiet
+        quiet = quiet,
+        presets = presets
     )
 
     @Test
@@ -314,6 +321,38 @@ class CudaGdbRemoteCommandTest {
         val result = ready(attachPlan(extraArguments = "--dir \"it's here\""))
 
         assertEquals("cuda-gdb --dir 'it'\\''s here' -p 4242", result.remoteCommand)
+    }
+
+    @Test
+    fun `launch presets are quoted -ex pairs before --args`() {
+        val result = ready(
+            plan(
+                extraArguments = "-q",
+                presets = CudaGdbStartupPresets(breakOnLaunch = true, runOnStart = true)
+            )
+        )
+
+        assertEquals(
+            "cd /ws/build && exec cuda-gdb -q -ex 'set cuda break_on_launch application' -ex run " +
+                "--args /ws/build/app",
+            result.remoteCommand
+        )
+    }
+
+    @Test
+    fun `attach presets stay before -p and never add run`() {
+        val result = ready(
+            attachPlan(
+                quiet = true,
+                presets = CudaGdbStartupPresets(noPagination = true, breakOnError = true, runOnStart = true)
+            )
+        )
+
+        assertEquals(
+            "cuda-gdb -q -ex 'set pagination off' -ex 'set cuda api_failures stop' -p 4242",
+            result.remoteCommand
+        )
+        assertFalse(result.remoteCommand.contains("-ex run"))
     }
 
     @Test

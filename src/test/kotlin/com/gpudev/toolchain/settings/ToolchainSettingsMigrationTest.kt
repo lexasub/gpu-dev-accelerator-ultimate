@@ -5,6 +5,7 @@
 package com.gpudev.toolchain.settings
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -145,6 +146,62 @@ class ToolchainSettingsMigrationTest {
         assertEquals(listOf("A=1"), original.environment)
         assertEquals("/usr/local/cuda-12.8", copy.cudaRoot)
         assertEquals(listOf("A=1", "B=2"), copy.environment)
+    }
+
+    @Test
+    fun `gdb startup presets round-trip and deep copy independently`() {
+        val state = GpuDevSettings.State(
+            schemaVersion = GpuDevSettings.State.CURRENT_SCHEMA_VERSION,
+            profiles = mutableListOf(
+                ToolchainProfile(
+                    id = "debug",
+                    name = "Debug",
+                    gdbBreakOnLaunch = true,
+                    gdbBreakOnError = true,
+                    gdbNoPagination = true,
+                    gdbRunOnStart = true
+                )
+            ),
+            selectedProfileId = "debug"
+        )
+
+        val restored = XmlSerializer.deserialize(XmlSerializer.serialize(state), GpuDevSettings.State::class.java)
+        val profile = restored.profiles.single()
+        assertTrue(profile.gdbBreakOnLaunch)
+        assertTrue(profile.gdbBreakOnError)
+        assertTrue(profile.gdbNoPagination)
+        assertTrue(profile.gdbRunOnStart)
+
+        val copy = profile.deepCopy().apply { gdbRunOnStart = false }
+        assertTrue(profile.gdbRunOnStart)
+        assertFalse(copy.gdbRunOnStart)
+    }
+
+    @Test
+    fun `xml without gdb preset options loads with every preset off`() {
+        val element = XmlSerializer.serialize(
+            GpuDevSettings.State(
+                schemaVersion = GpuDevSettings.State.CURRENT_SCHEMA_VERSION,
+                profiles = mutableListOf(ToolchainProfile(id = "local", name = "Local")),
+                selectedProfileId = "local"
+            )
+        )
+        // Emulate XML written before the presets existed: none of the options is present.
+        val profileElement = element.profileElements().single()
+        listOf("gdbBreakOnLaunch", "gdbBreakOnError", "gdbNoPagination", "gdbRunOnStart").forEach { name ->
+            profileElement.childOption(name)?.let { profileElement.removeContent(it) }
+        }
+        assertNull(profileElement.childOption("gdbBreakOnLaunch"))
+
+        val restored = XmlSerializer.deserialize(element, GpuDevSettings.State::class.java)
+        val settings = GpuDevSettings()
+        settings.loadState(restored)
+
+        val profile = settings.state.profiles.single()
+        assertFalse(profile.gdbBreakOnLaunch)
+        assertFalse(profile.gdbBreakOnError)
+        assertFalse(profile.gdbNoPagination)
+        assertFalse(profile.gdbRunOnStart)
     }
 
     @Test

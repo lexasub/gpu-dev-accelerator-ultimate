@@ -84,6 +84,14 @@ data class ToolchainProfile(
     @field:OptionTag(converter = NvccBuildPresetConverter::class)
     var buildPreset: NvccBuildPreset = NvccBuildPreset.DEFAULT,
     /**
+     * Opt-in cuda-gdb startup presets, rendered as `-ex` arguments before `--args`/`-p`.
+     * Booleans default to `false` so XML written before they existed loads unchanged.
+     */
+    var gdbBreakOnLaunch: Boolean = false,
+    var gdbBreakOnError: Boolean = false,
+    var gdbNoPagination: Boolean = false,
+    var gdbRunOnStart: Boolean = false,
+    /**
      * Legacy v2 XML only: `-g`/`-G` now come from [buildPreset] (DEBUG emits both).
      * [GpuDevSettings.State.normalize] folds these toggles into the preset and clears them.
      */

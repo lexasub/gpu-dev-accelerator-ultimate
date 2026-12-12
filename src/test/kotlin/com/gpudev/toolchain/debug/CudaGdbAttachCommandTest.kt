@@ -41,6 +41,34 @@ class CudaGdbAttachCommandTest {
     }
 
     @Test
+    fun `startup presets come after quiet and extra flags but before -p`() {
+        val presets = CudaGdbStartupPresets(
+            breakOnLaunch = true,
+            breakOnError = true,
+            noPagination = true,
+            runOnStart = true
+        )
+        assertEquals(
+            listOf(
+                "cuda-gdb", "-q", "-nx",
+                "-ex", "set pagination off",
+                "-ex", "set cuda break_on_launch application",
+                "-ex", "set cuda api_failures stop",
+                "-p", "4321"
+            ),
+            CudaGdbAttachCommand.build("cuda-gdb", "-nx", 4321, quiet = true, presets = presets)
+        )
+    }
+
+    @Test
+    fun `an empty preset set is byte-identical to the previous attach command`() {
+        assertEquals(
+            listOf("cuda-gdb", "-q", "-p", "7"),
+            CudaGdbAttachCommand.build("cuda-gdb", "", 7, quiet = true, presets = CudaGdbStartupPresets.NONE)
+        )
+    }
+
+    @Test
     fun `a blank gdb path or an impossible pid is rejected`() {
         assertThrows(IllegalArgumentException::class.java) {
             CudaGdbAttachCommand.build("  ", "", 7)

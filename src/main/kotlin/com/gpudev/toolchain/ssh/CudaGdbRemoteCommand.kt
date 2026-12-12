@@ -7,6 +7,7 @@ package com.gpudev.toolchain.ssh
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import com.gpudev.toolchain.debug.CudaGdbAttachCommand
 import com.gpudev.toolchain.debug.CudaGdbCommandBuilder
+import com.gpudev.toolchain.debug.CudaGdbStartupPresets
 import com.gpudev.toolchain.exec.PathMapper
 
 /**
@@ -53,6 +54,7 @@ internal object CudaGdbRemoteCommand {
         data class Failure(val message: String) : Plan()
     }
 
+    @Suppress("LongParameterList")
     fun plan(
         remote: ToolchainRemoteSettings,
         mapper: PathMapper,
@@ -61,7 +63,8 @@ internal object CudaGdbRemoteCommand {
         executable: String,
         programArguments: String,
         workDirectory: String?,
-        sshExecutable: String = DEFAULT_SSH_EXECUTABLE
+        sshExecutable: String = DEFAULT_SSH_EXECUTABLE,
+        presets: CudaGdbStartupPresets = CudaGdbStartupPresets.NONE
     ): Plan {
         val host = remote.host.trim()
         if (host.isBlank()) return Plan.Failure(NO_HOST_MESSAGE)
@@ -82,7 +85,8 @@ internal object CudaGdbRemoteCommand {
             executable = remoteExecutable,
             programArguments = CudaGdbCommandBuilder.parse(programArguments).map {
                 mapProgramArgument(mapper, it)
-            }
+            },
+            presets = presets
         )
         return ready(remote, sshExecutable, tokens, effectiveDirectory, remoteExecutable)
     }
@@ -93,13 +97,15 @@ internal object CudaGdbRemoteCommand {
      * root. A per-session directory is deliberately not accepted — attach should not depend on a
      * local path, and nothing is transferred.
      */
+    @Suppress("LongParameterList")
     fun planAttach(
         remote: ToolchainRemoteSettings,
         mapper: PathMapper,
         gdb: String,
         extraArguments: String,
         pid: Long,
-        quiet: Boolean = false
+        quiet: Boolean = false,
+        presets: CudaGdbStartupPresets = CudaGdbStartupPresets.NONE
     ): Plan {
         val host = remote.host.trim()
         if (host.isBlank()) return Plan.Failure(NO_HOST_MESSAGE)
@@ -110,7 +116,7 @@ internal object CudaGdbRemoteCommand {
 
         val remoteGdb = mapAbsolute(mapper, gdb) ?: return unmapped(gdb, host)
         val effectiveDirectory = SshCommandLine.workDirectory(null, remote.target)
-        val tokens = CudaGdbAttachCommand.build(remoteGdb, extraArguments, pid, quiet)
+        val tokens = CudaGdbAttachCommand.build(remoteGdb, extraArguments, pid, quiet, presets)
         return ready(remote, DEFAULT_SSH_EXECUTABLE, tokens, effectiveDirectory, remoteExecutable = null)
     }
 

@@ -23,7 +23,9 @@ import com.gpudev.toolchain.ToolchainResolver
 import com.gpudev.toolchain.debug.CudaGdbAttachCommand
 import com.gpudev.toolchain.debug.CudaGdbAttachPreflight
 import com.gpudev.toolchain.debug.CudaGdbSession
+import com.gpudev.toolchain.debug.CudaGdbStartupPresets
 import com.gpudev.toolchain.exec.ToolInvocation
+import com.gpudev.toolchain.settings.GpuDevSettings
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainPresentation
 import com.gpudev.toolchain.ssh.CudaGdbRemoteCommand
@@ -76,11 +78,24 @@ class AttachCudaGdbAction : AnAction() {
         val dialog = AttachDialog(project, probe.resolved, probe.gdb.orEmpty(), remote)
         if (!dialog.showAndGet()) return
         val request = dialog.request ?: return
+        savePresets(probe.resolved.profile.id, request.presets)
         if (remote) {
             launchRemote(project, probe.resolved, probe.gdb, request)
         } else {
             launchLocal(project, probe.resolved, probe.gdb, request)
         }
+    }
+
+    /**
+     * The preset checkboxes belong to the active toolchain profile. Attach edits only the three
+     * setup flags; `run on start` stays a launch-only preference and is carried through unchanged.
+     */
+    private fun savePresets(profileId: String, presets: CudaGdbStartupPresets) {
+        val profile = GpuDevSettings.getInstance().state.profiles.firstOrNull { it.id == profileId } ?: return
+        profile.gdbBreakOnLaunch = presets.breakOnLaunch
+        profile.gdbBreakOnError = presets.breakOnError
+        profile.gdbNoPagination = presets.noPagination
+        profile.gdbRunOnStart = presets.runOnStart
     }
 
     private fun launchLocal(
@@ -90,7 +105,13 @@ class AttachCudaGdbAction : AnAction() {
         request: AttachRequest
     ) {
         val gdb = request.gdbPath.ifBlank { resolvedGdb ?: return }
-        val command = CudaGdbAttachCommand.build(gdb, request.extraArguments, request.pid, request.quiet)
+        val command = CudaGdbAttachCommand.build(
+            gdb,
+            request.extraArguments,
+            request.pid,
+            request.quiet,
+            request.presets
+        )
         // No executable exists to derive a directory from; the project root is the least surprising
         // base for relative source paths and for cuda-gdb's own file commands.
         val workDirectory = project.basePath?.let(::File)?.takeIf { it.isDirectory }
@@ -152,7 +173,8 @@ class AttachCudaGdbAction : AnAction() {
             gdb = gdb,
             extraArguments = request.extraArguments,
             pid = request.pid,
-            quiet = request.quiet
+            quiet = request.quiet,
+            presets = request.presets
         )
         when (plan) {
             is CudaGdbRemoteCommand.Plan.Failure ->
@@ -216,7 +238,8 @@ class AttachCudaGdbAction : AnAction() {
         val pid: Long,
         val gdbPath: String,
         val extraArguments: String,
-        val quiet: Boolean
+        val quiet: Boolean,
+        val presets: CudaGdbStartupPresets
     )
 
     private class AttachDialog(
@@ -226,10 +249,17 @@ class AttachCudaGdbAction : AnAction() {
         private val remote: Boolean
     ) : DialogWrapper(project) {
 
+        private val initialPresets = CudaGdbStartupPresets.of(resolved.profile)
+        /** Hidden launch preference: attach must not clear it, and it is never rendered here. */
+        private val runOnStart = initialPresets.runOnStart
         private val pidField = JBTextField()
         private val gdbField = TextFieldWithBrowseButton()
         private val extraArgumentsField = JBTextField()
         private val quietBox = JCheckBox("Quiet startup (-q)")
+        private val breakOnLaunchBox = JCheckBox("Break at kernel launch", initialPresets.breakOnLaunch)
+        private val breakOnErrorBox = JCheckBox("Stop on CUDA API errors", initialPresets.breakOnError)
+        private val noPaginationBox = JCheckBox("Disable pagination", initialPresets.noPagination)
+        private val presetPreview = JBLabel()
         private val backendLabel = JBLabel(backendText(resolved))
         private val permissionNote: JBLabel
 
@@ -245,8 +275,30 @@ class AttachCudaGdbAction : AnAction() {
             gdbField.toolTipText = "Empty = resolve cuda-gdb on the toolchain host"
             extraArgumentsField.emptyText.text = "Optional flags, e.g. -nx"
             quietBox.toolTipText = "Suppress cuda-gdb's startup banner"
+            breakOnLaunchBox.toolTipText = CudaGdbStartupPresets.BREAK_ON_LAUNCH
+            breakOnErrorBox.toolTipText = CudaGdbStartupPresets.BREAK_ON_ERROR
+            noPaginationBox.toolTipText = CudaGdbStartupPresets.PAGINATION_OFF
+            listOf(breakOnLaunchBox, breakOnErrorBox, noPaginationBox)
+                .forEach { it.addItemListener { refreshPreview() } }
+            refreshPreview()
             permissionNote = JBLabel(permissionText())
             init()
+        }
+
+        private fun presets(): CudaGdbStartupPresets = CudaGdbStartupPresets(
+            breakOnLaunch = breakOnLaunchBox.isSelected,
+            breakOnError = breakOnErrorBox.isSelected,
+            noPagination = noPaginationBox.isSelected,
+            runOnStart = runOnStart
+        )
+
+        private fun refreshPreview() {
+            val rendered = presets().display(includeRun = false)
+            presetPreview.text = if (rendered.isEmpty()) {
+                "No startup presets for this attach session"
+            } else {
+                "Adds before -p: $rendered (run is launch-only)"
+            }
         }
 
         val request: AttachRequest?
@@ -256,7 +308,8 @@ class AttachCudaGdbAction : AnAction() {
                     pid = pid,
                     gdbPath = gdbField.text.trim(),
                     extraArguments = extraArgumentsField.text.trim(),
-                    quiet = quietBox.isSelected
+                    quiet = quietBox.isSelected,
+                    presets = presets()
                 )
             }
 
@@ -282,6 +335,11 @@ class AttachCudaGdbAction : AnAction() {
             .addLabeledComponent("cuda-gdb (empty = PATH):", gdbField)
             .addLabeledComponent("Extra cuda-gdb arguments:", extraArgumentsField)
             .addComponent(quietBox)
+            .addComponent(JBLabel("cuda-gdb startup presets (stored in this toolchain profile):"))
+            .addComponent(breakOnLaunchBox)
+            .addComponent(breakOnErrorBox)
+            .addComponent(noPaginationBox)
+            .addComponent(presetPreview)
             .addComponent(permissionNote)
             .panel
 

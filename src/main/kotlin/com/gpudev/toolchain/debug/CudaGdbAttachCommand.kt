@@ -9,7 +9,7 @@ package com.gpudev.toolchain.debug
  *
  * A launch session passes the inferior after `--args`; an attach session has no executable at all
  * and names the process with `-p <pid>`. Debugger flags stay in front, mirroring the documented
- * shape `cuda-gdb [-q] [extra] -p <pid>`.
+ * shape `cuda-gdb [-q] [extra] [-ex ...] -p <pid>`.
  */
 internal object CudaGdbAttachCommand {
 
@@ -19,13 +19,25 @@ internal object CudaGdbAttachCommand {
      */
     const val MAX_PID: Long = 4_194_304L
 
-    fun build(gdb: String, extraArguments: String, pid: Long, quiet: Boolean = false): List<String> {
+    /**
+     * Startup presets are rendered before `-p <pid>`, exactly where a launch session puts them
+     * before `--args`. `runOnStart` is never rendered here: attach must not restart the process it
+     * just attached to, while the remaining setup commands apply to its next kernel launch.
+     */
+    fun build(
+        gdb: String,
+        extraArguments: String,
+        pid: Long,
+        quiet: Boolean = false,
+        presets: CudaGdbStartupPresets = CudaGdbStartupPresets.NONE
+    ): List<String> {
         require(gdb.isNotBlank()) { "cuda-gdb executable is empty" }
         require(pid in 1..MAX_PID) { "PID must be a whole number in 1..$MAX_PID" }
         return buildList {
             add(gdb)
             if (quiet) add("-q")
             addAll(CudaGdbCommandBuilder.parse(extraArguments))
+            addAll(presets.render(includeRun = false))
             add("-p")
             add(pid.toString())
         }

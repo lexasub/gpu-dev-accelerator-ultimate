@@ -21,12 +21,14 @@ import com.gpudev.toolchain.settings.GpuDevSettings
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainPresentation
 import com.gpudev.toolchain.debug.CudaGdbCommandBuilder
+import com.gpudev.toolchain.debug.CudaGdbStartupPresets
 import com.gpudev.toolchain.ssh.CudaGdbRemoteCommand
 import com.gpudev.toolchain.debug.CudaGdbSession
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.ResolvedToolchain
 import com.gpudev.toolchain.ToolchainResolver
 import java.io.File
+import javax.swing.JCheckBox
 import javax.swing.JComponent
 
 /**
@@ -76,9 +78,15 @@ class DebugWithCudaGdbAction : AnAction() {
 
     private fun openDialog(project: Project, probe: Probe) {
         val remote = probe.resolved.profile.kind == ToolchainKind.PLUGIN_SSH_SHARED_FS
-        val dialog = CudaGdbDialog(project, probe.gdb.orEmpty(), remote)
+        val dialog = CudaGdbDialog(
+            project = project,
+            gdb = probe.gdb.orEmpty(),
+            remote = remote,
+            initialPresets = CudaGdbStartupPresets.of(probe.resolved.profile)
+        )
         if (!dialog.showAndGet()) return
         val request = dialog.request
+        savePresets(probe.resolved.profile.id, request.presets)
 
         val settings = GpuDevSettings.getInstance().state
         settings.cudaGdbLastExecutable = request.executable
@@ -91,12 +99,22 @@ class DebugWithCudaGdbAction : AnAction() {
         if (remote) launchRemote(project, probe.resolved, gdb, request) else launchLocal(project, gdb, request)
     }
 
+    /** Startup presets are per toolchain profile, so the dialog edits the profile it was opened for. */
+    private fun savePresets(profileId: String, presets: CudaGdbStartupPresets) {
+        val profile = GpuDevSettings.getInstance().state.profiles.firstOrNull { it.id == profileId } ?: return
+        profile.gdbBreakOnLaunch = presets.breakOnLaunch
+        profile.gdbBreakOnError = presets.breakOnError
+        profile.gdbNoPagination = presets.noPagination
+        profile.gdbRunOnStart = presets.runOnStart
+    }
+
     private fun launchLocal(project: Project, gdb: String, request: CudaGdbRequest) {
         val command = CudaGdbCommandBuilder.build(
             gdb,
             request.extraArguments,
             request.executable,
-            request.programArguments
+            request.programArguments,
+            request.presets
         )
         val workingDirectory = request.workingDirectory.takeIf { it.isNotBlank() }?.let(::File)
             ?: File(request.executable).parentFile
@@ -121,7 +139,8 @@ class DebugWithCudaGdbAction : AnAction() {
             extraArguments = request.extraArguments,
             executable = request.executable,
             programArguments = request.programArguments,
-            workDirectory = workingDirectory
+            workDirectory = workingDirectory,
+            presets = request.presets
         )
         when (plan) {
             is CudaGdbRemoteCommand.Plan.Failure ->
@@ -186,10 +205,16 @@ class DebugWithCudaGdbAction : AnAction() {
         val programArguments: String,
         val workingDirectory: String,
         val gdbPath: String,
-        val extraArguments: String
+        val extraArguments: String,
+        val presets: CudaGdbStartupPresets
     )
 
-    private class CudaGdbDialog(project: Project, gdb: String, private val remote: Boolean) : DialogWrapper(project) {
+    private class CudaGdbDialog(
+        project: Project,
+        gdb: String,
+        private val remote: Boolean,
+        initialPresets: CudaGdbStartupPresets
+    ) : DialogWrapper(project) {
 
         private val settings = GpuDevSettings.getInstance().state
         private val executableField = TextFieldWithBrowseButton()
@@ -197,13 +222,41 @@ class DebugWithCudaGdbAction : AnAction() {
         private val workingDirectoryField = TextFieldWithBrowseButton()
         private val gdbField = TextFieldWithBrowseButton()
         private val extraArgumentsField = JBTextField(settings.cudaGdbExtraArgs)
+        private val breakOnLaunchBox = JCheckBox("Break at kernel launch", initialPresets.breakOnLaunch)
+        private val breakOnErrorBox = JCheckBox("Stop on CUDA API errors", initialPresets.breakOnError)
+        private val noPaginationBox = JCheckBox("Disable pagination", initialPresets.noPagination)
+        private val runOnStartBox = JCheckBox("Run immediately after setup", initialPresets.runOnStart)
+        private val presetPreview = JBLabel()
 
         init {
             title = "Debug with cuda-gdb"
             initFileFields(project)
             gdbField.text = gdb
             workingDirectoryField.text = settings.cudaGdbWorkingDirectory
+            breakOnLaunchBox.toolTipText = CudaGdbStartupPresets.BREAK_ON_LAUNCH
+            breakOnErrorBox.toolTipText = CudaGdbStartupPresets.BREAK_ON_ERROR
+            noPaginationBox.toolTipText = CudaGdbStartupPresets.PAGINATION_OFF
+            runOnStartBox.toolTipText = CudaGdbStartupPresets.RUN
+            listOf(breakOnLaunchBox, breakOnErrorBox, noPaginationBox, runOnStartBox)
+                .forEach { it.addItemListener { refreshPreview() } }
+            refreshPreview()
             init()
+        }
+
+        private fun presets(): CudaGdbStartupPresets = CudaGdbStartupPresets(
+            breakOnLaunch = breakOnLaunchBox.isSelected,
+            breakOnError = breakOnErrorBox.isSelected,
+            noPagination = noPaginationBox.isSelected,
+            runOnStart = runOnStartBox.isSelected
+        )
+
+        private fun refreshPreview() {
+            val presets = presets()
+            presetPreview.text = if (presets.isEmpty) {
+                "No startup presets: cuda-gdb starts in its normal state"
+            } else {
+                "Adds: ${presets.display()}"
+            }
         }
 
         val request: CudaGdbRequest
@@ -212,7 +265,8 @@ class DebugWithCudaGdbAction : AnAction() {
                 programArgumentsField.text.trim(),
                 workingDirectoryField.text.trim(),
                 gdbField.text.trim(),
-                extraArgumentsField.text.trim()
+                extraArgumentsField.text.trim(),
+                presets()
             )
 
         private fun initFileFields(project: Project) {
@@ -258,6 +312,12 @@ class DebugWithCudaGdbAction : AnAction() {
             .addLabeledComponent("Working directory:", workingDirectoryField)
             .addLabeledComponent("cuda-gdb (empty = PATH):", gdbField)
             .addLabeledComponent("Extra cuda-gdb arguments:", extraArgumentsField)
+            .addComponent(JBLabel("cuda-gdb startup presets (stored in this toolchain profile):"))
+            .addComponent(breakOnLaunchBox)
+            .addComponent(breakOnErrorBox)
+            .addComponent(noPaginationBox)
+            .addComponent(runOnStartBox)
+            .addComponent(presetPreview)
             .apply {
                 if (remote) {
                     addComponent(
