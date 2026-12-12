@@ -5,7 +5,9 @@
 package com.gpudev.toolchain.ssh
 
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
+import com.gpudev.toolchain.debug.CudaGdbAttachCommand
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -40,6 +42,22 @@ class CudaGdbRemoteCommandTest {
         executable = executable,
         programArguments = programArguments,
         workDirectory = workDirectory
+    )
+
+    private fun attachPlan(
+        remote: ToolchainRemoteSettings = this.remote,
+        mapper: PathMapper = IdentityPathMapper(),
+        gdb: String = "cuda-gdb",
+        extraArguments: String = "",
+        pid: Long = 4242L,
+        quiet: Boolean = false
+    ): CudaGdbRemoteCommand.Plan = CudaGdbRemoteCommand.planAttach(
+        remote = remote,
+        mapper = mapper,
+        gdb = gdb,
+        extraArguments = extraArguments,
+        pid = pid,
+        quiet = quiet
     )
 
     @Test
@@ -215,6 +233,94 @@ class CudaGdbRemoteCommandTest {
             failure(
                 plan(remote = ToolchainRemoteSettings(host = "gpu.example", extraSshOptions = "-o 'unterminated"))
             ).message.contains("Unbalanced quote")
+        )
+    }
+
+    @Test
+    fun `attach runs cuda-gdb with -p and no executable or --args`() {
+        val result = ready(attachPlan(gdb = "/usr/local/cuda/bin/cuda-gdb"))
+
+        assertNull(result.remoteExecutable)
+        assertNull(result.remoteDirectory)
+        assertEquals("/usr/local/cuda/bin/cuda-gdb -p 4242", result.remoteCommand)
+        assertFalse(result.remoteCommand.contains("--args"))
+        assertEquals(
+            listOf(
+                "ssh", "-tt",
+                "-o", "BatchMode=yes",
+                "-o", "ConnectTimeout=10",
+                "-p", "22",
+                "alice@gpu.example",
+                "/usr/local/cuda/bin/cuda-gdb -p 4242"
+            ),
+            result.commandLine
+        )
+    }
+
+    @Test
+    fun `attach uses only the profile working root for cd`() {
+        val result = ready(
+            attachPlan(remote = ToolchainRemoteSettings(host = "gpu.example", target = "/deploy/project"))
+        )
+
+        assertEquals("/deploy/project", result.remoteDirectory)
+        assertEquals("cd /deploy/project && exec cuda-gdb -p 4242", result.remoteCommand)
+    }
+
+    @Test
+    fun `attach keeps quiet first, extra flags in order and the pid last`() {
+        val result = ready(attachPlan(extraArguments = "-nx --nh", quiet = true))
+
+        assertEquals("cuda-gdb -q -nx --nh -p 4242", result.remoteCommand)
+    }
+
+    @Test
+    fun `attach maps an absolute cuda-gdb path but leaves a bare name alone`() {
+        val mapped = ready(
+            attachPlan(
+                mapper = PrefixPathMapper("/local/ws", "/mnt/ws"),
+                gdb = "/local/ws/cuda/bin/cuda-gdb"
+            )
+        )
+        val bare = ready(attachPlan(gdb = "cuda-gdb"))
+
+        assertEquals("/mnt/ws/cuda/bin/cuda-gdb -p 4242", mapped.remoteCommand)
+        assertEquals("cuda-gdb -p 4242", bare.remoteCommand)
+    }
+
+    @Test
+    fun `attach fails when cuda-gdb lives outside the shared mapping`() {
+        val result = failure(
+            attachPlan(mapper = PrefixPathMapper("/local/ws", "/mnt/ws"), gdb = "/opt/other/cuda-gdb")
+        )
+
+        assertTrue(result.message.contains("/opt/other/cuda-gdb"))
+        assertTrue(result.message.contains("path mapping"))
+    }
+
+    @Test
+    fun `attach rejects a blank host, a missing cuda-gdb and an invalid pid`() {
+        assertTrue(failure(attachPlan(remote = ToolchainRemoteSettings())).message.contains("no host"))
+        assertTrue(failure(attachPlan(gdb = "  ")).message.contains("cuda-gdb was not found"))
+        assertTrue(failure(attachPlan(pid = 0)).message.contains("PID"))
+        assertTrue(failure(attachPlan(pid = -1)).message.contains("PID"))
+        assertTrue(
+            failure(attachPlan(pid = CudaGdbAttachCommand.MAX_PID + 1)).message.contains("PID")
+        )
+    }
+
+    @Test
+    fun `attach quotes extra arguments for the remote shell`() {
+        val result = ready(attachPlan(extraArguments = "--dir \"it's here\""))
+
+        assertEquals("cuda-gdb --dir 'it'\\''s here' -p 4242", result.remoteCommand)
+    }
+
+    @Test
+    fun `attach turns invalid ssh settings into a failure`() {
+        assertTrue(
+            failure(attachPlan(remote = ToolchainRemoteSettings(host = "gpu.example", port = 0)))
+                .message.contains("port")
         )
     }
 }

@@ -129,7 +129,8 @@ class DebugWithCudaGdbAction : AnAction() {
 
             is CudaGdbRemoteCommand.Plan.Ready -> {
                 val host = resolved.profile.remote.host.trim()
-                val title = "cuda-gdb: ${File(plan.remoteExecutable).name} @ $host"
+                val name = plan.remoteExecutable?.let { File(it).name } ?: "cuda-gdb"
+                val title = "cuda-gdb: $name @ $host"
                 val header = "Plugin SSH backend (${ToolchainPresentation.displayName(resolved.profile)}) · " +
                     "host $host · working directory ${plan.remoteDirectory ?: "ssh login directory"} · no file transfer"
                 CudaGdbSession.launch(
@@ -152,38 +153,19 @@ class DebugWithCudaGdbAction : AnAction() {
     }
 
     private fun notifyClionRemoteUnsupported(project: Project) {
-        notify(
-            project,
-            "Interactive cuda-gdb needs the plugin SSH backend",
-            "The active CLion toolchain is remote and CLion's deployment API only runs captured commands, " +
-                "so it cannot host an interactive debugger. Create a \"Plugin SSH (shared filesystem)\" " +
-                "toolchain for the same host and select it for this project.",
-            NotificationType.WARNING
-        )
+        notify(project, CudaGdbMessages.clionRemoteRefusal(), NotificationType.WARNING)
     }
 
     private fun notifyMissingHost(project: Project, resolved: ResolvedToolchain) {
-        notify(
-            project,
-            "Plugin SSH toolchain has no host",
-            "Set the host for toolchain \"${ToolchainPresentation.displayName(resolved.profile)}\" in " +
-                "Settings | Tools | GPU Dev Accelerator.",
-            NotificationType.WARNING
-        )
+        notify(project, CudaGdbMessages.missingHost(resolved), NotificationType.WARNING)
     }
 
     private fun notifyMissingCudaGdb(project: Project, resolved: ResolvedToolchain) {
-        val host = resolved.profile.remote.host.trim().takeIf {
-            resolved.profile.kind != ToolchainKind.LOCAL && it.isNotEmpty()
-        }
-        val message = if (host == null) {
-            "Install the CUDA Toolkit and add cuda-gdb to PATH, or set its path in " +
-                "Settings | Tools | GPU Dev Accelerator."
-        } else {
-            "Install the CUDA Toolkit on '$host' so a non-interactive SSH shell can run cuda-gdb, or set " +
-                "its path in toolchain \"${ToolchainPresentation.displayName(resolved.profile)}\"."
-        }
-        notify(project, "cuda-gdb not found", message, NotificationType.WARNING)
+        notify(project, CudaGdbMessages.missingCudaGdb(resolved), NotificationType.WARNING)
+    }
+
+    private fun notify(project: Project, text: CudaGdbMessages.Text, type: NotificationType) {
+        notify(project, text.title, text.message, type)
     }
 
     private fun notify(project: Project, title: String, content: String, type: NotificationType) {

@@ -288,6 +288,10 @@ Every feature is backed by a real tool integration or deterministic analysis —
                     text="Debug with cuda-gdb"
                     description="Start an interactive local cuda-gdb session for a CUDA executable"/>
 
+            <action id="GPUDev.AttachCudaGdb" class="com.gpudev.toolchain.actions.AttachCudaGdbAction"
+                    text="Attach cuda-gdb to PID…"
+                    description="Attach an interactive cuda-gdb session to a running process by PID"/>
+
             <action id="GPUDev.VisualizeMultiGPU" class="com.gpudev.gpu.actions.VisualizeMultiGPUAction"
                     text="Multi-GPU Topology" description="Visualize the real GPU topology reported by nvidia-smi">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt G"/>

@@ -5,6 +5,7 @@
 package com.gpudev.toolchain.ssh
 
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
+import com.gpudev.toolchain.debug.CudaGdbAttachCommand
 import com.gpudev.toolchain.debug.CudaGdbCommandBuilder
 import com.gpudev.toolchain.exec.PathMapper
 
@@ -27,14 +28,24 @@ internal object CudaGdbRemoteCommand {
     /** Requests a remote pseudo-terminal; without it gdb prompts and line editing would not work. */
     private const val INTERACTIVE_TTY = "-tt"
 
+    private const val NO_HOST_MESSAGE =
+        "The active plugin SSH toolchain has no host; set it in Settings | Tools | GPU Dev Accelerator"
+
+    private fun missingGdbMessage(host: String): String =
+        "cuda-gdb was not found; install the CUDA Toolkit on '$host' so a non-interactive SSH " +
+            "shell can run it, or set its path in the toolchain profile"
+
     sealed class Plan {
         data class Ready(
             /** Local argv: `ssh -tt [options] <target> '<remote command>'`. */
             val commandLine: List<String>,
             /** The shell command executed on the host, for display and diagnostics. */
             val remoteCommand: String,
-            /** Executable path as the host sees it. */
-            val remoteExecutable: String,
+            /**
+             * Executable path as the host sees it, or `null` for an attach session — attach has no
+             * executable, only a PID.
+             */
+            val remoteExecutable: String?,
             /** `cd` directory on the host, or `null` for the ssh login directory. */
             val remoteDirectory: String?
         ) : Plan()
@@ -53,18 +64,9 @@ internal object CudaGdbRemoteCommand {
         sshExecutable: String = DEFAULT_SSH_EXECUTABLE
     ): Plan {
         val host = remote.host.trim()
-        if (host.isBlank()) {
-            return Plan.Failure(
-                "The active plugin SSH toolchain has no host; set it in Settings | Tools | GPU Dev Accelerator"
-            )
-        }
+        if (host.isBlank()) return Plan.Failure(NO_HOST_MESSAGE)
         if (executable.isBlank()) return Plan.Failure("Choose the CUDA executable to debug")
-        if (gdb.isBlank()) {
-            return Plan.Failure(
-                "cuda-gdb was not found; install the CUDA Toolkit on '$host' so a non-interactive SSH " +
-                    "shell can run it, or set its path in the toolchain profile"
-            )
-        }
+        if (gdb.isBlank()) return Plan.Failure(missingGdbMessage(host))
 
         val remoteExecutable = mapAbsolute(mapper, executable) ?: return unmapped(executable, host)
         val remoteGdb = mapAbsolute(mapper, gdb) ?: return unmapped(gdb, host)
@@ -82,6 +84,43 @@ internal object CudaGdbRemoteCommand {
                 mapProgramArgument(mapper, it)
             }
         )
+        return ready(remote, sshExecutable, tokens, effectiveDirectory, remoteExecutable)
+    }
+
+    /**
+     * Plans an interactive attach to an existing PID. There is no executable and no program
+     * argument to map: the remote shell only needs cuda-gdb, the PID and the profile's working
+     * root. A per-session directory is deliberately not accepted — attach should not depend on a
+     * local path, and nothing is transferred.
+     */
+    fun planAttach(
+        remote: ToolchainRemoteSettings,
+        mapper: PathMapper,
+        gdb: String,
+        extraArguments: String,
+        pid: Long,
+        quiet: Boolean = false
+    ): Plan {
+        val host = remote.host.trim()
+        if (host.isBlank()) return Plan.Failure(NO_HOST_MESSAGE)
+        if (gdb.isBlank()) return Plan.Failure(missingGdbMessage(host))
+        if (pid !in 1..CudaGdbAttachCommand.MAX_PID) {
+            return Plan.Failure("PID must be a whole number in 1..${CudaGdbAttachCommand.MAX_PID}")
+        }
+
+        val remoteGdb = mapAbsolute(mapper, gdb) ?: return unmapped(gdb, host)
+        val effectiveDirectory = SshCommandLine.workDirectory(null, remote.target)
+        val tokens = CudaGdbAttachCommand.build(remoteGdb, extraArguments, pid, quiet)
+        return ready(remote, DEFAULT_SSH_EXECUTABLE, tokens, effectiveDirectory, remoteExecutable = null)
+    }
+
+    private fun ready(
+        remote: ToolchainRemoteSettings,
+        sshExecutable: String,
+        tokens: List<String>,
+        effectiveDirectory: String?,
+        remoteExecutable: String?
+    ): Plan {
         val remoteCommand = SshCommandLine.remoteCommand(tokens, effectiveDirectory)
         val connection = try {
             SshCommandLine.connectionArgs(remote, sshExecutable)
