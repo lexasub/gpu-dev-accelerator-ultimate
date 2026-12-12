@@ -88,12 +88,18 @@ internal class AssemblyComparisonRequest(
     override fun getTitle(): String = "${data.sourceName} ↔ Assembly"
 
     override fun getComponent(context: DiffContext): JPanel =
-        panel?.component ?: AssemblyComparisonPanel(project, data, loader).also { panel = it }.component
+        panel?.component ?: AssemblyComparisonPanel(project, data, loader).also {
+            panel = it
+            AssemblyComparisonPanel.register(project, it)
+        }.component
 
     override fun onAssigned(isAssigned: Boolean) {
         super.onAssigned(isAssigned)
         if (!isAssigned) {
-            panel?.let(Disposer::dispose)
+            panel?.let {
+                AssemblyComparisonPanel.unregister(project, it)
+                Disposer.dispose(it)
+            }
             panel = null
         }
     }
@@ -101,6 +107,13 @@ internal class AssemblyComparisonRequest(
     companion object {
         fun show(project: Project, data: AssemblyComparisonData, loader: AssemblyOutputLoader) {
             DiffManager.getInstance().showDiff(project, AssemblyComparisonRequest(project, data, loader))
+        }
+
+        fun navigateToMetric(project: Project, sourceLine: Int?, sassLine: Int?, ptxLine: Int?): Boolean {
+            val panel = AssemblyComparisonPanel.forProject(project) ?: return false
+            if (sassLine != null && panel.navigate(sourceLine, AssemblyOutputKind.SASS, sassLine)) return true
+            if (ptxLine != null && panel.navigate(sourceLine, AssemblyOutputKind.PTX, ptxLine)) return true
+            return panel.navigate(sourceLine, null, null)
         }
     }
 }
@@ -119,6 +132,7 @@ private class AssemblyComparisonPanel(
     private val sourcePane: JPanel
     private val sourceBaseHighlighters = mutableListOf<RangeHighlighter>()
     private val activeHighlighters = mutableListOf<Pair<Editor, RangeHighlighter>>()
+    private val metricLineHighlighters = mutableListOf<Pair<Editor, RangeHighlighter>>()
     private val outputEditors = mutableMapOf<AssemblyOutputKind, OutputEditor>()
     private val enabledOutputs = mutableSetOf(initialPane.kind)
     private val loadingOutputs = mutableSetOf<AssemblyOutputKind>()
@@ -296,6 +310,24 @@ private class AssemblyComparisonPanel(
         sourceBaseHighlighters.forEach(sourceEditor.markupModel::removeHighlighter)
         sourceBaseHighlighters.clear()
         refreshSourceBaseHighlights()
+        markMappedMetricLines()
+    }
+
+    private fun markMappedMetricLines() {
+        metricLineHighlighters.forEach { (editor, h) -> if (h.isValid) editor.markupModel.removeHighlighter(h) }
+        metricLineHighlighters.clear()
+        if (mappedNcuMetrics.isEmpty()) return
+        val sassLines = mappedNcuMetrics.flatMap { it.sassOutputLines }.toSet()
+        val ptxLines = mappedNcuMetrics.flatMap { it.ptxOutputLines }.toSet()
+        fun mark(kind: AssemblyOutputKind, lines: Set<Int>) {
+            val output = outputEditors[kind] ?: return
+            val attrs = TextAttributes(null, JBColor(Color(0xFFF2CC), Color(0x4A3F1D)), null, null, Font.PLAIN)
+            lines.forEach { line ->
+                addLineHighlight(output.editor, line, attrs)?.let { metricLineHighlighters.add(output.editor to it) }
+            }
+        }
+        mark(AssemblyOutputKind.SASS, sassLines)
+        mark(AssemblyOutputKind.PTX, ptxLines)
     }
 
     private fun editorPane(title: String, editor: JComponent): JPanel = JPanel(BorderLayout()).apply {
@@ -319,6 +351,7 @@ private class AssemblyComparisonPanel(
         enabledOutputs.add(kind)
         rebuildContent()
         if (outputEditors.containsKey(kind) || kind in loadingOutputs) {
+            markMappedMetricLines()
             updateStatus(null)
             return
         }
@@ -425,6 +458,35 @@ private class AssemblyComparisonPanel(
         }
     }
 
+    internal fun navigate(sourceLine: Int?, kind: AssemblyOutputKind?, outputLine: Int?): Boolean {
+        if (kind != null && outputLine != null) {
+            val output = outputEditors[kind]
+            if (output != null) {
+                if (outputLine in output.sourceLineByOutput) {
+                    selectOutputLine(kind, outputLine)
+                    scrollToLine(output.editor, outputLine)
+                    return true
+                }
+                // line exists but no mapping; still scroll
+                if (outputLine - 1 in 0 until output.editor.document.lineCount) {
+                    scrollToLine(output.editor, outputLine)
+                    return true
+                }
+            }
+            // requested output not loaded; ensure enabled then best effort
+            if (kind !in enabledOutputs) setOutputEnabled(kind, true)
+        }
+        if (sourceLine != null) {
+            val line = sourceLine - 1
+            if (line in 0 until sourceEditor.document.lineCount) {
+                selectSourceLine(sourceLine)
+                scrollToLine(sourceEditor, sourceLine)
+                return true
+            }
+        }
+        return false
+    }
+
     private fun selectOutputLine(kind: AssemblyOutputKind, outputLine: Int) {
         clearActiveHighlights()
         val selectedOutput = outputEditors[kind] ?: return
@@ -477,6 +539,8 @@ private class AssemblyComparisonPanel(
         disposed = true
         sourceEditor.removeEditorMouseListener(sourceMouseListener)
         sourceBaseHighlighters.forEach(sourceEditor.markupModel::removeHighlighter)
+        metricLineHighlighters.forEach { (editor, h) -> if (h.isValid) editor.markupModel.removeHighlighter(h) }
+        metricLineHighlighters.clear()
         clearActiveHighlights()
         outputEditors.values.forEach(OutputEditor::dispose)
         EditorFactory.getInstance().releaseEditor(sourceEditor)
@@ -527,7 +591,19 @@ private class AssemblyComparisonPanel(
         activeHighlighters.removeAll { it.first === editor }
     }
 
-    private companion object {
+    companion object {
+        private val panels = java.util.WeakHashMap<Project, AssemblyComparisonPanel>()
+
+        fun register(project: Project, panel: AssemblyComparisonPanel) {
+            panels[project] = panel
+        }
+
+        fun unregister(project: Project, panel: AssemblyComparisonPanel) {
+            if (panels[project] === panel) panels.remove(project)
+        }
+
+        fun forProject(project: Project): AssemblyComparisonPanel? = panels[project]
+
         const val TABS_WIDTH_THRESHOLD = 1180
         val MAPPING_COLORS = listOf(
             JBColor(Color(0xE6F4EA), Color(0x263A2D)),

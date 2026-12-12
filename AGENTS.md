@@ -47,6 +47,29 @@ cp -rf source dest          # NOT: cp -r source dest
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
 
+## Git Worktrees (do not create them)
+
+**Work in the current working tree. Do NOT create git worktrees** — neither via
+`git worktree add` nor via any agent/worktree helper tool — unless the user
+explicitly asks for one in this session.
+
+Why: parallel worktrees get forgotten. Work lands in a branch nobody merges, and
+the worktree directory lingers on disk forever. Cleanup then costs more than the
+parallelism was worth.
+
+Instead:
+
+- **Parallel subagents write to the same tree.** Assign each agent a disjoint set
+  of files/modules so edits do not collide, and say so explicitly in the prompt.
+- **Sequence overlapping work.** If two tasks must touch the same files
+  (e.g. `GpuDevSettings.kt`), run them one after another, not in parallel.
+- **Never let an agent create a worktree.** If an agent proposes one, decline and
+  give it a file-scoped slice of the current tree instead.
+
+If the user explicitly authorizes a worktree, then it is the owner's job to finish
+it in the same session: commit, merge/cherry-pick into the main branch, remove the
+worktree (`git worktree remove`), and delete the branch. No orphan worktrees.
+
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:46cd31e7 -->
 ## Beads Issue Tracker
 

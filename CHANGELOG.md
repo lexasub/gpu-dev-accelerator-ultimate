@@ -3,7 +3,8 @@
 ## [Unreleased]
 
 ### Added
-- **Show Assembly (CUDA) ** for CUDA displays source beside SASS by default, with optional PTX, source-line mapping, and syntax highlighting.
+- **Show Assembly (CUDA)** for CUDA displays source beside SASS by default, with optional PTX, source-line mapping, and syntax highlighting.
+- **Occupancy Calculator** presets for Blackwell: CC 10.0 (B200/GB200) and CC 12.0 (RTX 50xx), alongside the existing CC 7.0–9.0 devices.
 - Remote tool execution through CLion's default SSH toolchain: **Compile CUDA File**, **Show PTX**, **Memory Check**, **Profile Executable**, **GPU Information** and **Multi-GPU Topology** now run on the remote host, with local↔remote paths mapped through CLion's deployment settings.
 - Opt-in plugin-managed remote file transfers (**Settings | Tools | GPU Dev Accelerator**) for setups without shared storage; off by default for shared mounts and CLion-synchronized projects.
 

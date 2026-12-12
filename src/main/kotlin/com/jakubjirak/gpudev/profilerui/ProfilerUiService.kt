@@ -18,6 +18,7 @@ class ProfilerUiService(private val project: Project) {
     private var importedNcu: ImportedNcuReport? = null
     private var importedNsys: ImportedNsysReport? = null
     private var mappedNcu: List<MappedProfilerMetric> = emptyList()
+    private var mappedNcuSourcePath: String? = null
     private val listeners = mutableSetOf<() -> Unit>()
 
     fun importNcuAsync(
@@ -43,14 +44,16 @@ class ProfilerUiService(private val project: Project) {
             }
             ApplicationManager.getApplication().invokeLater {
                 importedNcu = imported
-                mappedNcu = if (context == null || imported.sourceMappedMetrics.isEmpty()) {
+                val sourcePath = sourcePath ?: context?.sourcePath ?: report.path
+                mappedNcuSourcePath = sourcePath
+                mappedNcu = if (imported.sourceMappedMetrics.isEmpty()) {
                     emptyList()
                 } else {
                     ProfilerLineMapper.map(
-                        context.sourcePath,
+                        sourcePath,
                         imported.sourceMappedMetrics,
-                        context.sassReferences,
-                        context.ptxReferences
+                        context?.sassReferences.orEmpty(),
+                        context?.ptxReferences.orEmpty()
                     ) { remotePath -> com.gpudev.accelerator.tools.GpuToolchain.localPath(project, remotePath) }
                 }
                 val allMetrics = imported.model.metrics.map { row ->
@@ -64,6 +67,7 @@ class ProfilerUiService(private val project: Project) {
                         "${imported.sourceMappedMetrics.size} source-correlated metric(s)"
                 )
                 onComplete(attachment)
+                notifyListeners()
                 if (openDetails) showNcu(imported)
             }
         }
@@ -124,6 +128,14 @@ class ProfilerUiService(private val project: Project) {
     internal fun currentNcu(): ImportedNcuReport? = importedNcu
     internal fun currentNsys(): ImportedNsysReport? = importedNsys
     fun currentMappedNcuMetrics(): List<MappedProfilerMetric> = mappedNcu
+    fun currentMappedNcuSourcePath(): String? = mappedNcuSourcePath
+
+    fun clearNcu() {
+        importedNcu = null
+        mappedNcu = emptyList()
+        mappedNcuSourcePath = null
+        notifyListeners()
+    }
 
     fun showKernelEvent(event: com.jakubjirak.gpudev.profilerui.model.NsysEvent) {
         showMessage("${event.name} · ${event.lane} · ${event.durationNs} ns")

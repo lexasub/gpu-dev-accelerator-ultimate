@@ -188,6 +188,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <notificationGroup id="GPU Dev Accelerator" displayType="BALLOON"/>
         <notificationGroup id="GPU Dev Accelerator Ultimate Feedback" displayType="BALLOON"/>
         <projectActivity implementation="com.gpudev.accelerator.feedback.FeedbackNotifier"/>
+        <projectActivity implementation="com.jakubjirak.gpudev.profilerui.ProfilerAnnotationStartup"/>
     </extensions>
 
     <actions>
@@ -246,6 +247,9 @@ Every feature is backed by a real tool integration or deterministic analysis —
             <action id="GPUDev.ProfilerUi.OpenNsysReport"
                     class="com.jakubjirak.gpudev.profilerui.OpenNsysReportAction"
                     text="Open NSYS Timeline" description="Import an existing Nsight Systems report"/>
+            <action id="GPUDev.ProfilerUi.ClearAnnotations"
+                    class="com.jakubjirak.gpudev.profilerui.ClearProfilerAnnotationsAction"
+                    text="Clear Profiler Annotations" description="Clear mapped NCU metrics and source annotations"/>
         </group>
     </actions>
 </idea-plugin>
