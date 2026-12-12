@@ -20,3 +20,6 @@ out/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Local language-server scratch (generated per machine)
+/lsp/

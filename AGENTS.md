@@ -16,12 +16,55 @@ This project uses **bd** (beads) for issue tracking. Run `bd prime` for full wor
 ## Quick Reference
 
 ```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work atomically
-bd close <id>         # Complete work
-bd dolt push          # Push beads data to remote
+bd ready                # Find available work
+bd show <id>            # View issue details
+bd update <id> --claim  # Claim work
+bd close <id>           # Complete work
+bd prime                # Refresh Beads context
 ```
+
+## Build & Test
+
+```bash
+./gradlew compileKotlin --offline                     # fast compile check
+./gradlew test --offline                              # full unit suite
+./gradlew detekt --offline                            # must stay at 0 findings
+./gradlew buildPlugin --offline                       # zip in build/distributions/
+./gradlew verifyPlugin --offline                      # optional plugin verification
+```
+
+Add `--offline` when the dependency cache is warm; CI must not depend on network access in tests.
+Tests are pure JVM: parsers, command builders, state machines and settings migration are covered
+without an IDE fixture.
+
+## Architecture Overview
+
+IntelliJ-platform plugin: Kotlin, JDK 17, Gradle 8.5, `platformType=IC`, `sinceBuild=232`. Code lives
+under `src/main/kotlin/com/gpudev/`:
+
+- `gpu/` — editor support, inspections, occupancy analysis, GPU topology, GPU information;
+- `languages/` — CUDA (PTX/SASS) plus Metal/OpenCL highlighting, and `languages/spirv` for
+  shader compile/disassemble;
+- `profiler/` — NCU/NSYS import, event model, timeline UI, annotations, A/B comparison;
+- `toolchain/` — profiles and settings, tool resolvers, execution adapters (local, CLion SSH,
+  plugin SSH for shared filesystems), diagnostics, cuda-gdb sessions;
+- `ui/` — the GPU Dev console and the toolchain status bar.
+
+Everything is registered in `src/main/resources/META-INF/plugin.xml`; a unit test resolves every
+`com.gpudev.*` FQN from it, so a package move that forgets the registration fails the suite.
+
+## Conventions & Patterns
+
+- Kotlin, 4-space indentation; `detekt` must stay at zero findings (no new baseline entries or
+  suppressions without a class-level justification).
+- Prefer pure, Swing-free logic for parsers, command builders and state machines; pass clocks and
+  environment in explicitly so they are unit-testable.
+- Keep tests deterministic and fast; no network, no real remote host, no sleeps.
+- Commits are path-limited and history stays linear (rebase/cherry-pick, no merge commits).
+- Never create git worktrees (see below).
+- Do not rename `@State` storage names or the `com.jakubjirak.gpudev.ultimate.*` settings files —
+  that would drop users' saved profiles.
+- Track work in `bd`, not markdown TODOs; close a task with the commit sha that finished it.
 
 ## Source File Headers
 
@@ -86,27 +129,22 @@ If the user explicitly authorizes a worktree, then it is the owner's job to fini
 it in the same session: commit, merge/cherry-pick into the main branch, remove the
 worktree (`git worktree remove`), and delete the branch. No orphan worktrees.
 
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:46cd31e7 -->
 ## Beads Issue Tracker
 
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
-
-### Quick Reference
-
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
-```
+This project uses **bd (beads)** for issue tracking. Use the `beads` skill at
+`.agents/skills/beads/SKILL.md` (project install) or `~/.agents/skills/beads/SKILL.md`
+(global install) for workflow guidance, then use the `bd` CLI for issue operations.
 
 ### Rules
 
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
-- Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
+- Use `bd` for ALL task tracking — do NOT create markdown TODO lists.
+- Run `bd prime` when context is missing or stale; Codex 0.129.0+ can load it through native hooks.
+- Keep persistent project memory in Beads via `bd remember`; do not create ad-hoc memory files.
 
-**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
+**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your
+git remote; `.beads/issues.jsonl` is a passive export. See
+https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and
+anti-patterns.
 
 ## Agent Context Profiles
 
@@ -140,28 +178,3 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 - Explicit user or orchestrator instructions override this Beads block.
 - Do not commit or push without clear authority from the active profile or the current user request.
 - If a required sync or push is blocked, stop and report the exact command and error.
-<!-- END BEADS INTEGRATION -->
-
-<!-- BEGIN BEADS CODEX SETUP: generated by bd setup codex -->
-## Beads Issue Tracker
-
-Use Beads (`bd`) for durable task tracking in repositories that include it. Use the `beads` skill at `.agents/skills/beads/SKILL.md` (project install) or `~/.agents/skills/beads/SKILL.md` (global install) for Beads workflow guidance, then use the `bd` CLI for issue operations.
-
-### Quick Reference
-
-```bash
-bd ready                # Find available work
-bd show <id>            # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>           # Complete work
-bd prime                # Refresh Beads context
-```
-
-### Rules
-
-- Use `bd` for all task tracking; do not create markdown TODO lists.
-- Run `bd prime` when Beads context is missing or stale. Codex 0.129.0+ can load Beads context automatically through native hooks; use `/hooks` to inspect or toggle them.
-- Keep persistent project memory in Beads via `bd remember`; do not create ad hoc memory files.
-
-**Architecture in one line:** issues live in a local Dolt DB; sync uses `refs/dolt/data` on your git remote; `.beads/issues.jsonl` is a passive export. See https://github.com/gastownhall/beads/blob/main/docs/core-concepts/sync-concepts.md for details and anti-patterns.
-<!-- END BEADS CODEX SETUP -->
