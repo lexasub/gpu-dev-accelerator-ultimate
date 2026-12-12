@@ -6,7 +6,7 @@ import com.gpudev.profiler.core.ProfilerReportKind
 import com.gpudev.profiler.core.ProfilerLineMapper
 import com.gpudev.profiler.core.MappedProfilerMetric
 import com.gpudev.profiler.core.ProfilerMetric
-import com.gpudev.accelerator.tools.GpuToolchain
+import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.profiler.import.ImportedNcuReport
 import com.gpudev.profiler.import.ImportedNsysReport
 import com.gpudev.profiler.ui.ProfilerReportHistoryService

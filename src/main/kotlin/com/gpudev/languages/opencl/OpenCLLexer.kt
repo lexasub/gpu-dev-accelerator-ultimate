@@ -1,6 +1,6 @@
 package com.gpudev.languages.opencl
 
-import com.gpudev.accelerator.common.CLikeLexer
+import com.gpudev.languages.common.CLikeLexer
 
 /**
  * Lexer for OpenCL C shading language.

@@ -1,6 +1,6 @@
 package com.gpudev.languages.cuda
 
-import com.gpudev.accelerator.common.CLikeLexer
+import com.gpudev.languages.common.CLikeLexer
 
 /**
  * Lexer for CUDA C/C++ shading language.

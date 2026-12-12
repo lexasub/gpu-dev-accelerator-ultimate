@@ -2,11 +2,11 @@ package com.gpudev.profiler.core
 
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
-import com.gpudev.accelerator.tools.GpuToolchain
-import com.gpudev.accelerator.tools.ToolArtifact
-import com.gpudev.accelerator.tools.ToolArtifactKind
-import com.gpudev.accelerator.tools.ToolInvocation
-import com.gpudev.accelerator.tools.ToolResult
+import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.exec.ToolArtifact
+import com.gpudev.toolchain.exec.ToolArtifactKind
+import com.gpudev.toolchain.exec.ToolInvocation
+import com.gpudev.toolchain.exec.ToolResult
 import java.io.Closeable
 import java.io.File
 import java.nio.file.Files

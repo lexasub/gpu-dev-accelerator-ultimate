@@ -3,13 +3,13 @@ package com.gpudev.languages.cuda.sass
 import com.gpudev.languages.cuda.ptx.SourceLineReference
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
-import com.gpudev.accelerator.tools.GpuToolchain
-import com.gpudev.accelerator.tools.NvccCommandBuilder
-import com.gpudev.accelerator.tools.NvccCommandOptions
-import com.gpudev.accelerator.tools.ToolArtifact
-import com.gpudev.accelerator.tools.ToolArtifactKind
-import com.gpudev.accelerator.tools.ToolInvocation
-import com.gpudev.accelerator.tools.ToolResult
+import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.nvcc.NvccCommandBuilder
+import com.gpudev.toolchain.nvcc.NvccCommandOptions
+import com.gpudev.toolchain.exec.ToolArtifact
+import com.gpudev.toolchain.exec.ToolArtifactKind
+import com.gpudev.toolchain.exec.ToolInvocation
+import com.gpudev.toolchain.exec.ToolResult
 import java.io.File
 import java.nio.file.Files
 

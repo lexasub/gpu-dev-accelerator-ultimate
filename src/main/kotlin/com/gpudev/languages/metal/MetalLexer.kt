@@ -1,6 +1,6 @@
 package com.gpudev.languages.metal
 
-import com.gpudev.accelerator.common.CLikeLexer
+import com.gpudev.languages.common.CLikeLexer
 
 /**
  * Lexer for Metal Shading Language (MSL).

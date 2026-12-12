@@ -7,7 +7,7 @@ package com.gpudev.languages.opencl
 import com.intellij.codeInsight.completion.CompletionContributor
 import com.intellij.codeInsight.completion.CompletionType
 import com.intellij.patterns.PlatformPatterns
-import com.gpudev.accelerator.common.GpuCompletionProvider
+import com.gpudev.languages.common.GpuCompletionProvider
 
 class OpenCLCompletionContributor : CompletionContributor() {
     init {

@@ -6,7 +6,7 @@ import com.gpudev.languages.cuda.ptx.AssemblyNavigation
 import com.gpudev.languages.cuda.ptx.AssemblyOutputKind
 import com.gpudev.languages.cuda.ptx.AssemblyShowFlow
 import com.gpudev.profiler.core.MappedProfilerMetric
-import com.gpudev.accelerator.tools.GpuToolchain
+import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.profiler.ui.ProfilerUiService
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType

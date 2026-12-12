@@ -126,19 +126,19 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <completion.contributor language="OpenCL" implementationClass="com.gpudev.languages.opencl.OpenCLCompletionContributor"/>
 
         <!-- Quick Documentation -->
-        <lang.documentationProvider language="CUDA" implementationClass="com.gpudev.accelerator.common.GpuDocumentationProvider"/>
-        <lang.documentationProvider language="Metal" implementationClass="com.gpudev.accelerator.common.GpuDocumentationProvider"/>
-        <lang.documentationProvider language="OpenCL" implementationClass="com.gpudev.accelerator.common.GpuDocumentationProvider"/>
+        <lang.documentationProvider language="CUDA" implementationClass="com.gpudev.languages.common.GpuDocumentationProvider"/>
+        <lang.documentationProvider language="Metal" implementationClass="com.gpudev.languages.common.GpuDocumentationProvider"/>
+        <lang.documentationProvider language="OpenCL" implementationClass="com.gpudev.languages.common.GpuDocumentationProvider"/>
 
         <!-- Commenting (Ctrl+/) -->
-        <lang.commenter language="CUDA" implementationClass="com.gpudev.accelerator.common.GpuCommenter"/>
-        <lang.commenter language="Metal" implementationClass="com.gpudev.accelerator.common.GpuCommenter"/>
-        <lang.commenter language="OpenCL" implementationClass="com.gpudev.accelerator.common.GpuCommenter"/>
+        <lang.commenter language="CUDA" implementationClass="com.gpudev.languages.common.GpuCommenter"/>
+        <lang.commenter language="Metal" implementationClass="com.gpudev.languages.common.GpuCommenter"/>
+        <lang.commenter language="OpenCL" implementationClass="com.gpudev.languages.common.GpuCommenter"/>
 
         <!-- Brace Matching -->
-        <lang.braceMatcher language="CUDA" implementationClass="com.gpudev.accelerator.common.CudaBraceMatcher"/>
-        <lang.braceMatcher language="Metal" implementationClass="com.gpudev.accelerator.common.MetalBraceMatcher"/>
-        <lang.braceMatcher language="OpenCL" implementationClass="com.gpudev.accelerator.common.OpenCLBraceMatcher"/>
+        <lang.braceMatcher language="CUDA" implementationClass="com.gpudev.languages.common.CudaBraceMatcher"/>
+        <lang.braceMatcher language="Metal" implementationClass="com.gpudev.languages.common.MetalBraceMatcher"/>
+        <lang.braceMatcher language="OpenCL" implementationClass="com.gpudev.languages.common.OpenCLBraceMatcher"/>
 
         <!-- Live Templates -->
         <liveTemplateContext contextId="GPUDEV" implementation="com.gpudev.languages.templates.GpuTemplateContext"/>
@@ -147,10 +147,10 @@ Every feature is backed by a real tool integration or deterministic analysis —
 
         <!-- GPU Dev console -->
         <toolWindow id="GPU Dev" anchor="bottom" icon="AllIcons.Toolwindows.ToolWindowRun"
-                    factoryClass="com.gpudev.accelerator.toolwindow.GpuDevToolWindowFactory"/>
+                    factoryClass="com.gpudev.ui.console.GpuDevToolWindowFactory"/>
 
         <!-- Active toolchain profile in the status bar -->
-        <statusBarWidgetFactory implementation="com.gpudev.accelerator.toolwindow.GpuToolchainStatusBarWidgetFactory"/>
+        <statusBarWidgetFactory implementation="com.gpudev.ui.statusbar.GpuToolchainStatusBarWidgetFactory"/>
 
         <!-- GPU Profiler -->
         <toolWindow id="GPU Profiler" anchor="right"
@@ -158,7 +158,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
 
         <!-- Settings -->
         <applicationConfigurable parentId="tools"
-                                 instance="com.gpudev.accelerator.settings.GPUDevSettingsConfigurable"
+                                 instance="com.gpudev.toolchain.settings.GPUDevSettingsConfigurable"
                                  id="com.gpudev.accelerator.settings"
                                  displayName="GPU Dev Accelerator"/>
 
@@ -218,7 +218,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
 
         <notificationGroup id="GPU Dev Accelerator" displayType="BALLOON"/>
         <notificationGroup id="GPU Dev Accelerator Ultimate Feedback" displayType="BALLOON"/>
-        <projectActivity implementation="com.gpudev.accelerator.feedback.FeedbackNotifier"/>
+        <projectActivity implementation="com.gpudev.feedback.FeedbackNotifier"/>
         <projectActivity implementation="com.gpudev.profiler.ui.ProfilerAnnotationStartup"/>
     </extensions>
 
@@ -226,69 +226,69 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <group id="GPUDev.MainMenu" text="GPU Dev" description="GPU Development Tools">
             <add-to-group group-id="MainMenu" anchor="before" relative-to-action="HelpMenu"/>
 
-            <action id="GPUDev.CompileCuda" class="com.gpudev.accelerator.actions.CompileCudaAction"
+            <action id="GPUDev.CompileCuda" class="com.gpudev.toolchain.actions.CompileCudaAction"
                     text="Compile CUDA File" description="Compile the current CUDA file with nvcc">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt C"/>
             </action>
 
-            <group id="GPUDev.Toolchain" class="com.gpudev.accelerator.actions.GpuToolchainActionGroup"
+            <group id="GPUDev.Toolchain" class="com.gpudev.toolchain.actions.GpuToolchainActionGroup"
                    text="GPU Toolchain" description="Choose the toolchain profile (remote host) for this project">
                 <add-to-group group-id="ToolsMenu" anchor="first"/>
             </group>
 
             <action id="GPUDev.BuildCudaDebugExecutable"
-                    class="com.gpudev.accelerator.actions.BuildCudaDebugExecutableAction"
+                    class="com.gpudev.toolchain.actions.BuildCudaDebugExecutableAction"
                     text="Build CUDA Debug Executable"
                     description="Link selected .cu files into an executable for cuda-gdb, honoring -g/-G settings"/>
 
-            <action id="GPUDev.ShowAssembly" class="com.gpudev.accelerator.actions.ShowAssemblyAction"
+            <action id="GPUDev.ShowAssembly" class="com.gpudev.languages.cuda.actions.ShowAssemblyAction"
                     text="Show Assembly (CUDA)" description="Compare CUDA source with generated SASS and optional PTX">
                 <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             </action>
 
-            <action id="GPUDev.ShowGPUInfo" class="com.gpudev.accelerator.actions.ShowGPUInfoAction"
+            <action id="GPUDev.ShowGPUInfo" class="com.gpudev.gpu.actions.ShowGPUInfoAction"
                     text="GPU Information" description="Show detected GPU devices and toolchain versions"/>
 
             <action id="GPUDev.ToolchainDiagnostics"
-                    class="com.gpudev.accelerator.actions.ToolchainDiagnosticsAction"
+                    class="com.gpudev.toolchain.actions.ToolchainDiagnosticsAction"
                     text="GPU Toolchain Diagnostics"
                     description="Check the active toolchain profile: tool versions, driver, GPU and -arch match"/>
 
             <action id="GPUDev.CopyLastCommand"
-                    class="com.gpudev.accelerator.actions.CopyGpuCommandAction"
+                    class="com.gpudev.toolchain.actions.CopyGpuCommandAction"
                     text="Copy Last GPU Command"
                     description="Copy the exact command line and working directory of the last GPU tool run"/>
 
             <separator/>
 
-            <action id="GPUDev.AnalyzeKernel" class="com.gpudev.accelerator.actions.AnalyzeKernelAction"
+            <action id="GPUDev.AnalyzeKernel" class="com.gpudev.gpu.actions.AnalyzeKernelAction"
                     text="Analyze Kernel (Static Heuristics)" description="Run deterministic performance heuristics on the current file">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt O"/>
             </action>
 
-            <action id="GPUDev.OccupancyCalculator" class="com.gpudev.accelerator.actions.OccupancyCalculatorAction"
+            <action id="GPUDev.OccupancyCalculator" class="com.gpudev.gpu.actions.OccupancyCalculatorAction"
                     text="Occupancy Calculator" description="Theoretical SM occupancy calculator"/>
 
-            <action id="GPUDev.MigrateKernel" class="com.gpudev.accelerator.actions.MigrateKernelAction"
+            <action id="GPUDev.MigrateKernel" class="com.gpudev.languages.actions.MigrateKernelAction"
                     text="Migrate Kernel to Another Platform" description="Generate a CUDA/Metal/OpenCL/HIP port of the current kernel"/>
 
             <separator/>
 
-            <action id="GPUDev.MemoryCheck" class="com.gpudev.accelerator.actions.MemoryCheckAction"
+            <action id="GPUDev.MemoryCheck" class="com.gpudev.toolchain.actions.MemoryCheckAction"
                     text="Memory Check (compute-sanitizer)" description="Run compute-sanitizer against a CUDA executable">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt M"/>
             </action>
 
-            <action id="GPUDev.ProfileKernel" class="com.gpudev.accelerator.actions.ProfileKernelAction"
+            <action id="GPUDev.ProfileKernel" class="com.gpudev.toolchain.actions.ProfileKernelAction"
                     text="Profile Executable (Nsight Compute)" description="Profile a CUDA executable with ncu or nvprof">
                     <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift P"/>
             </action>
 
-            <action id="GPUDev.DebugWithCudaGdb" class="com.gpudev.accelerator.actions.DebugWithCudaGdbAction"
+            <action id="GPUDev.DebugWithCudaGdb" class="com.gpudev.toolchain.actions.DebugWithCudaGdbAction"
                     text="Debug with cuda-gdb"
                     description="Start an interactive local cuda-gdb session for a CUDA executable"/>
 
-            <action id="GPUDev.VisualizeMultiGPU" class="com.gpudev.accelerator.actions.VisualizeMultiGPUAction"
+            <action id="GPUDev.VisualizeMultiGPU" class="com.gpudev.gpu.actions.VisualizeMultiGPUAction"
                     text="Multi-GPU Topology" description="Visualize the real GPU topology reported by nvidia-smi">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt G"/>
             </action>

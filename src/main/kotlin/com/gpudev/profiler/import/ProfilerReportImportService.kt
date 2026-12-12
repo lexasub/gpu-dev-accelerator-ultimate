@@ -14,7 +14,7 @@ import com.gpudev.profiler.core.NcuReportPage
 import com.gpudev.profiler.core.ProfilerMetric
 import com.gpudev.profiler.core.ProfilerReportExecutor
 import com.gpudev.profiler.core.NsysReportExport
-import com.gpudev.accelerator.tools.ToolResult
+import com.gpudev.toolchain.exec.ToolResult
 import com.gpudev.profiler.nsys.NsysTableCatalog
 import com.gpudev.profiler.nsys.NsysTableMapping
 import com.intellij.openapi.project.Project

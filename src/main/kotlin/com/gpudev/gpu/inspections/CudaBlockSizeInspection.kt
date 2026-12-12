@@ -6,7 +6,7 @@ package com.gpudev.gpu.inspections
 
 import com.gpudev.gpu.analysis.CudaLaunchFacts
 import com.gpudev.gpu.analysis.CudaLaunchValidationLogic
-import com.gpudev.accelerator.tools.TargetArchitecture
+import com.gpudev.toolchain.nvcc.TargetArchitecture
 import com.intellij.codeInspection.LocalInspectionTool
 import com.intellij.codeInspection.ProblemHighlightType
 import com.intellij.codeInspection.ProblemsHolder

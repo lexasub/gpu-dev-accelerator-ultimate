@@ -8,7 +8,7 @@ import com.gpudev.gpu.analysis.CudaLaunchFacts
 import com.gpudev.gpu.analysis.OccupancyInlayLogic
 import com.gpudev.gpu.analysis.PtxasUsageCache
 import com.gpudev.languages.cuda.CudaLanguage
-import com.gpudev.accelerator.tools.TargetArchitecture
+import com.gpudev.toolchain.nvcc.TargetArchitecture
 import com.intellij.codeInsight.hints.declarative.InlayHintsCollector
 import com.intellij.codeInsight.hints.declarative.InlayHintsProvider
 import com.intellij.codeInsight.hints.declarative.InlayHintsProviderFactory

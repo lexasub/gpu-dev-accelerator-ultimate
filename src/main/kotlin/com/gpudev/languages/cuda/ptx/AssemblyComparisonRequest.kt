@@ -271,7 +271,7 @@ private class AssemblyComparisonPanel(
             rawNcuMetrics,
             outputEditors[AssemblyOutputKind.SASS]?.data?.references.orEmpty(),
             outputEditors[AssemblyOutputKind.PTX]?.data?.references.orEmpty()
-        ) { remotePath -> com.gpudev.accelerator.tools.GpuToolchain.localPath(project, remotePath) }
+        ) { remotePath -> com.gpudev.toolchain.GpuToolchain.localPath(project, remotePath) }
     }
 
     private fun showNcuMetricTable() {

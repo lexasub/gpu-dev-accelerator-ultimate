@@ -2,8 +2,8 @@ package com.gpudev.languages.cuda.ptx
 
 import com.gpudev.languages.cuda.sass.SassFileType
 import com.gpudev.languages.cuda.sass.SassGenerationService
-import com.gpudev.accelerator.tools.GpuConsoleService
-import com.gpudev.accelerator.tools.GpuToolchain
+import com.gpudev.ui.console.GpuConsoleService
+import com.gpudev.toolchain.GpuToolchain
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 
