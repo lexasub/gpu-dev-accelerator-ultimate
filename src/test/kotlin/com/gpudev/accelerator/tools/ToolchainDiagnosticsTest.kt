@@ -88,6 +88,21 @@ class ToolchainDiagnosticsTest {
     }
 
     @Test
+    fun `parses the short name and compute capability query`() {
+        val csv = """
+            NVIDIA GeForce RTX 3060, 8.6
+            Tesla K80, [N/A]
+        """.trimIndent()
+        val devices = ToolchainDiagnostics.parseGpuNameAndCapability(csv)
+        assertEquals(2, devices.size)
+        assertEquals("NVIDIA GeForce RTX 3060", devices[0].name)
+        assertEquals("8.6", devices[0].computeCapability)
+        assertNull(devices[0].driverVersion)
+        assertNull(devices[0].memory)
+        assertNull(devices[1].computeCapability)
+    }
+
+    @Test
     fun `parses driver version from nvidia-smi version output`() {
         val output = """
             NVIDIA-SMI version  : 550.54.14

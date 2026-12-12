@@ -113,20 +113,30 @@ internal object ToolchainDiagnostics {
      * --format=csv,noheader`. Rows with an unusable name are skipped; `[N/A]` fields become
      * `null`, as happens for `compute_cap` on old drivers.
      */
-    fun parseGpuDevices(csv: String): List<GpuDevice> = csv.lineSequence()
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .mapNotNull { line ->
-            val fields = line.split(',').map { it.trim() }
-            val name = fields.firstOrNull()?.cleanCsvValue() ?: return@mapNotNull null
-            GpuDevice(
-                name = name,
-                driverVersion = fields.getOrNull(1)?.cleanCsvValue(),
-                computeCapability = fields.getOrNull(2)?.cleanCsvValue()?.takeIf(COMPUTE_CAPABILITY::matches),
-                memory = fields.getOrNull(3)?.cleanCsvValue()
-            )
-        }
-        .toList()
+    fun parseGpuDevices(csv: String): List<GpuDevice> = gpuRows(csv).mapNotNull { fields ->
+        val name = fields.firstOrNull()?.cleanCsvValue() ?: return@mapNotNull null
+        GpuDevice(
+            name = name,
+            driverVersion = fields.getOrNull(1)?.cleanCsvValue(),
+            computeCapability = fields.getOrNull(2)?.cleanCsvValue()?.takeIf(COMPUTE_CAPABILITY::matches),
+            memory = fields.getOrNull(3)?.cleanCsvValue()
+        )
+    }
+
+    /**
+     * Rows of the short query `nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader`.
+     * Only the GPU name and compute capability are known, so [GpuDevice.driverVersion] and
+     * [GpuDevice.memory] stay `null`. The full four-column parser is unaffected.
+     */
+    fun parseGpuNameAndCapability(csv: String): List<GpuDevice> = gpuRows(csv).mapNotNull { fields ->
+        val name = fields.firstOrNull()?.cleanCsvValue() ?: return@mapNotNull null
+        GpuDevice(
+            name = name,
+            driverVersion = null,
+            computeCapability = fields.getOrNull(1)?.cleanCsvValue()?.takeIf(COMPUTE_CAPABILITY::matches),
+            memory = null
+        )
+    }
 
     /**
      * Normalized compute capability for a profile `-arch` value (`sm_86`, `compute_120a`, `8.6`),
@@ -287,6 +297,13 @@ internal object ToolchainDiagnostics {
     private fun String.cleanCsvValue(): String? =
         trim().removeSurrounding("[", "]").trim()
             .takeIf { it.isNotEmpty() && !it.equals("N/A", ignoreCase = true) }
+
+    /** Split CSV into non-empty rows of trimmed fields; shared by every `--query-gpu` parser. */
+    private fun gpuRows(csv: String): List<List<String>> = csv.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .map { line -> line.split(',').map { it.trim() } }
+        .toList()
 
     private fun plural(count: Int): String = if (count == 1) "" else "s"
 
