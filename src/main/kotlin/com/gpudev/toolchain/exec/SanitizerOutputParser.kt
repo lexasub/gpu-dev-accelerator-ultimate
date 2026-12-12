@@ -80,7 +80,9 @@ object SanitizerOutputParser {
     private val leakSummary = Regex("""LEAK SUMMARY:\s*([\d,]+)\s+bytes leaked in\s+([\d,]+)\s+allocations?""")
 
     private val finding = Regex(
-        """^(?:Invalid\s|Uninitialized\s|Leaked\s|Malloc/Free error|Program hit\s|Barrier error detected|Warpgroup MMA sequence error|ERROR:\s|WARNING:\s+(?:Race|Potential)|\s*Race reported)"""
+        "^(?:Invalid\\s|Uninitialized\\s|Leaked\\s|Malloc/Free error|Program hit\\s|" +
+            "Barrier error detected|Warpgroup MMA sequence error|ERROR:\\s|" +
+            "WARNING:\\s+(?:Race|Potential)|\\s*Race reported)"
     )
 
     private val sourceLocation = Regex(
@@ -105,45 +107,69 @@ object SanitizerOutputParser {
         }
 
         for (rawLine in output.lineSequence()) {
-            val prefix = linePrefix.find(rawLine) ?: continue
-            val body = rawLine.substring(prefix.range.last + 1).trim()
-            if (body.isEmpty()) continue
-
-            val summary = summaryLine.find(body)
-            if (summary != null) {
-                errors = summary.groupValues[1].number().toInt()
-                flush()
-                continue
-            }
-            val raceSummary = racecheckSummary.find(body)
-            if (raceSummary != null) {
-                // Prefer the explicit error count; older releases print only the hazard count.
-                val raw = raceSummary.groupValues[2].takeIf(String::isNotEmpty) ?: raceSummary.groupValues[1]
-                errors = raw.number().toInt()
-                flush()
-                continue
-            }
-            val leak = leakSummary.find(body)
-            if (leak != null) {
-                leakedBytes = leak.groupValues[1].number()
-                leakAllocations = leak.groupValues[2].number().toInt()
-                continue
-            }
-            if (finding.containsMatchIn(body)) {
-                flush()
-                // Some reports (racecheck analysis) put the location on the headline itself.
-                current = Occurrence(typeOf(body), body, locationOf(body), functionOf(body))
-                continue
-            }
-            val open = current ?: continue
-            val location = open.location ?: locationOf(body)
-            val function = open.function ?: functionOf(body)
-            if (location != open.location || function != open.function) {
-                current = open.copy(location = location, function = function)
+            val body = prefixedBody(rawLine) ?: continue
+            when (val line = classify(body)) {
+                is Classified.Summary -> {
+                    errors = line.errorCount
+                    flush()
+                }
+                is Classified.RaceSummary -> {
+                    errors = line.errorCount
+                    flush()
+                }
+                is Classified.Leak -> {
+                    leakedBytes = line.bytes
+                    leakAllocations = line.allocations
+                }
+                is Classified.Finding -> {
+                    flush()
+                    current = line.occurrence
+                }
+                Classified.Other -> current = current?.withDetailsFrom(body)
             }
         }
         flush()
         return Summary(errors, occurrences, leakedBytes, leakAllocations)
+    }
+
+    /** Body of a prefixed line, or `null` for lines that are not part of a sanitizer report. */
+    private fun prefixedBody(rawLine: String): String? {
+        val prefix = linePrefix.find(rawLine) ?: return null
+        return rawLine.substring(prefix.range.last + 1).trim().takeIf(String::isNotEmpty)
+    }
+
+    private sealed interface Classified {
+        data class Summary(val errorCount: Int) : Classified
+        data class RaceSummary(val errorCount: Int) : Classified
+        data class Leak(val bytes: Long, val allocations: Int) : Classified
+        data class Finding(val occurrence: Occurrence) : Classified
+        data object Other : Classified
+    }
+
+    /** Routes one report line to the summary field or finding it belongs to. */
+    private fun classify(body: String): Classified {
+        summaryLine.find(body)?.let { return Classified.Summary(it.groupValues[1].number().toInt()) }
+        racecheckSummary.find(body)?.let { match ->
+            // Prefer the explicit error count; older releases print only the hazard count.
+            val raw = match.groupValues[2].takeIf(String::isNotEmpty) ?: match.groupValues[1]
+            return Classified.RaceSummary(raw.number().toInt())
+        }
+        leakSummary.find(body)?.let { match ->
+            return Classified.Leak(match.groupValues[1].number(), match.groupValues[2].number().toInt())
+        }
+        if (finding.containsMatchIn(body)) {
+            // Some reports (racecheck analysis) put the location on the headline itself.
+            return Classified.Finding(Occurrence(typeOf(body), body, locationOf(body), functionOf(body)))
+        }
+        return Classified.Other
+    }
+
+    /** Fills in a `file:line` or function that a follow-up line carried but the headline did not. */
+    private fun Occurrence.withDetailsFrom(line: String): Occurrence {
+        val resolvedLocation = location ?: locationOf(line)
+        val resolvedFunction = function ?: functionOf(line)
+        if (resolvedLocation == location && resolvedFunction == function) return this
+        return copy(location = resolvedLocation, function = resolvedFunction)
     }
 
     /**

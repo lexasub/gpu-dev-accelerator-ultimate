@@ -67,9 +67,8 @@ internal object CudaGdbRemoteCommand {
         presets: CudaGdbStartupPresets = CudaGdbStartupPresets.NONE
     ): Plan {
         val host = remote.host.trim()
-        if (host.isBlank()) return Plan.Failure(NO_HOST_MESSAGE)
-        if (executable.isBlank()) return Plan.Failure("Choose the CUDA executable to debug")
-        if (gdb.isBlank()) return Plan.Failure(missingGdbMessage(host))
+        val invalid = validate(host, executable, gdb)
+        if (invalid != null) return invalid
 
         val remoteExecutable = mapAbsolute(mapper, executable) ?: return unmapped(executable, host)
         val remoteGdb = mapAbsolute(mapper, gdb) ?: return unmapped(gdb, host)
@@ -89,6 +88,14 @@ internal object CudaGdbRemoteCommand {
             presets = presets
         )
         return ready(remote, sshExecutable, tokens, effectiveDirectory, remoteExecutable)
+    }
+
+    /** First missing input that makes the whole plan impossible, or `null` when all are present. */
+    private fun validate(host: String, executable: String, gdb: String): Plan.Failure? = when {
+        host.isBlank() -> Plan.Failure(NO_HOST_MESSAGE)
+        executable.isBlank() -> Plan.Failure("Choose the CUDA executable to debug")
+        gdb.isBlank() -> Plan.Failure(missingGdbMessage(host))
+        else -> null
     }
 
     /**

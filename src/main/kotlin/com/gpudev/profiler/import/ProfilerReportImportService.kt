@@ -136,13 +136,26 @@ internal object NcuCsvParser {
 
     private fun parseMetricNumber(value: String): Double? = value.trim().replace(",", "").toDoubleOrNull()
 
-    internal fun parseCsvRows(text: String): List<List<String>> {
-        val rows = mutableListOf<List<String>>()
-        val row = mutableListOf<String>()
-        val cell = StringBuilder()
-        var quoted = false
-        var index = 0
-        while (index < text.length) {
+    internal fun parseCsvRows(text: String): List<List<String>> = CsvRowsBuilder(text).build()
+
+    /**
+     * Streaming CSV scanner. Kept in its own class so the quoting state machine stays local; the
+     * cell/row flush rules are unchanged from the original single-pass parser.
+     */
+    private class CsvRowsBuilder(private val text: String) {
+        private val rows = mutableListOf<List<String>>()
+        private val row = mutableListOf<String>()
+        private val cell = StringBuilder()
+        private var quoted = false
+        private var index = 0
+
+        fun build(): List<List<String>> {
+            while (index < text.length) step()
+            finishRow()
+            return rows
+        }
+
+        private fun step() {
             val char = text[index]
             when {
                 char == '"' && quoted && index + 1 < text.length && text[index + 1] == '"' -> {
@@ -150,26 +163,34 @@ internal object NcuCsvParser {
                     index++
                 }
                 char == '"' -> quoted = !quoted
-                char == ',' && !quoted -> {
-                    row.add(cell.toString())
-                    cell.setLength(0)
-                }
-                (char == '\n' || char == '\r') && !quoted -> {
-                    if (char == '\r' && index + 1 < text.length && text[index + 1] == '\n') index++
-                    row.add(cell.toString())
-                    cell.setLength(0)
-                    if (row.any(String::isNotBlank)) rows.add(row.toList())
-                    row.clear()
-                }
+                char == ',' && !quoted -> endCell()
+                char == '\n' || char == '\r' -> if (!quoted) endRow(char) else cell.append(char)
                 else -> cell.append(char)
             }
             index++
         }
-        if (cell.isNotEmpty() || row.isNotEmpty()) {
-            row.add(cell.toString())
-            if (row.any(String::isNotBlank)) rows.add(row.toList())
+
+        private fun endRow(char: Char) {
+            if (char == '\r' && index + 1 < text.length && text[index + 1] == '\n') index++
+            endCell()
+            flushRow()
         }
-        return rows
+
+        private fun endCell() {
+            row.add(cell.toString())
+            cell.setLength(0)
+        }
+
+        private fun flushRow() {
+            if (row.any(String::isNotBlank)) rows.add(row.toList())
+            row.clear()
+        }
+
+        private fun finishRow() {
+            if (cell.isEmpty() && row.isEmpty()) return
+            row.add(cell.toString())
+            flushRow()
+        }
     }
 }
 

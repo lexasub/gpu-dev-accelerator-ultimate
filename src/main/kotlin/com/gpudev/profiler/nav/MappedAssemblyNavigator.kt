@@ -52,9 +52,20 @@ internal object MappedAssemblyNavigator {
             notifyNothingToShow(project)
             return false
         }
-
         if (AssemblyComparisonRequest.navigateToMetric(project, line, sassLine, ptxLine)) return true
+        return openComparison(project, sourcePath, line, target)
+    }
 
+    /**
+     * Runs the Show Assembly flow for [sourcePath] with the requested line preselected. Every
+     * failure path notifies the user and returns `false`, so the action never silently does nothing.
+     */
+    private fun openComparison(
+        project: Project,
+        sourcePath: String?,
+        line: Int?,
+        target: Pair<AssemblyOutputKind, Int>?
+    ): Boolean {
         val sourceFile = resolveSourceFile(project, sourcePath)
         if (sourceFile == null) {
             notify(
