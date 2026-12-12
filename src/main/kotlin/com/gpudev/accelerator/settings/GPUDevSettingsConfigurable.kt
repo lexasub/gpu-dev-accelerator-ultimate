@@ -4,115 +4,197 @@
  */
 package com.gpudev.accelerator.settings
 
-import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.options.Configurable
-import com.intellij.openapi.ui.TextFieldWithBrowseButton
-import com.intellij.ui.components.JBCheckBox
-import com.intellij.ui.components.JBTextField
-import com.intellij.util.ui.FormBuilder
+import com.intellij.openapi.ui.Messages
+import com.intellij.ui.SimpleListCellRenderer
+import com.intellij.ui.components.JBList
+import com.intellij.ui.components.JBScrollPane
+import com.intellij.util.ui.JBUI
+import java.awt.BorderLayout
+import java.awt.Dimension
+import java.awt.GridLayout
+import javax.swing.DefaultListModel
+import javax.swing.JButton
 import javax.swing.JComponent
+import javax.swing.JList
 import javax.swing.JPanel
-import javax.swing.JSpinner
-import javax.swing.SpinnerNumberModel
+import javax.swing.JSplitPane
+import javax.swing.ListSelectionModel
 
 class GPUDevSettingsConfigurable : Configurable {
 
-    private var panel: JPanel? = null
-    private val nvccField = TextFieldWithBrowseButton()
-    private val sanitizerField = TextFieldWithBrowseButton()
-    private val ncuField = TextFieldWithBrowseButton()
-    private val cudaGdbField = TextFieldWithBrowseButton()
-    private val archField = JBTextField()
-    private val flagsField = JBTextField()
-    private val timeoutSpinner = JSpinner(SpinnerNumberModel(300, 10, 3600, 10))
-    private val transferRemoteFilesCheckBox = JBCheckBox("Enable plugin-managed remote file transfers")
-    private val debugHostCheckBox = JBCheckBox("Include host debug info in nvcc builds (-g)")
-    private val debugDeviceCheckBox = JBCheckBox("Include device debug info in nvcc builds (-G)")
+    private var panel: JComponent? = null
+    private val profileListModel = DefaultListModel<ToolchainProfile>()
+    private val profileList = JBList(profileListModel)
+    private val editor = ToolchainProfileEditor()
+    private val removeButton = JButton("Remove")
+
+    private var workingProfiles = mutableListOf<ToolchainProfile>()
+    private var workingSelectedId = ToolchainProfile.LOCAL_ID
+    private var displayedId: String? = null
+    private var updatingSelection = false
 
     override fun getDisplayName(): String = "GPU Dev Accelerator"
 
     override fun createComponent(): JComponent {
-        val descriptor = FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor()
-        nvccField.addBrowseFolderListener("Select nvcc Executable", null, null, descriptor)
-        sanitizerField.addBrowseFolderListener("Select compute-sanitizer Executable", null, null, descriptor)
-        ncuField.addBrowseFolderListener("Select Nsight Compute (ncu) Executable", null, null, descriptor)
-        cudaGdbField.addBrowseFolderListener("Select cuda-gdb Executable", null, null, descriptor)
-
-        nvccField.toolTipText = "Local executable path, or path on CLion's default SSH toolchain; empty = PATH"
-        sanitizerField.toolTipText = "Local executable path, or path on CLion's default SSH toolchain"
-        ncuField.toolTipText = "Local executable path, or path on CLion's default SSH toolchain"
-        cudaGdbField.toolTipText = "Path to cuda-gdb; empty = resolve cuda-gdb on PATH"
-        archField.toolTipText = "e.g. sm_86 — passed as -arch=<value>; empty = nvcc default"
-        flagsField.toolTipText = "Extra flags appended to every nvcc invocation, e.g. -O3 --use_fast_math"
-        debugHostCheckBox.toolTipText =
-            "Pass -g: host-side debug info. Kernels stay optimized; add -lineinfo for source correlation."
-        debugDeviceCheckBox.toolTipText =
-            "Pass -G: device-side debug info for cuda-gdb. Disables device optimizations (forced -O0), " +
-                "so use it only for debug builds."
-        transferRemoteFilesCheckBox.toolTipText =
-            "Off by default for shared mounts or CLion-synchronized projects. " +
-                "Enable only when plugin-managed source uploads and output downloads are needed."
-
-        panel = FormBuilder.createFormBuilder()
-            .addLabeledComponent("nvcc path (empty = PATH):", nvccField)
-            .addLabeledComponent("GPU architecture (-arch):", archField)
-            .addLabeledComponent("Extra nvcc flags:", flagsField)
-            .addComponent(debugHostCheckBox)
-            .addComponent(debugDeviceCheckBox)
-            .addLabeledComponent("compute-sanitizer path:", sanitizerField)
-            .addLabeledComponent("Nsight Compute (ncu) path:", ncuField)
-            .addLabeledComponent("cuda-gdb path (empty = PATH):", cudaGdbField)
-            .addLabeledComponent("Tool timeout (seconds):", timeoutSpinner)
-            .addComponent(transferRemoteFilesCheckBox)
-            .addComponentFillVertically(JPanel(), 0)
-            .panel
-        reset()
+        if (panel == null) {
+            panel = buildPanel()
+            reset()
+        }
         return panel!!
     }
 
     override fun isModified(): Boolean {
-        val s = GpuDevSettings.getInstance().state
-        return nvccField.text != s.nvccPath ||
-            archField.text != s.gpuArch ||
-            flagsField.text != s.extraNvccFlags ||
-            sanitizerField.text != s.sanitizerPath ||
-            ncuField.text != s.ncuPath ||
-            cudaGdbField.text != s.cudaGdbPath ||
-            debugHostCheckBox.isSelected != s.nvccDebugHost ||
-            debugDeviceCheckBox.isSelected != s.nvccDebugDevice ||
-            (timeoutSpinner.value as Int) != s.toolTimeoutSeconds ||
-            transferRemoteFilesCheckBox.isSelected != s.transferRemoteFiles
+        saveDisplayed()
+        val state = GpuDevSettings.getInstance().state
+        return state.profiles != workingProfiles || state.selectedProfileId != workingSelectedId
     }
 
     override fun apply() {
-        val s = GpuDevSettings.getInstance().state
-        s.nvccPath = nvccField.text.trim()
-        s.gpuArch = archField.text.trim()
-        s.extraNvccFlags = flagsField.text.trim()
-        s.sanitizerPath = sanitizerField.text.trim()
-        s.ncuPath = ncuField.text.trim()
-        s.cudaGdbPath = cudaGdbField.text.trim()
-        s.nvccDebugHost = debugHostCheckBox.isSelected
-        s.nvccDebugDevice = debugDeviceCheckBox.isSelected
-        s.toolTimeoutSeconds = timeoutSpinner.value as Int
-        s.transferRemoteFiles = transferRemoteFilesCheckBox.isSelected
+        saveDisplayed()
+        val state = GpuDevSettings.getInstance().state
+        state.profiles = workingProfiles.map { it.deepCopy() }.toMutableList()
+        state.selectedProfileId = workingSelectedId
+        state.normalize()
     }
 
     override fun reset() {
-        val s = GpuDevSettings.getInstance().state
-        nvccField.text = s.nvccPath
-        archField.text = s.gpuArch
-        flagsField.text = s.extraNvccFlags
-        sanitizerField.text = s.sanitizerPath
-        ncuField.text = s.ncuPath
-        cudaGdbField.text = s.cudaGdbPath
-        debugHostCheckBox.isSelected = s.nvccDebugHost
-        debugDeviceCheckBox.isSelected = s.nvccDebugDevice
-        timeoutSpinner.value = s.toolTimeoutSeconds
-        transferRemoteFilesCheckBox.isSelected = s.transferRemoteFiles
+        val state = GpuDevSettings.getInstance().state
+        workingProfiles = state.profiles.map { it.deepCopy() }.toMutableList()
+        if (workingProfiles.isEmpty()) workingProfiles.add(ToolchainProfile.local())
+        workingSelectedId = workingProfiles.firstOrNull { it.id == state.selectedProfileId }?.id
+            ?: workingProfiles.first().id
+        displayedId = null
+        refreshList(workingSelectedId)
     }
 
     override fun disposeUIResources() {
         panel = null
     }
+
+    private fun buildPanel(): JComponent {
+        profileList.selectionMode = ListSelectionModel.SINGLE_SELECTION
+        profileList.cellRenderer = object : SimpleListCellRenderer<ToolchainProfile>() {
+            override fun customize(
+                list: JList<out ToolchainProfile>,
+                value: ToolchainProfile?,
+                index: Int,
+                selected: Boolean,
+                hasFocus: Boolean
+            ) {
+                text = value?.let { "${it.name}  (${it.kind.label})" }.orEmpty()
+            }
+        }
+        profileList.addListSelectionListener { if (!it.valueIsAdjusting) onSelectionChanged() }
+
+        val buttons = JPanel(GridLayout(0, 2, 4, 4)).apply {
+            add(JButton("Add").apply {
+                toolTipText = "Create a new toolchain profile"
+                addActionListener { addProfile() }
+            })
+            add(JButton("Duplicate").apply {
+                toolTipText = "Copy the selected toolchain profile"
+                addActionListener { duplicateProfile() }
+            })
+            add(JButton("Rename…").apply {
+                toolTipText = "Rename the selected toolchain profile"
+                addActionListener { renameProfile() }
+            })
+            add(removeButton.apply {
+                toolTipText = "Remove the selected toolchain profile"
+                addActionListener { removeProfile() }
+            })
+        }
+
+        val master = JPanel(BorderLayout(0, 4)).apply {
+            add(JBScrollPane(profileList), BorderLayout.CENTER)
+            add(buttons, BorderLayout.SOUTH)
+            preferredSize = Dimension(240, 400)
+        }
+        val details = JBScrollPane(editor.component).apply { preferredSize = Dimension(560, 440) }
+        return JSplitPane(JSplitPane.HORIZONTAL_SPLIT, master, details).apply {
+            resizeWeight = 0.3
+            border = JBUI.Borders.empty()
+        }
+    }
+
+    private fun refreshList(selectId: String) {
+        updatingSelection = true
+        profileListModel.clear()
+        workingProfiles.forEach { profileListModel.addElement(it) }
+        val index = workingProfiles.indexOfFirst { it.id == selectId }.coerceAtLeast(0)
+        if (workingProfiles.isNotEmpty()) profileList.selectedIndex = index
+        updatingSelection = false
+        removeButton.isEnabled = workingProfiles.size > 1
+        onSelectionChanged()
+    }
+
+    private fun onSelectionChanged() {
+        if (updatingSelection) return
+        saveDisplayed()
+        val profile = workingProfiles.getOrNull(profileList.selectedIndex) ?: return
+        workingSelectedId = profile.id
+        displayedId = profile.id
+        editor.load(profile)
+    }
+
+    private fun saveDisplayed() {
+        val id = displayedId ?: return
+        workingProfiles.firstOrNull { it.id == id }?.let(editor::save)
+        profileList.repaint()
+    }
+
+    private fun addProfile() {
+        saveDisplayed()
+        displayedId = null
+        val profile = ToolchainProfile(
+            id = ToolchainProfile.newId(),
+            name = uniqueProfileName(workingProfiles.map { it.name }, "New toolchain")
+        )
+        workingProfiles.add(profile)
+        workingSelectedId = profile.id
+        refreshList(profile.id)
+    }
+
+    private fun duplicateProfile() {
+        saveDisplayed()
+        displayedId = null
+        val source = workingProfiles.getOrNull(profileList.selectedIndex) ?: return
+        val copy = source.deepCopy().apply {
+            id = ToolchainProfile.newId()
+            name = uniqueProfileName(workingProfiles.map { it.name }, "${source.name} copy")
+        }
+        workingProfiles.add(workingProfiles.indexOf(source) + 1, copy)
+        workingSelectedId = copy.id
+        refreshList(copy.id)
+    }
+
+    private fun removeProfile() {
+        if (workingProfiles.size <= 1) return
+        saveDisplayed()
+        displayedId = null
+        val index = profileList.selectedIndex.coerceAtLeast(0)
+        val removed = workingProfiles.removeAt(index)
+        if (workingSelectedId == removed.id) {
+            workingSelectedId = workingProfiles[index.coerceAtMost(workingProfiles.lastIndex)].id
+        }
+        refreshList(workingSelectedId)
+    }
+
+    private fun renameProfile() {
+        saveDisplayed()
+        displayedId = null
+        val profile = workingProfiles.getOrNull(profileList.selectedIndex) ?: return
+        val name = Messages.showInputDialog("Toolchain name:", "Rename Toolchain", null, profile.name, null)
+        if (name.isNullOrBlank()) return
+        profile.name = name.trim()
+        refreshList(profile.id)
+    }
+}
+
+private fun uniqueProfileName(existing: Collection<String>, base: String): String {
+    if (base !in existing) return base
+    var suffix = 2
+    while ("$base $suffix" in existing) suffix++
+    return "$base $suffix"
 }
