@@ -259,6 +259,11 @@ Every feature is backed by a real tool integration or deterministic analysis —
                     text="Copy Last GPU Command"
                     description="Copy the exact command line and working directory of the last GPU tool run"/>
 
+            <action id="GPUDev.ExportCommandScript"
+                    class="com.gpudev.toolchain.actions.ExportCommandHistoryScriptAction"
+                    text="Export GPU Command Script…"
+                    description="Write the recorded GPU tool commands for the active profile as a replayable bash script"/>
+
             <separator/>
 
             <action id="GPUDev.AnalyzeKernel" class="com.gpudev.gpu.actions.AnalyzeKernelAction"
