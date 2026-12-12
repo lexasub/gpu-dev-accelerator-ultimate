@@ -76,10 +76,30 @@ internal object ShellCommandLine {
         CommandShell.WINDOWS -> "cd /d ${quote(directory, shell)}"
     }
 
-    /** Quotes for a full line: `cd <dir> && <argv>`; empty argv is rejected. */
-    fun line(argv: List<String>, workDir: String?, shell: CommandShell): String {
+    /**
+     * Quotes for a full line: `cd <dir> && <argv>`; empty argv is rejected.
+     *
+     * [environment] is applied to the executed command, not to the `cd`: inline POSIX assignments
+     * go immediately before the program, and Windows uses `set "KEY=value" &&` prefixes.
+     */
+    fun line(
+        argv: List<String>,
+        workDir: String?,
+        shell: CommandShell,
+        environment: List<String> = emptyList()
+    ): String {
         val command = join(argv, shell)
-        return if (workDir.isNullOrBlank()) command else "${changeDirectory(workDir, shell)} && $command"
+        return if (shell == CommandShell.POSIX) {
+            val assignments = EnvironmentVariables.assignments(environment) { quote(it, shell) }
+            val withEnvironment = if (assignments.isEmpty()) command else "$assignments $command"
+            if (workDir.isNullOrBlank()) withEnvironment else "${changeDirectory(workDir, shell)} && $withEnvironment"
+        } else {
+            val parts = mutableListOf<String>()
+            EnvironmentVariables.windowsSetCommands(environment).takeIf { it.isNotEmpty() }?.let(parts::add)
+            if (!workDir.isNullOrBlank()) parts += changeDirectory(workDir, shell)
+            parts += command
+            parts.joinToString(" && ")
+        }
     }
 
     private fun windowsQuote(argument: String): String {

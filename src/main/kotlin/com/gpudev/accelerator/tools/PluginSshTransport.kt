@@ -37,30 +37,50 @@ internal class PluginSshSharedFsTransport(
         return null
     }
 
-    override fun run(command: List<String>, workDirectory: String?, timeoutMs: Int): ToolResult {
+    override fun run(
+        command: List<String>,
+        workDirectory: String?,
+        timeoutMs: Int,
+        environment: List<String>
+    ): ToolResult {
         if (remote.host.isBlank()) {
             return ToolResult(-1, "", "Plugin SSH toolchain has no host configured", false)
         }
         return try {
             val remoteCommand = SshCommandLine.remoteCommand(
                 command,
-                SshCommandLine.workDirectory(workDirectory, remote.target)
+                SshCommandLine.workDirectory(workDirectory, remote.target),
+                environment
             )
             val args = SshCommandLine.connectionArgs(remote, sshExecutable) + remoteCommand
             val commandLine = GeneralCommandLine(args).withCharset(Charsets.UTF_8)
             val output = CapturingProcessHandler(commandLine).runProcess(timeoutMs)
-            ToolResult(output.exitCode, output.stdout, output.stderr, output.isTimeout, describe(command, workDirectory))
+            ToolResult(
+                output.exitCode,
+                output.stdout,
+                output.stderr,
+                output.isTimeout,
+                describe(command, workDirectory, environment)
+            )
         } catch (e: Exception) {
             ToolResult(-1, "", e.message ?: "Failed to start $sshExecutable", false)
         }
     }
 
     /** The local `ssh ...` line exactly as [run] built it, safe to copy into a shell. */
-    override fun describe(command: List<String>, workDirectory: String?): ExecutedCommandLine? {
+    override fun describe(
+        command: List<String>,
+        workDirectory: String?,
+        environment: List<String>
+    ): ExecutedCommandLine? {
         if (command.isEmpty()) return null
         return runCatching {
             val remoteDirectory = SshCommandLine.workDirectory(workDirectory, remote.target)
-            val remoteCommand = SshCommandLine.remoteCommand(CommandRedaction.redactAll(command), remoteDirectory)
+            val remoteCommand = SshCommandLine.remoteCommand(
+                CommandRedaction.redactAll(command),
+                remoteDirectory,
+                environment
+            )
             val args = SshCommandLine.connectionArgs(remote, sshExecutable) + remoteCommand
             ExecutedCommandLine(
                 text = SshCommandLine.line(args),
@@ -79,7 +99,7 @@ internal class PluginSshSharedFsTransport(
     override fun toLocalPath(remotePath: String): String? = mapper.toLocal(remotePath)
 
     override fun createTemporaryFile(): String {
-        val result = run(listOf("mktemp"), null, SHORT_TIMEOUT_MS)
+        val result = run(listOf("mktemp"), null, SHORT_TIMEOUT_MS, emptyList())
         val path = result.stdout.lineSequence().firstOrNull()?.trim()
         if (!result.success || path.isNullOrBlank()) {
             error("Plugin SSH could not create a remote temporary file: ${result.combined.ifBlank { "ssh failed" }}")
@@ -104,7 +124,7 @@ internal class PluginSshSharedFsTransport(
     }
 
     override fun delete(remotePath: String, timeoutMs: Int) {
-        run(listOf("rm", "-f", remotePath), null, timeoutMs)
+        run(listOf("rm", "-f", remotePath), null, timeoutMs, emptyList())
     }
 
     private companion object {
@@ -141,11 +161,25 @@ internal object SshCommandLine {
         add(if (remote.user.isBlank()) remote.host else "${remote.user}@${remote.host}")
     }
 
-    /** Joins argv with POSIX quoting and prefixes a `cd` when a working directory is set. */
-    fun remoteCommand(command: List<String>, workDirectory: String?): String {
+    /**
+     * Joins argv with POSIX quoting and prefixes a `cd` when a working directory is set.
+     *
+     * Environment assignments are placed on the executed command itself (`cd ... && KEY=value
+     * exec ...` for a remote command). Prefixing the `cd` would only affect that builtin, not the
+     * tool process, so the env prefix must stay attached to the final command.
+     */
+    fun remoteCommand(
+        command: List<String>,
+        workDirectory: String?,
+        environment: List<String> = emptyList()
+    ): String {
         require(command.isNotEmpty()) { "Command must not be empty" }
         val joined = command.joinToString(" ") { quote(it) }
-        return if (workDirectory.isNullOrBlank()) joined else "cd ${quote(workDirectory)} && exec $joined"
+        val assignments = EnvironmentVariables.assignments(environment, ::quote)
+        val withEnvironment = if (assignments.isEmpty()) joined else "$assignments $joined"
+        if (workDirectory.isNullOrBlank()) return withEnvironment
+        val prefix = if (assignments.isEmpty()) "" else "$assignments "
+        return "cd ${quote(workDirectory)} && ${prefix}exec $joined"
     }
 
     /**

@@ -110,6 +110,8 @@ class ToolchainSettingsMigrationTest {
                     name = "GPU box",
                     kind = ToolchainKind.PLUGIN_SSH_SHARED_FS,
                     nvccPath = "/remote/bin/nvcc",
+                    cudaRoot = "/usr/local/cuda-12.4",
+                    environment = mutableListOf("CUDA_VISIBLE_DEVICES=0", "HF_TOKEN=hf_example"),
                     gpuArch = "sm_90",
                     toolTimeoutSeconds = 45,
                     remote = ToolchainRemoteSettings(host = "gpu.example", port = 2222, user = "alice"),
@@ -129,6 +131,20 @@ class ToolchainSettingsMigrationTest {
         assertEquals(state.profiles, restored.profiles)
         assertEquals("remote", restored.selectedProfileId)
         assertEquals(GpuDevSettings.State.CURRENT_SCHEMA_VERSION, restored.schemaVersion)
+    }
+
+    @Test
+    fun `deep copy isolates toolkit and environment edits`() {
+        val original = ToolchainProfile(cudaRoot = "/usr/local/cuda-12.4", environment = mutableListOf("A=1"))
+        val copy = original.deepCopy().apply {
+            cudaRoot = "/usr/local/cuda-12.8"
+            environment += "B=2"
+        }
+
+        assertEquals("/usr/local/cuda-12.4", original.cudaRoot)
+        assertEquals(listOf("A=1"), original.environment)
+        assertEquals("/usr/local/cuda-12.8", copy.cudaRoot)
+        assertEquals(listOf("A=1", "B=2"), copy.environment)
     }
 
     @Test

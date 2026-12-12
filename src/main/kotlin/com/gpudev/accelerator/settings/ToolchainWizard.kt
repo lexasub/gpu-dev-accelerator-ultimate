@@ -5,6 +5,7 @@
 package com.gpudev.accelerator.settings
 
 import com.gpudev.accelerator.tools.WizardProbeOutcome
+import com.gpudev.accelerator.tools.CudaToolkitPaths
 import com.gpudev.accelerator.tools.ToolchainWizardProbe
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -99,6 +100,7 @@ internal class ToolchainWizard(
     private val sanitizerField = JBTextField()
     private val cudaGdbField = JBTextField()
     private val nvidiaSmiField = JBTextField()
+    private val cudaRootField = folderField("CUDA toolkit root")
     private val warningLabel = JBLabel()
 
     private val nameField = JBTextField()
@@ -309,10 +311,12 @@ internal class ToolchainWizard(
             .addLabeledComponent("compute-sanitizer path:", sanitizerField)
             .addLabeledComponent("cuda-gdb path:", cudaGdbField)
             .addLabeledComponent("nvidia-smi path:", nvidiaSmiField)
+            .addLabeledComponent("CUDA toolkit root:", cudaRootField)
             .addComponent(warningLabel)
             .addComponent(htmlLabel(
-                "Empty tool paths resolve from PATH on the target. Detected values are only " +
-                    "prefilled into empty fields and never override what you typed.",
+                "Empty tool paths resolve from PATH on the target. A toolkit root fills them as " +
+                    "<root>/bin/<tool> when they are blank; explicit paths always win. Detected " +
+                    "values are only prefilled into empty fields and never override what you typed.",
                 WIDTH
             ))
             .addComponentFillVertically(JPanel(), 0)
@@ -602,6 +606,7 @@ internal class ToolchainWizard(
         sanitizerField.text = profile.sanitizerPath
         cudaGdbField.text = profile.cudaGdbPath
         nvidiaSmiField.text = profile.nvidiaSmiPath
+        cudaRootField.text = profile.cudaRoot
     }
 
     private fun fillDetectionFields() {
@@ -669,6 +674,7 @@ internal class ToolchainWizard(
         profile.sanitizerPath = sanitizerField.text.trim()
         profile.cudaGdbPath = cudaGdbField.text.trim()
         profile.nvidiaSmiPath = nvidiaSmiField.text.trim()
+        profile.cudaRoot = cudaRootField.text.trim()
     }
 
     private fun syncFinish() {
@@ -754,10 +760,12 @@ internal class ToolchainWizard(
             else -> "${profile.mapping.localRoot} → ${profile.mapping.remoteRoot}"
         }
         val arch = profile.gpuArch.ifBlank { "nvcc default" }
+        val toolkit = CudaToolkitPaths.toolkitSummary(profile)
         finishSummary.text = html(
             "Where: $kind${host?.let { " · $it" }.orEmpty()}\n" +
                 "Mapping: $mapping\n" +
-                "Architecture: $arch · Preset: ${profile.buildPreset.label}"
+                "Architecture: $arch · Preset: ${profile.buildPreset.label}" +
+                (toolkit?.let { "\nToolkit: $it" } ?: "")
         )
     }
 

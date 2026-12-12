@@ -48,7 +48,9 @@ internal data class ToolInvocation(
     val command: List<String>,
     val workDir: File? = null,
     val artifacts: List<ToolArtifact> = emptyList(),
-    val followUpCommands: List<List<String>> = emptyList()
+    val followUpCommands: List<List<String>> = emptyList(),
+    /** Ordered `KEY=value` entries; [GpuToolchain] merges in the active profile's environment. */
+    val environment: List<String> = emptyList()
 ) {
     val commands: List<List<String>> get() = listOf(command) + followUpCommands
 }
@@ -62,7 +64,12 @@ internal interface ToolExecutionAdapter {
 
 internal interface RemoteToolTransport {
     fun resolve(configuredPath: String, vararg names: String): String?
-    fun run(command: List<String>, workDirectory: String?, timeoutMs: Int): ToolResult
+    fun run(
+        command: List<String>,
+        workDirectory: String?,
+        timeoutMs: Int,
+        environment: List<String> = emptyList()
+    ): ToolResult
     fun toRemotePath(localPath: String): String
     fun toLocalPath(remotePath: String): String?
     fun createTemporaryFile(): String
@@ -75,7 +82,11 @@ internal interface RemoteToolTransport {
      * The exact command line for one [run], rendered for the machine that executes it. Transports
      * that cannot state it truthfully keep the `null` default instead of inventing a line.
      */
-    fun describe(command: List<String>, workDirectory: String?): ExecutedCommandLine? = null
+    fun describe(
+        command: List<String>,
+        workDirectory: String?,
+        environment: List<String> = emptyList()
+    ): ExecutedCommandLine? = null
 }
 
 internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTransport) : ToolExecutionAdapter {
@@ -94,7 +105,7 @@ internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTrans
             val workDirectory = invocation.workDir?.let { transport.toRemotePath(it.absolutePath) }
             var result: ToolResult? = null
             for (command in commands) {
-                result = transport.run(command, workDirectory, timeoutMs)
+                result = transport.run(command, workDirectory, timeoutMs, invocation.environment)
                 if (!result.success) break
             }
             val finalResult = result ?: ToolResult(-1, "", "No command was provided", false)
@@ -219,9 +230,11 @@ internal class LocalToolExecutionAdapter(private val shell: CommandShell = HostS
     override fun execute(invocation: ToolInvocation, timeoutMs: Int, transferFiles: Boolean): ToolResult {
         var result: ToolResult? = null
         for (command in invocation.commands) {
-            val executed = if (command.isEmpty()) null else describe(command, invocation.workDir)
+            val executed = if (command.isEmpty()) null else describe(command, invocation.workDir, invocation.environment)
             val commandLine = GeneralCommandLine(command)
             invocation.workDir?.let { commandLine.workDirectory = it }
+            EnvironmentVariables.parse(invocation.environment)
+                .forEach { commandLine.withEnvironment(it.name, it.value) }
             commandLine.charset = Charsets.UTF_8
             result = try {
                 val output = CapturingProcessHandler(commandLine).runProcess(timeoutMs)
@@ -238,11 +251,15 @@ internal class LocalToolExecutionAdapter(private val shell: CommandShell = HostS
      * The exact line a user would paste into this platform's shell. Redaction happens before
      * quoting, so a masked value cannot leak through quoting either. Internal for unit tests.
      */
-    internal fun describe(command: List<String>, workDir: File?): ExecutedCommandLine {
+    internal fun describe(
+        command: List<String>,
+        workDir: File?,
+        environment: List<String> = emptyList()
+    ): ExecutedCommandLine {
         val redacted = CommandRedaction.redactAll(command)
         val directory = workDir?.absolutePath?.let(CommandRedaction::redactArgument)
         return ExecutedCommandLine(
-            text = ShellCommandLine.line(redacted, directory, shell),
+            text = ShellCommandLine.line(redacted, directory, shell, environment),
             origin = CommandOrigin.LOCAL,
             workDir = directory
         )

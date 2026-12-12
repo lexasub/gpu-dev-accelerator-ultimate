@@ -26,23 +26,23 @@ object GpuToolchain {
     private val LOG = Logger.getInstance(GpuToolchain::class.java)
     private val executionRouter = ToolExecutionRouter()
 
-    fun nvcc(project: Project): String? = resolve(project, activeProfile(project).nvccPath, "nvcc")
+    fun nvcc(project: Project): String? = resolve(project, CudaTool.NVCC, "nvcc")
     fun nvdisasm(project: Project): String? {
         val profile = activeProfile(project)
-        resolve(project, profile.nvdisasmPath, "nvdisasm")?.let { return it }
-        val nvccPath = resolve(project, profile.nvccPath, "nvcc") ?: return null
+        resolve(project, CudaToolkitPaths.effectivePath(profile, CudaTool.NVDISASM), "nvdisasm")?.let { return it }
+        val nvccPath = resolve(project, CudaToolkitPaths.effectivePath(profile, CudaTool.NVCC), "nvcc") ?: return null
         val separator = maxOf(nvccPath.lastIndexOf('/'), nvccPath.lastIndexOf('\\'))
         if (separator < 0) return null
         val executable = if (nvccPath.endsWith(".exe", ignoreCase = true)) "nvdisasm.exe" else "nvdisasm"
         return nvccPath.substring(0, separator + 1) + executable
     }
     fun sanitizer(project: Project): String? =
-        resolve(project, activeProfile(project).sanitizerPath, "compute-sanitizer", "cuda-memcheck")
-    fun ncu(project: Project): String? = resolve(project, activeProfile(project).ncuPath, "ncu", "nvprof")
-    fun ncuForReports(project: Project): String? = resolve(project, activeProfile(project).ncuPath, "ncu")
-    fun cudaGdb(project: Project): String? = resolve(project, activeProfile(project).cudaGdbPath, "cuda-gdb")
-    fun nsys(project: Project): String? = resolve(project, activeProfile(project).nsysPath, "nsys")
-    fun nvidiaSmi(project: Project): String? = resolve(project, activeProfile(project).nvidiaSmiPath, "nvidia-smi")
+        resolve(project, CudaTool.SANITIZER, "compute-sanitizer", "cuda-memcheck")
+    fun ncu(project: Project): String? = resolve(project, CudaTool.NCU, "ncu", "nvprof")
+    fun ncuForReports(project: Project): String? = resolve(project, CudaTool.NCU, "ncu")
+    fun cudaGdb(project: Project): String? = resolve(project, CudaTool.CUDA_GDB, "cuda-gdb")
+    fun nsys(project: Project): String? = resolve(project, CudaTool.NSYS, "nsys")
+    fun nvidiaSmi(project: Project): String? = resolve(project, CudaTool.NVIDIA_SMI, "nvidia-smi")
 
     /**
      * The profile that currently governs [project]: per-run override, then the project
@@ -59,6 +59,9 @@ object GpuToolchain {
     /** True when the active toolchain backend is CLion's remote SSH toolchain. */
     fun isRemote(project: Project): Boolean = executor(project) !is LocalToolExecutionAdapter
 
+    private fun resolve(project: Project, tool: CudaTool, vararg names: String): String? =
+        resolve(project, CudaToolkitPaths.effectivePath(activeProfile(project), tool), *names)
+
     private fun resolve(project: Project, configuredPath: String, vararg names: String): String? =
         executor(project).resolve(configuredPath, *names)
 
@@ -71,8 +74,14 @@ object GpuToolchain {
         val resolved = ToolchainResolver.resolve(project)
         if (actionId != null) recordProfileUsage(project, actionId, resolved.profile)
         val timeout = timeoutMsOverride ?: timeoutMs(resolved.profile)
-        val result = executor(project).execute(invocation, timeout, resolved.transferRequired)
-        ExecutedCommandReporter.record(project, actionId, invocation.command, result)
+        val withEnvironment = if (resolved.profile.environment.isEmpty()) {
+            invocation
+        } else {
+            // Invocation-local entries win over profile defaults for the same key.
+            invocation.copy(environment = invocation.environment + resolved.profile.environment)
+        }
+        val result = executor(project).execute(withEnvironment, timeout, resolved.transferRequired)
+        ExecutedCommandReporter.record(project, actionId, withEnvironment.command, result)
         return result
     }
 

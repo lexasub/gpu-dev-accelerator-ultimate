@@ -71,10 +71,16 @@ internal object ToolchainArchDetector {
         profile: ToolchainProfile,
         where: String
     ): ArchDetectionOutcome {
-        val executable = runCatching { adapter.resolve(profile.nvidiaSmiPath, "nvidia-smi") }.getOrNull()
+        val executable = runCatching {
+            adapter.resolve(CudaToolkitPaths.effectivePath(profile, CudaTool.NVIDIA_SMI), "nvidia-smi")
+        }.getOrNull()
             ?: return ArchDetectionOutcome.Failed("nvidia-smi was not found $where.")
         val result = runCatching {
-            adapter.execute(ToolInvocation(listOf(executable) + QUERY), TIMEOUT_MS, transferFiles = false)
+            adapter.execute(
+                ToolInvocation(listOf(executable) + QUERY, environment = profile.environment),
+                TIMEOUT_MS,
+                transferFiles = false
+            )
         }.getOrElse {
             return ArchDetectionOutcome.Failed(
                 "Could not run nvidia-smi $where: ${it.message ?: it.javaClass.simpleName}"

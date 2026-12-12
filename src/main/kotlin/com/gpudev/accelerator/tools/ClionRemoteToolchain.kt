@@ -34,9 +34,15 @@ internal class ClionRemoteToolchain private constructor(
         return null
     }
 
-    override fun run(command: List<String>, workDirectory: String?, timeoutMs: Int): ToolResult {
+    override fun run(
+        command: List<String>,
+        workDirectory: String?,
+        timeoutMs: Int,
+        environment: List<String>
+    ): ToolResult {
         val line = GeneralCommandLine(command)
         if (!workDirectory.isNullOrBlank()) line.workDirectory = File(workDirectory)
+        EnvironmentVariables.parse(environment).forEach { line.withEnvironment(it.name, it.value) }
         line.charset = Charsets.UTF_8
         val output = invokeStatic(REMOTE_UTIL, "runRemoteProcess", line, credentials, timeoutMs)
             ?: error("CLion remote process API returned no result")
@@ -45,7 +51,7 @@ internal class ClionRemoteToolchain private constructor(
             stdout = output.readStringProperty("stdout"),
             stderr = output.readStringProperty("stderr"),
             timedOut = output.readBooleanProperty("isTimeout"),
-            executedCommand = describe(command, workDirectory)
+            executedCommand = describe(command, workDirectory, environment)
         )
     }
 
@@ -53,11 +59,15 @@ internal class ClionRemoteToolchain private constructor(
      * CLion runs the argv through its own remote API, so there is no local ssh line to show. The
      * honest copy form is the shell command executed on the CLion host.
      */
-    override fun describe(command: List<String>, workDirectory: String?): ExecutedCommandLine? {
+    override fun describe(
+        command: List<String>,
+        workDirectory: String?,
+        environment: List<String>
+    ): ExecutedCommandLine? {
         if (command.isEmpty()) return null
         val directory = workDirectory?.takeIf { it.isNotBlank() }
         return ExecutedCommandLine(
-            text = SshCommandLine.remoteCommand(CommandRedaction.redactAll(command), directory),
+            text = SshCommandLine.remoteCommand(CommandRedaction.redactAll(command), directory, environment),
             origin = CommandOrigin.CLION_SSH,
             workDir = directory?.let(CommandRedaction::redactArgument)
         )
@@ -138,7 +148,7 @@ internal class ClionRemoteToolchain private constructor(
     }
 
     override fun delete(remotePath: String, timeoutMs: Int) {
-        run(listOf("rm", "-f", remotePath), null, timeoutMs)
+        run(listOf("rm", "-f", remotePath), null, timeoutMs, emptyList())
     }
 
     companion object {

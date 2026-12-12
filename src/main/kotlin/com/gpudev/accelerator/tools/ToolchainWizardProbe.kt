@@ -66,11 +66,11 @@ internal object ToolchainWizardProbe {
     )
 
     private val TOOLS = listOf(
-        ToolSpec("nvcc", true) { it.nvccPath },
-        ToolSpec("ncu", false) { it.ncuPath },
-        ToolSpec("nsys", false) { it.nsysPath },
-        ToolSpec("compute-sanitizer", false) { it.sanitizerPath },
-        ToolSpec("cuda-gdb", false) { it.cudaGdbPath }
+        ToolSpec("nvcc", true) { CudaToolkitPaths.effectivePath(it, CudaTool.NVCC) },
+        ToolSpec("ncu", false) { CudaToolkitPaths.effectivePath(it, CudaTool.NCU) },
+        ToolSpec("nsys", false) { CudaToolkitPaths.effectivePath(it, CudaTool.NSYS) },
+        ToolSpec("compute-sanitizer", false) { CudaToolkitPaths.effectivePath(it, CudaTool.SANITIZER) },
+        ToolSpec("cuda-gdb", false) { CudaToolkitPaths.effectivePath(it, CudaTool.CUDA_GDB) }
     )
 
     private val GPU_QUERY = listOf(
@@ -193,7 +193,7 @@ internal object ToolchainWizardProbe {
         val result = executable?.let {
             runCatching {
                 adapter.execute(
-                    ToolInvocation(listOf(it, "--version")),
+                    ToolInvocation(listOf(it, "--version"), environment = profile.environment),
                     ToolchainDiagnostics.PROBE_TIMEOUT_MS,
                     transferFiles = false
                 )
@@ -204,7 +204,9 @@ internal object ToolchainWizardProbe {
 
     @Suppress("ReturnCount")
     private fun probeNvidiaSmi(adapter: ToolExecutionAdapter, profile: ToolchainProfile): SmiProbe {
-        val executable = runCatching { adapter.resolve(profile.nvidiaSmiPath, NVIDIA_SMI) }.getOrNull()
+        val executable = runCatching {
+            adapter.resolve(CudaToolkitPaths.effectivePath(profile, CudaTool.NVIDIA_SMI), NVIDIA_SMI)
+        }.getOrNull()
             ?: return SmiProbe(
                 ToolchainDiagnostics.probeResult(NVIDIA_SMI, false, null, null),
                 emptyList(),
@@ -212,7 +214,7 @@ internal object ToolchainWizardProbe {
             )
         val query = runCatching {
             adapter.execute(
-                ToolInvocation(listOf(executable) + GPU_QUERY),
+                ToolInvocation(listOf(executable) + GPU_QUERY, environment = profile.environment),
                 ToolchainDiagnostics.PROBE_TIMEOUT_MS,
                 transferFiles = false
             )
@@ -232,7 +234,7 @@ internal object ToolchainWizardProbe {
         }
         val versionResult = runCatching {
             adapter.execute(
-                ToolInvocation(listOf(executable, "--version")),
+                ToolInvocation(listOf(executable, "--version"), environment = profile.environment),
                 ToolchainDiagnostics.PROBE_TIMEOUT_MS,
                 transferFiles = false
             )

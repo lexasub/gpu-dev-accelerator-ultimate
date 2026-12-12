@@ -240,7 +240,12 @@ class RemoteToolExecutionAdapterTest {
 
         override fun resolve(configuredPath: String, vararg names: String): String? = null
 
-        override fun run(command: List<String>, workDirectory: String?, timeoutMs: Int): ToolResult {
+        override fun run(
+            command: List<String>,
+            workDirectory: String?,
+            timeoutMs: Int,
+            environment: List<String>
+        ): ToolResult {
             this.command = command
             commands.add(command)
             this.workDirectory = workDirectory

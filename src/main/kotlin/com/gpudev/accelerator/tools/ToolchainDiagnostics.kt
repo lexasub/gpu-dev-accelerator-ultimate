@@ -214,6 +214,10 @@ internal object ToolchainDiagnostics {
         }
         appendLine("-arch     : ${ToolchainPresentation.archLabel(profile)}")
         appendLine("Preset    : ${profile.buildPreset.label} (${profile.buildPreset.nvccFlags.joinToString(" ")})")
+        CudaToolkitPaths.toolkitSummary(profile)?.let { appendLine("Toolkit   : $it") }
+        EnvironmentVariables.display(profile.environment)
+            .takeIf { it.isNotEmpty() }
+            ?.let { appendLine("Env       : $it") }
         appendLine("Transfers : ${if (transferRequired) "on (plugin-managed copies)" else "off"}")
     }
 

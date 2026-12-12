@@ -66,6 +66,18 @@ data class ToolchainProfile(
     var nvdisasmPath: String = "",
     var nvidiaSmiPath: String = "",
     var cudaGdbPath: String = "",
+    /**
+     * CUDA Toolkit root such as `/usr/local/cuda-12.4` (or `C:\...\CUDA\v12.4`).
+     *
+     * When set, a blank per-tool path is derived as `<root>/bin/<tool>` on the target backend.
+     * Explicit per-tool paths always win, and an empty root keeps the previous behaviour exactly.
+     */
+    var cudaRoot: String = "",
+    /**
+     * Ordered `KEY=value` entries applied to local tool processes and to plugin SSH commands.
+     * Kept as plain strings so IntelliJ's flat XML serializer can round-trip the list.
+     */
+    var environment: MutableList<String> = mutableListOf(),
     var gpuArch: String = "",
     var extraNvccFlags: String = "",
     /** Named nvcc flag preset for this profile; see [NvccBuildPreset]. */
@@ -85,7 +97,11 @@ data class ToolchainProfile(
     val requiresRemoteTransport: Boolean get() = kind != ToolchainKind.LOCAL
 
     /** Structural copy used by the settings UI so edits do not touch applied state. */
-    fun deepCopy(): ToolchainProfile = copy(remote = remote.copy(), mapping = mapping.copy())
+    fun deepCopy(): ToolchainProfile = copy(
+        remote = remote.copy(),
+        mapping = mapping.copy(),
+        environment = environment.toMutableList()
+    )
 
     companion object {
         const val LOCAL_ID = "local"
