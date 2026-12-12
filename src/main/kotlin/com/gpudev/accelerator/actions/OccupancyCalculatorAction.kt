@@ -12,6 +12,7 @@ import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.FormBuilder
 import com.gpudev.accelerator.analysis.OccupancyCalculator
+import com.gpudev.accelerator.settings.GpuDevSettings
 import javax.swing.JComponent
 import javax.swing.JSpinner
 import javax.swing.SpinnerNumberModel
@@ -37,7 +38,8 @@ class OccupancyCalculatorAction : AnAction() {
 
         init {
             title = "GPU Occupancy Calculator"
-            deviceCombo.selectedIndex = 3 // CC 8.6, the most common dev card
+            val arch = runCatching { GpuDevSettings.getInstance().state.gpuArch }.getOrDefault("")
+            deviceCombo.selectedIndex = OccupancyCalculator.presetIndexForArch(arch)
             listOf<JComponent>(deviceCombo, threadsSpinner, regsSpinner, smemSpinner).forEach { c ->
                 when (c) {
                     is ComboBox<*> -> c.addActionListener { recalculate() }
