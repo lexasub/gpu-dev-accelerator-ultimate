@@ -76,6 +76,9 @@ internal class ToolchainProfileEditor {
     private val spirvValField = executableField("spirv-val")
     private val vulkanInfoField = executableField("vulkaninfo")
     private val renderdocField = executableField("renderdoccmd")
+    private val validationLayerPathField = folderField("Vulkan validation layer manifest directory")
+    private val validationReportFlagsField = JBTextField()
+    private val validationMessageIdFilterField = JBTextField()
     private var cudaSection: JComponent? = null
     private var vulkanSection: JComponent? = null
     private val archField = JBTextField()
@@ -168,6 +171,16 @@ internal class ToolchainProfileEditor {
                 "directory run here. Empty = ssh login directory. The path must exist on the host; " +
                 "CLion SSH profiles ignore it because CLion owns its deployment mapping."
         extraSshOptionsField.toolTipText = "Extra options passed to ssh, e.g. -o StrictHostKeyChecking=no"
+        validationLayerPathField.toolTipText =
+            "Optional directory containing VkLayer_khronos_validation.json. When set, it is searched " +
+                "and passed as VK_LAYER_PATH for 'Run with Vulkan Validation'. Empty = auto-detect " +
+                "from the Vulkan SDK / system loader paths."
+        validationReportFlagsField.toolTipText =
+            "Khronos validation layer report_flags (VK_KHRONOS_VALIDATION_REPORT_FLAGS). " +
+                "Comma/space separated: error, warn, perf, info, debug. Empty = layer default (error,warn)."
+        validationMessageIdFilterField.toolTipText =
+            "Khronos validation layer message_id_filter (VK_KHRONOS_VALIDATION_MESSAGE_ID_FILTER). " +
+                "Comma/space separated VUID or message IDs to suppress. Empty = no filter."
     }
 
     fun load(profile: ToolchainProfile) {
@@ -200,6 +213,9 @@ internal class ToolchainProfileEditor {
         spirvValField.text = profile.spirvValPath
         vulkanInfoField.text = profile.vulkanInfoPath
         renderdocField.text = profile.renderdocPath
+        validationLayerPathField.text = profile.vulkanValidationLayerPath
+        validationReportFlagsField.text = profile.vulkanValidationReportFlags
+        validationMessageIdFilterField.text = profile.vulkanValidationMessageIdFilter
         environmentField.text = profile.environment.joinToString("\n")
         archField.text = profile.gpuArch
         flagsField.text = profile.extraNvccFlags
@@ -243,6 +259,9 @@ internal class ToolchainProfileEditor {
         profile.spirvValPath = spirvValField.text.trim()
         profile.vulkanInfoPath = vulkanInfoField.text.trim()
         profile.renderdocPath = renderdocField.text.trim()
+        profile.vulkanValidationLayerPath = validationLayerPathField.text.trim()
+        profile.vulkanValidationReportFlags = validationReportFlagsField.text.trim()
+        profile.vulkanValidationMessageIdFilter = validationMessageIdFilterField.text.trim()
         profile.environment = EnvironmentVariables.normalize(environmentField.text.lineSequence().toList())
             .toMutableList()
         profile.gpuArch = archField.text.trim()
@@ -632,6 +651,10 @@ internal class ToolchainProfileEditor {
         .addLabeledComponent("spirv-val path:", spirvValField)
         .addLabeledComponent("vulkaninfo path:", vulkanInfoField)
         .addLabeledComponent("renderdoccmd path:", renderdocField)
+        .addComponent(TitledSeparator("Vulkan validation layer"))
+        .addLabeledComponent("Layer manifest dir / VK_LAYER_PATH override:", validationLayerPathField)
+        .addLabeledComponent("Report flags / severity (e.g. error,warn,perf):", validationReportFlagsField)
+        .addLabeledComponent("Message ID filter (VUIDs, comma-separated):", validationMessageIdFilterField)
         .panel
 
     private fun executableField(title: String): TextFieldWithBrowseButton =

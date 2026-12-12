@@ -26,6 +26,10 @@ internal object VulkanValidationLayers {
     const val ADD_LAYER_PATH_ENV = "VK_ADD_LAYER_PATH"
     const val LOADER_DEBUG_ENV = "VK_LOADER_DEBUG"
     const val LOADER_DEBUG_VALUE = "error,warn"
+    /** Real Khronos validation layer setting (VK_EXT_layer_settings env var form). */
+    const val REPORT_FLAGS_ENV = "VK_KHRONOS_VALIDATION_REPORT_FLAGS"
+    /** Real Khronos validation layer setting (VK_EXT_layer_settings env var form). */
+    const val MESSAGE_ID_FILTER_ENV = "VK_KHRONOS_VALIDATION_MESSAGE_ID_FILTER"
 
     /** Where the loader itself looks on a POSIX system. */
     private val POSIX_LOADER_DIRECTORIES = listOf(
@@ -98,13 +102,37 @@ internal object VulkanValidationLayers {
     /**
      * Invocation-local environment entries. Profile environment is appended by `GpuToolchain`, so
      * these values win for the same key; `VK_LAYER_PATH` is emitted only when it can actually help.
+     *
+     * [extraLayerPath] is an explicit profile override: when non-blank it is passed as
+     * `VK_LAYER_PATH` (a real loader variable) so the user can point at a custom manifest dir.
+     * [reportFlags] and [messageIdFilter] map to real Khronos validation layer settings
+     * (`VK_KHRONOS_VALIDATION_REPORT_FLAGS` / `VK_KHRONOS_VALIDATION_MESSAGE_ID_FILTER`).
      */
-    fun environment(status: Status, loaderDebug: Boolean): List<String> = buildList {
+    fun environment(
+        status: Status,
+        loaderDebug: Boolean,
+        extraLayerPath: String = "",
+        reportFlags: String = "",
+        messageIdFilter: String = ""
+    ): List<String> = buildList {
+        fun normalizeSettingList(value: String): String? =
+            value.split(Regex("[,;\\s]+"))
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
+                .joinToString(",")
+                .ifEmpty { null }
+
         add("$LAYERS_ENV=$LAYER_NAME")
-        if (status.state == State.NEEDS_LAYER_PATH || status.state == State.UNKNOWN) {
+        val explicit = extraLayerPath.trim()
+        if (explicit.isNotEmpty()) {
+            add("$LAYER_PATH_ENV=$explicit")
+        } else if (status.state == State.NEEDS_LAYER_PATH || status.state == State.UNKNOWN) {
             status.layerPath?.let { add("$LAYER_PATH_ENV=$it") }
         }
         if (loaderDebug) add("$LOADER_DEBUG_ENV=$LOADER_DEBUG_VALUE")
+        normalizeSettingList(reportFlags)?.let { add("$REPORT_FLAGS_ENV=$it") }
+        normalizeSettingList(messageIdFilter)?.let { add("$MESSAGE_ID_FILTER_ENV=$it") }
     }
 
     fun missingMessage(profileName: String, searched: List<String>): String {
@@ -139,7 +167,7 @@ internal object VulkanValidationLayers {
             "{ echo \"$prefix:\$d\"; exit 0; }; done"
     }
 
-    private fun pathEntries(value: String?, windows: Boolean = false): List<String> =
+    fun pathEntries(value: String?, windows: Boolean = false): List<String> =
         value.orEmpty().split(if (windows) ';' else ':')
             .map(String::trim)
             .filter(String::isNotEmpty)

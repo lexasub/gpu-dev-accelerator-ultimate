@@ -160,4 +160,85 @@ class VulkanValidationLayersTest {
         assertTrue(truncated.contains("line(s) omitted"))
         assertEquals(text, ConsoleOutput.truncate(text, maxLines = 100))
     }
+
+    @Test
+    fun `environment includes explicit layer path override and validation settings`() {
+        val status = VulkanValidationLayers.Status(
+            VulkanValidationLayers.State.FOUND,
+            layerPath = null,
+            searched = listOf("/usr/share/vulkan/explicit_layer.d")
+        )
+
+        val env = VulkanValidationLayers.environment(
+            status = status,
+            loaderDebug = false,
+            extraLayerPath = "/custom/layers",
+            reportFlags = "error, warn, perf",
+            messageIdFilter = "VUID-vkCmdDraw-None-00001, VUID-vkCmdDraw-None-00002"
+        )
+
+        assertEquals(
+            listOf(
+                "VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation",
+                "VK_LAYER_PATH=/custom/layers",
+                "VK_KHRONOS_VALIDATION_REPORT_FLAGS=error,warn,perf",
+                "VK_KHRONOS_VALIDATION_MESSAGE_ID_FILTER=VUID-vkCmdDraw-None-00001,VUID-vkCmdDraw-None-00002"
+            ),
+            env
+        )
+    }
+
+    @Test
+    fun `explicit layer path overrides auto detected sdk path`() {
+        val status = VulkanValidationLayers.Status(
+            VulkanValidationLayers.State.NEEDS_LAYER_PATH,
+            layerPath = "/opt/vulkan-sdk/share/vulkan/explicit_layer.d",
+            searched = emptyList()
+        )
+
+        val env = VulkanValidationLayers.environment(
+            status = status,
+            loaderDebug = false,
+            extraLayerPath = "/home/me/layers"
+        )
+
+        assertTrue(env.contains("VK_LAYER_PATH=/home/me/layers"))
+        assertFalse(env.any { it.contains("/opt/vulkan-sdk") })
+    }
+
+    @Test
+    fun `blank validation settings are omitted`() {
+        val status = VulkanValidationLayers.Status(VulkanValidationLayers.State.FOUND, null, emptyList())
+
+        val env = VulkanValidationLayers.environment(
+            status = status,
+            loaderDebug = false,
+            extraLayerPath = "   ",
+            reportFlags = " ,  ",
+            messageIdFilter = ""
+        )
+
+        assertEquals(listOf("VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation"), env)
+    }
+
+    @Test
+    fun `report flags and message filter are normalized trimmed and deduped`() {
+        val env = VulkanValidationLayers.environment(
+            status = VulkanValidationLayers.Status(VulkanValidationLayers.State.FOUND, null, emptyList()),
+            loaderDebug = false,
+            reportFlags = " error, warn ; perf warn ",
+            messageIdFilter = "VUID-A VUID-B\nVUID-A"
+        )
+
+        assertTrue(env.contains("VK_KHRONOS_VALIDATION_REPORT_FLAGS=error,warn,perf"))
+        assertTrue(env.contains("VK_KHRONOS_VALIDATION_MESSAGE_ID_FILTER=VUID-A,VUID-B"))
+    }
+
+    @Test
+    fun `path entries supports windows separator`() {
+        assertEquals(
+            listOf("C:\\layers", "D:\\more"),
+            VulkanValidationLayers.pathEntries("C:\\layers;D:\\more", windows = true)
+        )
+    }
 }

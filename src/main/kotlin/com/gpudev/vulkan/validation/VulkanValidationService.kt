@@ -58,7 +58,13 @@ internal object VulkanValidationService {
         if (!status.usable) {
             return ValidationRunOutcome(profile.name, status, request.command.argv, emptyList(), null, null)
         }
-        val environment = VulkanValidationLayers.environment(status, request.loaderDebug)
+        val environment = VulkanValidationLayers.environment(
+            status = status,
+            loaderDebug = request.loaderDebug,
+            extraLayerPath = profile.vulkanValidationLayerPath,
+            reportFlags = profile.vulkanValidationReportFlags,
+            messageIdFilter = profile.vulkanValidationMessageIdFilter
+        )
         val invocation = ToolInvocation(
             command = request.command.argv,
             workDir = request.command.workDirFile,
@@ -79,9 +85,10 @@ internal object VulkanValidationService {
         val local = !GpuToolchain.isRemote(project)
         val windows = local && SystemInfo.isWindows
         val processEnvironment = if (local) System.getenv() else emptyMap()
+        val explicitDirs = VulkanValidationLayers.pathEntries(profile.vulkanValidationLayerPath, windows)
         val configured = VulkanValidationLayers.configuredDirectories(profile.environment, windows)
         val loaderDirectories = (
-            VulkanValidationLayers.defaultLoaderDirectories(windows, processEnvironment) + configured
+            VulkanValidationLayers.defaultLoaderDirectories(windows, processEnvironment) + configured + explicitDirs
             ).distinct()
         val sdkRoot = profile.vulkanSdk.ifBlank {
             if (local) processEnvironment[VULKAN_SDK_ENV].orEmpty() else ""

@@ -116,6 +116,9 @@ internal class ToolchainWizard(
     private val spirvValField = JBTextField()
     private val vulkanInfoField = JBTextField()
     private val renderdocField = JBTextField()
+    private val validationLayerPathField = folderField("Vulkan validation layer manifest directory")
+    private val validationReportFlagsField = JBTextField()
+    private val validationMessageIdFilterField = JBTextField()
     private var cudaSection: JComponent? = null
     private var vulkanSection: JComponent? = null
     private val warningLabel = JBLabel()
@@ -346,6 +349,9 @@ internal class ToolchainWizard(
             .addLabeledComponent("vulkaninfo path:", vulkanInfoField)
             .addLabeledComponent("renderdoccmd path:", renderdocField)
             .addLabeledComponent("Vulkan SDK root:", vulkanSdkField)
+            .addLabeledComponent("Validation layer manifest dir / VK_LAYER_PATH override:", validationLayerPathField)
+            .addLabeledComponent("Validation report flags (error,warn,perf,...):", validationReportFlagsField)
+            .addLabeledComponent("Validation message ID filter (VUIDs):", validationMessageIdFilterField)
             .panel
         return FormBuilder.createFormBuilder()
             .addComponent(JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply { add(detectButton) })
@@ -813,6 +819,9 @@ internal class ToolchainWizard(
         spirvValField.text = profile.spirvValPath
         vulkanInfoField.text = profile.vulkanInfoPath
         renderdocField.text = profile.renderdocPath
+        validationLayerPathField.text = profile.vulkanValidationLayerPath
+        validationReportFlagsField.text = profile.vulkanValidationReportFlags
+        validationMessageIdFilterField.text = profile.vulkanValidationMessageIdFilter
     }
 
     private fun fillDetectionFields() {
@@ -829,6 +838,11 @@ internal class ToolchainWizard(
         fillIfBlank(spirvValField, profile.spirvValPath)
         fillIfBlank(vulkanInfoField, profile.vulkanInfoPath)
         fillIfBlank(renderdocField, profile.renderdocPath)
+        if (validationLayerPathField.text.isBlank() && profile.vulkanValidationLayerPath.isNotBlank()) {
+            validationLayerPathField.text = profile.vulkanValidationLayerPath
+        }
+        fillIfBlank(validationReportFlagsField, profile.vulkanValidationReportFlags)
+        fillIfBlank(validationMessageIdFilterField, profile.vulkanValidationMessageIdFilter)
     }
 
     private fun fillIfBlank(field: JBTextField, value: String) {
@@ -896,6 +910,9 @@ internal class ToolchainWizard(
         profile.spirvValPath = spirvValField.text.trim()
         profile.vulkanInfoPath = vulkanInfoField.text.trim()
         profile.renderdocPath = renderdocField.text.trim()
+        profile.vulkanValidationLayerPath = validationLayerPathField.text.trim()
+        profile.vulkanValidationReportFlags = validationReportFlagsField.text.trim()
+        profile.vulkanValidationMessageIdFilter = validationMessageIdFilterField.text.trim()
     }
 
     private fun syncFinish() {
@@ -1057,6 +1074,12 @@ internal class ToolchainWizard(
         probeStatus.toolTipText = "Result of the last probe; the full ssh error is shown here."
         nameField.toolTipText = "Display name shown in the toolchain list"
         archField.toolTipText = "e.g. sm_120 — passed as -arch=<value>; empty = nvcc default"
+        validationLayerPathField.toolTipText =
+            "Optional directory containing VkLayer_khronos_validation.json. Passed as VK_LAYER_PATH for validation runs."
+        validationReportFlagsField.toolTipText =
+            "VK_KHRONOS_VALIDATION_REPORT_FLAGS: comma/space separated error,warn,perf,info,debug. Empty = layer default."
+        validationMessageIdFilterField.toolTipText =
+            "VK_KHRONOS_VALIDATION_MESSAGE_ID_FILTER: comma/space separated VUID/message IDs to suppress."
         warningLabel.isVisible = true
     }
 

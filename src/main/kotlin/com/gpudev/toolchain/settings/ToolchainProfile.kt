@@ -89,6 +89,22 @@ data class ToolchainProfile(
     var vulkanInfoPath: String = "",
     var renderdocPath: String = "",
     /**
+     * Extra directory containing `VkLayer_khronos_validation.json` (or a path-list on the target OS).
+     * When set it is searched before the Vulkan SDK and passed as `VK_LAYER_PATH` for validation runs.
+     * Empty preserves the previous loader/SDK discovery behaviour.
+     */
+    var vulkanValidationLayerPath: String = "",
+    /**
+     * Khronos validation layer `report_flags` (severity), e.g. `error,warn,perf`.
+     * Empty leaves the layer default (error,warn).
+     */
+    var vulkanValidationReportFlags: String = "",
+    /**
+     * Khronos validation layer message/VUID filter (`message_id_filter`), comma- or space-separated.
+     * Empty means no filter.
+     */
+    var vulkanValidationMessageIdFilter: String = "",
+    /**
      * Ordered `KEY=value` entries applied to local tool processes and to plugin SSH commands.
      * Kept as plain strings so IntelliJ's flat XML serializer can round-trip the list.
      */
