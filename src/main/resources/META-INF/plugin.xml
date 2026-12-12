@@ -200,6 +200,11 @@ Every feature is backed by a real tool integration or deterministic analysis —
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt C"/>
             </action>
 
+            <action id="GPUDev.BuildCudaDebugExecutable"
+                    class="com.gpudev.accelerator.actions.BuildCudaDebugExecutableAction"
+                    text="Build CUDA Debug Executable"
+                    description="Link selected .cu files into an executable for cuda-gdb, honoring -g/-G settings"/>
+
             <action id="GPUDev.ShowAssembly" class="com.gpudev.accelerator.actions.ShowAssemblyAction"
                     text="Show Assembly (CUDA)" description="Compare CUDA source with generated SASS and optional PTX">
                 <add-to-group group-id="EditorPopupMenu" anchor="last"/>
@@ -232,6 +237,10 @@ Every feature is backed by a real tool integration or deterministic analysis —
                     text="Profile Executable (Nsight Compute)" description="Profile a CUDA executable with ncu or nvprof">
                     <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift P"/>
             </action>
+
+            <action id="GPUDev.DebugWithCudaGdb" class="com.gpudev.accelerator.actions.DebugWithCudaGdbAction"
+                    text="Debug with cuda-gdb"
+                    description="Start an interactive local cuda-gdb session for a CUDA executable"/>
 
             <action id="GPUDev.VisualizeMultiGPU" class="com.gpudev.accelerator.actions.VisualizeMultiGPUAction"
                     text="Multi-GPU Topology" description="Visualize the real GPU topology reported by nvidia-smi">

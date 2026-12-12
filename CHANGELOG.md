@@ -4,12 +4,21 @@
 
 ### Added
 - **Show Assembly (CUDA)** for CUDA displays source beside SASS by default, with optional PTX, source-line mapping, and syntax highlighting.
-- **Occupancy Calculator** presets for Blackwell: CC 10.0 (B200/GB200) and CC 12.0 (RTX 50xx), alongside the existing CC 7.0–9.0 devices.
-- Remote tool execution through CLion's default SSH toolchain: **Compile CUDA File**, **Show PTX**, **Memory Check**, **Profile Executable**, **GPU Information** and **Multi-GPU Topology** now run on the remote host, with local↔remote paths mapped through CLion's deployment settings.
+- **Occupancy Calculator** now models register and shared-memory allocation granularity, and its presets cover CC 7.0–12.1: Volta through Hopper, Jetson Orin (8.7), Blackwell B200/GB200 (10.0), Blackwell RTX 50xx (12.0) and Blackwell GB10 / DGX Spark (12.1). The configured `-arch` preselects the matching device.
+- **Named toolchain profiles** with per-profile executable paths (`nvcc`, `compute-sanitizer`, `ncu`, `nsys`, `nvdisasm`, `nvidia-smi`, `cuda-gdb`), `-arch`, extra nvcc flags, `-g`/`-G` debug toggles, timeout, transfer policy, SSH settings and path mapping. Profiles can be added, duplicated, renamed, removed and selected per project; flat settings from earlier releases migrate into `Local` and `CLion SSH (default)` profiles.
+- Remote tool execution through CLion's default SSH toolchain: **Compile CUDA File**, **Show Assembly**, **Memory Check**, **Profile Executable**, **GPU Information** and **Multi-GPU Topology** now run on the remote host, with local↔remote paths mapped through CLion's deployment settings.
+- **Plugin-owned SSH backend for shared/NFS mounts**: runs tools on a remote host with the system `ssh` client (`BatchMode=yes`, POSIX-quoted argv, remote `mktemp` temporary files) and never uploads or downloads, for setups where CLion deployment sync is unwanted.
+- **Path mapping** for remote profiles: identity when the mount has identical absolute paths on both machines, or a local-root/remote-root prefix pair when they differ, including case-sensitivity control for the local side.
 - Opt-in plugin-managed remote file transfers (**Settings | Tools | GPU Dev Accelerator**) for setups without shared storage; off by default for shared mounts and CLion-synchronized projects.
+- **Build CUDA Debug Executable** links selected `.cu` files into an executable for cuda-gdb and honors the profile's `-g` (host) and `-G` (device, forces `-O0` for device code) debug toggles.
+- **Debug with cuda-gdb** opens an interactive cuda-gdb session in a Run tab. It is local-only for now; remote toolchain profiles are rejected with an explicit message.
+- **NCU report A/B comparison**: import a second Nsight Compute report and see per-metric deltas against the current one in an `A/B Δ` tab.
+- **Profiler annotations**: mapped NCU metrics are annotated on source and PTX/SASS lines, reachable from gutter markers, and exportable to CSV or Markdown.
+- **NSYS Vulkan activity**: Nsight Systems timelines and aggregates now surface Vulkan API calls and Vulkan GPU queue work alongside CUDA kernels.
 
 ### Changed
-- Toolchain invocations go through local/remote execution adapters that stage artifacts explicitly: upload inputs, download outputs, clean up temporary files.
+- Toolchain invocations go through local/remote execution adapters; when transfers are enabled they stage artifacts explicitly: upload inputs, download outputs, clean up temporary files.
+- Remote routing follows the selected profile: CLion profiles use CLion's deployment mapping, plugin SSH profiles use identity or prefix mapping, plugin transfers stay off on shared filesystems, and adapters are cached by profile plus settings fingerprint.
 - Compile and PTX commands pass the project root to nvcc as an include directory so repository-relative headers resolve.
 - Background tool failures are surfaced in the GPU Dev console and as a notification instead of being swallowed.
 
