@@ -178,6 +178,39 @@ class CudaLaunchFactsTest {
     }
 
     @Test
+    fun `launch bounds keep the one-argument form and point at the token`() {
+        val text = "__global__ void __launch_bounds__(512) k(float* a) { a[0] = 1.0f; }"
+        val parsed = CudaLaunchFacts.parse(text)
+
+        val bounds = parsed.launchBounds("k")!!
+        assertEquals(512, bounds.maxThreadsPerBlock)
+        assertNull(bounds.minBlocksPerSm)
+        assertEquals("__launch_bounds__", text.substring(bounds.range.first, bounds.range.last + 1))
+        assertNull(parsed.registerBudget("k", cc86))
+    }
+
+    @Test
+    fun `launch bounds accept defines and ignore a third cluster argument`() {
+        val text = """
+            #define BLOCK 256
+            __global__ void __launch_bounds__(BLOCK, 2, 8) k(float* a) { a[0] = 1.0f; }
+        """.trimIndent()
+        val parsed = CudaLaunchFacts.parse(text)
+
+        val bounds = parsed.launchBounds("k")!!
+        assertEquals(256, bounds.maxThreadsPerBlock)
+        assertEquals(2, bounds.minBlocksPerSm)
+    }
+
+    @Test
+    fun `non-constant launch bounds stay unknown`() {
+        val text = "__global__ void __launch_bounds__(MAX_THREADS, 2) k(float* a) { a[0] = 1.0f; }"
+        val parsed = CudaLaunchFacts.parse(text)
+
+        assertNull(parsed.launchBounds("k"))
+    }
+
+    @Test
     fun `expression evaluator handles arithmetic and unknown names`() {
         val constants = mapOf("BLOCK" to 256L)
         assertEquals(512L, CudaLaunchFacts.evaluate("BLOCK * 2", constants))

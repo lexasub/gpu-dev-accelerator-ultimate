@@ -90,7 +90,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
     </extensionPoints>
 
     <extensions defaultExtensionNs="com.jakubjirak.gpudev.ultimate">
-        <profilerReportProvider implementation="com.jakubjirak.gpudev.profilerui.CoreDiffReportProvider"/>
+        <profilerReportProvider implementation="com.gpudev.profilerui.CoreDiffReportProvider"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij">
@@ -154,7 +154,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
 
         <!-- GPU Profiler -->
         <toolWindow id="GPU Profiler" anchor="right"
-                    factoryClass="com.jakubjirak.gpudev.profilerui.ProfilerToolWindowFactory"/>
+                    factoryClass="com.gpudev.profilerui.ProfilerToolWindowFactory"/>
 
         <!-- Settings -->
         <applicationConfigurable parentId="tools"
@@ -203,6 +203,14 @@ Every feature is backed by a real tool integration or deterministic analysis —
                         level="WARNING"
                         implementationClass="com.gpudev.accelerator.inspections.CudaSharedMemoryInspection"/>
 
+        <localInspection language="CUDA" shortName="CudaLaunchBounds"
+                        bundle="messages.GPUDevBundle"
+                        key="inspection.cuda.launch.bounds"
+                        groupName="CUDA"
+                        enabledByDefault="true"
+                        level="WARNING"
+                        implementationClass="com.gpudev.accelerator.inspections.CudaLaunchBoundsInspection"/>
+
         <!-- Occupancy estimate at kernel launch sites -->
         <codeInsight.declarativeInlayProviderFactory
                 implementation="com.gpudev.accelerator.editor.CudaOccupancyInlayHintsProviderFactory"/>
@@ -211,7 +219,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <notificationGroup id="GPU Dev Accelerator" displayType="BALLOON"/>
         <notificationGroup id="GPU Dev Accelerator Ultimate Feedback" displayType="BALLOON"/>
         <projectActivity implementation="com.gpudev.accelerator.feedback.FeedbackNotifier"/>
-        <projectActivity implementation="com.jakubjirak.gpudev.profilerui.ProfilerAnnotationStartup"/>
+        <projectActivity implementation="com.gpudev.profilerui.ProfilerAnnotationStartup"/>
     </extensions>
 
     <actions>
@@ -289,19 +297,19 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <group id="GPUDev.ProfilerMenu" text="GPU Profiler" description="Imported NCU and NSYS reports">
             <add-to-group group-id="MainMenu" anchor="before" relative-to-action="HelpMenu"/>
             <action id="GPUDev.ProfilerUi.OpenNcuReport"
-                    class="com.jakubjirak.gpudev.profilerui.OpenNcuReportAction"
+                    class="com.gpudev.profilerui.action.OpenNcuReportAction"
                     text="Open NCU Report" description="Import an existing Nsight Compute report"/>
             <action id="GPUDev.ProfilerUi.OpenNsysReport"
-                    class="com.jakubjirak.gpudev.profilerui.OpenNsysReportAction"
+                    class="com.gpudev.profilerui.action.OpenNsysReportAction"
                     text="Open NSYS Timeline" description="Import an existing Nsight Systems report"/>
             <action id="GPUDev.ProfilerUi.ClearAnnotations"
-                    class="com.jakubjirak.gpudev.profilerui.ClearProfilerAnnotationsAction"
+                    class="com.gpudev.profilerui.action.ClearProfilerAnnotationsAction"
                     text="Clear Profiler Annotations" description="Clear mapped NCU metrics and source annotations"/>
             <action id="GPUDev.ProfilerUi.ExportAnnotations"
-                    class="com.jakubjirak.gpudev.profilerui.ExportProfilerAnnotationsAction"
+                    class="com.gpudev.profilerui.action.ExportProfilerAnnotationsAction"
                     text="Export Profiler Annotations…" description="Export mapped profiler annotations to CSV or Markdown"/>
             <action id="GPUDev.ProfilerUi.ShowAssemblyForLine"
-                    class="com.jakubjirak.gpudev.profilerui.ShowAssemblyForLineAction"
+                    class="com.gpudev.profilerui.action.ShowAssemblyForLineAction"
                     text="Show Assembly for This Line (Profiler)"
                     description="Open or navigate the assembly comparison to the PTX/SASS lines mapped to the current source line">
                 <add-to-group group-id="EditorPopupMenu" anchor="last"/>

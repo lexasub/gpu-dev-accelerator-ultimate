@@ -105,6 +105,76 @@ object CudaLaunchValidationLogic {
         return findings
     }
 
+    /**
+     * Findings against a kernel's own `__launch_bounds__`:
+     *  - a launch whose block is larger than the declared `maxThreadsPerBlock` would be rejected
+     *    at launch time (WARNING), at the block-dimension expression;
+     *  - with a `ptxas` capture, a register count above the budget implied by
+     *    `__launch_bounds__(maxThreadsPerBlock, minBlocksPerSm)` means the declared blocks per SM
+     *    cannot fit (WEAK_WARNING), at the declaration.
+     *
+     * Silent whenever the launch dimensions, the bounds, or the register count are not known;
+     * no number is inferred. A declaration so large that the implied budget is below one
+     * register (`maxThreads * minBlocks > registersPerSm`) is not reported here — the budget
+     * formula has no meaningful per-thread value at that point.
+     */
+    fun launchBoundsFindings(
+        parsed: CudaLaunchFacts.Parsed,
+        device: OccupancyCalculator.DeviceSpec,
+        archLabel: String?,
+        usages: Map<String, PtxasResourceUsage.KernelUsage> = emptyMap()
+    ): List<Finding> = launchSizeFindings(parsed) + registerBudgetFindings(parsed, device, archLabel, usages)
+
+    @Suppress("LoopWithTooManyJumpStatements")
+    private fun launchSizeFindings(parsed: CudaLaunchFacts.Parsed): List<Finding> {
+        val findings = mutableListOf<Finding>()
+        for (launch in parsed.launches) {
+            val threads = launch.blockThreads ?: continue
+            val range = launch.blockExprRange ?: continue
+            val kernelName = launch.kernelName ?: continue
+            val bounds = parsed.launchBounds(kernelName) ?: continue
+            if (threads <= bounds.maxThreadsPerBlock) continue
+            findings.add(
+                Finding(
+                    startOffset = range.first,
+                    endOffset = range.last + 1,
+                    message = "$threads threads/block exceeds __launch_bounds__(" +
+                        "${bounds.maxThreadsPerBlock}) of kernel '$kernelName'; the launch would fail",
+                    severity = Severity.WARNING
+                )
+            )
+        }
+        return findings
+    }
+
+    @Suppress("LoopWithTooManyJumpStatements")
+    private fun registerBudgetFindings(
+        parsed: CudaLaunchFacts.Parsed,
+        device: OccupancyCalculator.DeviceSpec,
+        archLabel: String?,
+        usages: Map<String, PtxasResourceUsage.KernelUsage>
+    ): List<Finding> {
+        val findings = mutableListOf<Finding>()
+        for (kernel in parsed.kernels) {
+            val bounds = parsed.launchBounds(kernel.name) ?: continue
+            val minBlocks = bounds.minBlocksPerSm ?: continue
+            val registers = usages[kernel.name]?.registersPerThread?.takeIf { it > 0 } ?: continue
+            val budget = device.registersPerSm / (bounds.maxThreadsPerBlock * minBlocks)
+            if (budget !in 1 until registers) continue
+            findings.add(
+                Finding(
+                    startOffset = bounds.range.first,
+                    endOffset = bounds.range.last + 1,
+                    message = "Kernel '${kernel.name}' uses $registers regs/thread (ptxas), over the " +
+                        "$budget implied by __launch_bounds__(${bounds.maxThreadsPerBlock}, $minBlocks) " +
+                        "(${device.registersPerSm} regs/SM${archSuffix(archLabel)})",
+                    severity = Severity.WEAK_WARNING
+                )
+            )
+        }
+        return findings
+    }
+
     private fun measuredSharedMemoryFindings(
         parsed: CudaLaunchFacts.Parsed,
         kernel: CudaLaunchFacts.Kernel,

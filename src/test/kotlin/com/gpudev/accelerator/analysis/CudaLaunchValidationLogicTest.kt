@@ -24,6 +24,12 @@ class CudaLaunchValidationLogicTest {
         arch: String? = "sm_86"
     ) = CudaLaunchValidationLogic.sharedMemoryFindings(CudaLaunchFacts.parse(text), cc86, arch, usages)
 
+    private fun boundsFindings(
+        text: String,
+        usages: Map<String, PtxasResourceUsage.KernelUsage> = emptyMap(),
+        arch: String? = "sm_86"
+    ) = CudaLaunchValidationLogic.launchBoundsFindings(CudaLaunchFacts.parse(text), cc86, arch, usages)
+
     private fun usage(name: String, registers: Int, staticSharedBytes: Long) =
         PtxasResourceUsage.KernelUsage(
             functionName = "_Z1${name}Pf",
@@ -167,5 +173,126 @@ class CudaLaunchValidationLogicTest {
         """.trimIndent()
 
         assertTrue(measuredFindings(text, mapOf("tile" to usage("tile", 24, 4096))).isEmpty())
+    }
+
+    @Test
+    fun `launch larger than the declared maxThreads is a warning at the block size`() {
+        val text = """
+            __global__ void __launch_bounds__(256) k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, 512>>>(nullptr); }
+        """.trimIndent()
+
+        val finding = boundsFindings(text).single()
+
+        assertEquals(CudaLaunchValidationLogic.Severity.WARNING, finding.severity)
+        assertEquals("512", text.substring(finding.startOffset, finding.endOffset))
+        assertEquals(
+            "512 threads/block exceeds __launch_bounds__(256) of kernel 'k'; the launch would fail",
+            finding.message
+        )
+    }
+
+    @Test
+    fun `launch within the declared maxThreads is not reported`() {
+        val text = """
+            __global__ void __launch_bounds__(256) k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, 256>>>(nullptr); k<<<1, dim3(16, 16)>>>(nullptr); }
+        """.trimIndent()
+
+        assertTrue(boundsFindings(text).isEmpty())
+    }
+
+    @Test
+    fun `every over-sized launch of the same kernel is flagged`() {
+        val text = """
+            __global__ void __launch_bounds__(128) k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, 256>>>(nullptr); k<<<1, 1024>>>(nullptr); }
+        """.trimIndent()
+
+        val findings = boundsFindings(text)
+        assertEquals(listOf("256", "1024"), findings.map { text.substring(it.startOffset, it.endOffset) })
+    }
+
+    @Test
+    fun `launch bounds from a define are constant-folded`() {
+        val text = """
+            #define BLOCK 256
+            #define BLOCKS 2
+            __global__ void __launch_bounds__(BLOCK, BLOCKS) k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, BLOCK * 2>>>(nullptr); }
+        """.trimIndent()
+
+        val finding = boundsFindings(text).single()
+
+        assertEquals(CudaLaunchValidationLogic.Severity.WARNING, finding.severity)
+        assertTrue(finding.message.contains("512 threads/block exceeds __launch_bounds__(256)"))
+    }
+
+    @Test
+    fun `runtime launch size and unknown bounds stay silent`() {
+        val runtimeLaunch = """
+            __global__ void __launch_bounds__(256) k(float* a) { a[0] = 1.0f; }
+            void run(int threads) { k<<<1, threads>>>(nullptr); }
+        """.trimIndent()
+        assertTrue(boundsFindings(runtimeLaunch).isEmpty())
+
+        val unknownBounds = """
+            __global__ void __launch_bounds__(MAX_THREADS) k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, 512>>>(nullptr); }
+        """.trimIndent()
+        assertTrue(boundsFindings(unknownBounds).isEmpty())
+    }
+
+    @Test
+    fun `measured registers over the launch-bounds budget is a weak warning`() {
+        // 65536 / (256 * 2) = 128 registers per thread; ptxas measured 130.
+        val text = """
+            __global__ void __launch_bounds__(256, 2) k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, 256>>>(nullptr); }
+        """.trimIndent()
+
+        val finding = boundsFindings(text, mapOf("k" to usage("k", 130, 0))).single()
+
+        assertEquals(CudaLaunchValidationLogic.Severity.WEAK_WARNING, finding.severity)
+        assertEquals("__launch_bounds__", text.substring(finding.startOffset, finding.endOffset))
+        assertTrue(finding.message.contains("130 regs/thread (ptxas)"))
+        assertTrue(finding.message.contains("128 implied by __launch_bounds__(256, 2)"))
+        assertTrue(finding.message.contains("65536 regs/SM on sm_86"))
+    }
+
+    @Test
+    fun `measured registers at or under the launch-bounds budget are not reported`() {
+        val text = """
+            __global__ void __launch_bounds__(256, 2) k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, 256>>>(nullptr); }
+        """.trimIndent()
+
+        assertTrue(boundsFindings(text, mapOf("k" to usage("k", 128, 0))).isEmpty())
+        assertTrue(boundsFindings(text, mapOf("k" to usage("k", 64, 0))).isEmpty())
+    }
+
+    @Test
+    fun `the register budget needs both a two-argument bound and a ptxas capture`() {
+        val oneArgument = """
+            __global__ void __launch_bounds__(256) k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, 256>>>(nullptr); }
+        """.trimIndent()
+        assertTrue(boundsFindings(oneArgument, mapOf("k" to usage("k", 255, 0))).isEmpty())
+
+        val noCapture = """
+            __global__ void __launch_bounds__(256, 2) k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, 256>>>(nullptr); }
+        """.trimIndent()
+        assertTrue(boundsFindings(noCapture).isEmpty())
+    }
+
+    @Test
+    fun `a kernel without launch bounds is never reported`() {
+        val text = """
+            __global__ void k(float* a) { a[0] = 1.0f; }
+            void run() { k<<<1, 1024>>>(nullptr); }
+        """.trimIndent()
+
+        assertTrue(boundsFindings(text, mapOf("k" to usage("k", 255, 0))).isEmpty())
     }
 }

@@ -64,6 +64,17 @@ object CudaLaunchFacts {
         val firstDeclarationOffset: Int?
     )
 
+    /**
+     * Constant-evaluated `__launch_bounds__(maxThreadsPerBlock[, minBlocksPerSm])` of one kernel.
+     * [minBlocksPerSm] is `null` for the one-argument form; [range] is the absolute range of the
+     * `__launch_bounds__` token, so findings can point at the declaration.
+     */
+    data class LaunchBounds(
+        val maxThreadsPerBlock: Int,
+        val minBlocksPerSm: Int?,
+        val range: IntRange
+    )
+
     /** A parsed CUDA file: launches, kernels, and the constant table they resolve against. */
     class Parsed internal constructor(
         val text: String,
@@ -123,6 +134,34 @@ object CudaLaunchFacts {
         }
 
         /**
+         * Constant `__launch_bounds__` of [kernelName], or `null` when the kernel has none or the
+         * arguments do not resolve to integers. The one-argument form yields a `null`
+         * [LaunchBounds.minBlocksPerSm]; a third (cluster) argument is ignored.
+         */
+        @Suppress("ReturnCount")
+        fun launchBounds(kernelName: String?): LaunchBounds? {
+            val kernel = findKernel(kernelName) ?: return null
+            val signature = text.substring(kernel.signatureStart, kernel.bodyStart)
+            val bounds = LAUNCH_BOUNDS.find(signature) ?: return null
+            val args = splitTopLevel(bounds.groupValues[1]).map { it.trim() }
+            val maxThreads = args.getOrNull(0)
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { evaluate(it, constants) }
+                ?.takeIf { it in 1..Int.MAX_VALUE.toLong() }
+                ?: return null
+            val minBlocks = args.getOrNull(1)
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { evaluate(it, constants) }
+                ?.takeIf { it in 1..Int.MAX_VALUE.toLong() }
+            val start = kernel.signatureStart + bounds.range.first
+            return LaunchBounds(
+                maxThreadsPerBlock = maxThreads.toInt(),
+                minBlocksPerSm = minBlocks?.toInt(),
+                range = start until start + LAUNCH_BOUNDS_KEYWORD.length
+            )
+        }
+
+        /**
          * Registers per thread implied by `__launch_bounds__(maxThreadsPerBlock, minBlocksPerSm)`.
          * The compiler keeps the kernel within this budget (spilling if needed), so it is a real
          * register allocation bound rather than a guess. `null` when the kernel has no
@@ -130,13 +169,9 @@ object CudaLaunchFacts {
          */
         @Suppress("ReturnCount")
         fun registerBudget(kernelName: String?, device: OccupancyCalculator.DeviceSpec): Int? {
-            val kernel = findKernel(kernelName) ?: return null
-            val signature = text.substring(kernel.signatureStart, kernel.bodyStart)
-            val bounds = LAUNCH_BOUNDS.find(signature) ?: return null
-            val maxThreads = bounds.groupValues[1].toIntOrNull() ?: return null
-            val minBlocks = bounds.groupValues[2].toIntOrNull() ?: return null
-            if (maxThreads <= 0 || minBlocks <= 0) return null
-            val registers = device.registersPerSm / (maxThreads * minBlocks)
+            val bounds = launchBounds(kernelName) ?: return null
+            val minBlocks = bounds.minBlocksPerSm ?: return null
+            val registers = device.registersPerSm / (bounds.maxThreadsPerBlock * minBlocks)
             return registers.takeIf { it in 1..255 }
         }
 
@@ -191,7 +226,8 @@ object CudaLaunchFacts {
         }
     }
 
-    private val LAUNCH_BOUNDS = Regex("""__launch_bounds__\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)""")
+    private const val LAUNCH_BOUNDS_KEYWORD = "__launch_bounds__"
+    private val LAUNCH_BOUNDS = Regex("""__launch_bounds__\s*\(([^)]*)\)""")
     private val EXTERN = Regex("""\bextern\b""")
     private val DEFINE = Regex("""(?m)^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)[ \t]+([^\n\\]+)$""")
     private val CONST = Regex(
