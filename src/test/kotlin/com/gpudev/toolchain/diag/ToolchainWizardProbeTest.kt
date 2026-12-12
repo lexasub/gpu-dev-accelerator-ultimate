@@ -10,6 +10,7 @@ import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -118,6 +119,54 @@ class ToolchainWizardProbeTest {
         )
 
         assertEquals(listOf("nvcc"), outcome.missingRequired.map { it.name })
+    }
+
+    @Test
+    fun `a Vulkan outcome renders CUDA tools as N-A and requires only a shader compiler`() {
+        val outcome = WizardProbeOutcome(
+            connected = true,
+            detail = "Connected to the local machine",
+            probes = listOf(
+                ToolProbe("glslc", true, "/usr/bin/glslc", "2026.4", null),
+                ToolProbe("spirv-dis", false, "/usr/bin/spirv-dis", "2026.4", null)
+            ),
+            notApplicable = listOf("nvcc (CUDA tools do not apply)", "ncu (CUDA tools do not apply)")
+        )
+
+        val text = ToolchainWizardProbe.summarize(outcome)
+
+        assertTrue(text.contains("Not applicable"))
+        assertTrue(text.contains("N/A  nvcc"))
+        assertTrue(outcome.missingRequired.isEmpty())
+        assertTrue(text.contains("OK   glslc"))
+    }
+
+    @Test
+    fun `a missing shader compiler is the only required miss on a Vulkan profile`() {
+        val outcome = WizardProbeOutcome(
+            connected = true,
+            detail = "Connected",
+            probes = listOf(
+                ToolProbe("shader compiler", true, null, null, "not found — install the Vulkan SDK"),
+                ToolProbe("spirv-dis", false, null, null, "not found (optional)")
+            )
+        )
+
+        assertEquals(listOf("shader compiler"), outcome.missingRequired.map { it.name })
+    }
+
+    @Test
+    fun `a CUDA summary has no N-A section`() {
+        val outcome = WizardProbeOutcome(
+            connected = true,
+            detail = "Connected",
+            probes = listOf(ToolProbe("nvcc", true, "/usr/bin/nvcc", "12.4", null))
+        )
+
+        val text = ToolchainWizardProbe.summarize(outcome)
+
+        assertFalse(text.contains("Not applicable"))
+        assertFalse(text.contains("N/A"))
     }
 
     private fun local(): ToolchainProfile =

@@ -57,6 +57,7 @@ internal class ToolchainProfileEditor {
     private val idLabel = JBLabel()
     private val nameField = JBTextField()
     private val kindCombo = ComboBox(ToolchainKind.values())
+    private val flavorCombo = ComboBox(ToolchainFlavor.values())
 
     private val nvccField = executableField("nvcc")
     private val sanitizerField = executableField("compute-sanitizer")
@@ -67,6 +68,15 @@ internal class ToolchainProfileEditor {
     private val cudaGdbField = executableField("cuda-gdb")
     private val cudaRootField = folderField("CUDA toolkit root")
     private val cudaDerivationLabel = JBLabel()
+    private val vulkanSdkField = folderField("Vulkan SDK root")
+    private val glslcField = executableField("glslc")
+    private val glslangField = executableField("glslangValidator")
+    private val spirvDisField = executableField("spirv-dis")
+    private val spirvValField = executableField("spirv-val")
+    private val vulkanInfoField = executableField("vulkaninfo")
+    private val renderdocField = executableField("renderdoccmd")
+    private var cudaSection: JComponent? = null
+    private var vulkanSection: JComponent? = null
     private val archField = JBTextField()
     private val detectArchButton = JButton("Detect…")
     private val cancelArchButton = JButton("Cancel")
@@ -99,9 +109,11 @@ internal class ToolchainProfileEditor {
 
     init {
         kindCombo.renderer = enumRenderer { it.label }
+        flavorCombo.renderer = enumRenderer { it.label }
         mappingModeCombo.renderer = enumRenderer { it.label }
         presetCombo.renderer = enumRenderer { it.label }
         kindCombo.addActionListener { updateEnablement() }
+        flavorCombo.addActionListener { updateEnablement() }
         mappingModeCombo.addActionListener { updateEnablement() }
 
         idLabel.font = JBUI.Fonts.label()
@@ -171,6 +183,7 @@ internal class ToolchainProfileEditor {
         idLabel.text = profile.id
         nameField.text = profile.name
         kindCombo.selectedItem = profile.kind
+        flavorCombo.selectedItem = profile.flavor
         nvccField.text = profile.nvccPath
         sanitizerField.text = profile.sanitizerPath
         ncuField.text = profile.ncuPath
@@ -179,6 +192,13 @@ internal class ToolchainProfileEditor {
         nvidiaSmiField.text = profile.nvidiaSmiPath
         cudaGdbField.text = profile.cudaGdbPath
         cudaRootField.text = profile.cudaRoot
+        vulkanSdkField.text = profile.vulkanSdk
+        glslcField.text = profile.glslcPath
+        glslangField.text = profile.glslangValidatorPath
+        spirvDisField.text = profile.spirvDisPath
+        spirvValField.text = profile.spirvValPath
+        vulkanInfoField.text = profile.vulkanInfoPath
+        renderdocField.text = profile.renderdocPath
         environmentField.text = profile.environment.joinToString("\n")
         archField.text = profile.gpuArch
         flagsField.text = profile.extraNvccFlags
@@ -206,6 +226,7 @@ internal class ToolchainProfileEditor {
     fun save(profile: ToolchainProfile) {
         profile.name = nameField.text.trim()
         profile.kind = selectedKind()
+        profile.flavor = selectedFlavor()
         profile.nvccPath = nvccField.text.trim()
         profile.sanitizerPath = sanitizerField.text.trim()
         profile.ncuPath = ncuField.text.trim()
@@ -214,6 +235,13 @@ internal class ToolchainProfileEditor {
         profile.nvidiaSmiPath = nvidiaSmiField.text.trim()
         profile.cudaGdbPath = cudaGdbField.text.trim()
         profile.cudaRoot = cudaRootField.text.trim()
+        profile.vulkanSdk = vulkanSdkField.text.trim()
+        profile.glslcPath = glslcField.text.trim()
+        profile.glslangValidatorPath = glslangField.text.trim()
+        profile.spirvDisPath = spirvDisField.text.trim()
+        profile.spirvValPath = spirvValField.text.trim()
+        profile.vulkanInfoPath = vulkanInfoField.text.trim()
+        profile.renderdocPath = renderdocField.text.trim()
         profile.environment = EnvironmentVariables.normalize(environmentField.text.lineSequence().toList())
             .toMutableList()
         profile.gpuArch = archField.text.trim()
@@ -297,6 +325,8 @@ internal class ToolchainProfileEditor {
     private fun updateEnablement() {
         val remote = selectedKind() != ToolchainKind.LOCAL
         val prefix = remote && mappingModeCombo.selectedItem == PathMappingMode.PREFIX_PAIR
+        cudaSection?.isVisible = selectedFlavor().usesCuda
+        vulkanSection?.isVisible = selectedFlavor().usesVulkan
         listOf(
             hostField, portSpinner, userField, targetField, identityFileField,
             extraSshOptionsField, connectTimeoutSpinner, transferFilesCheckBox
@@ -307,6 +337,9 @@ internal class ToolchainProfileEditor {
 
     private fun selectedKind(): ToolchainKind =
         kindCombo.selectedItem as? ToolchainKind ?: ToolchainKind.LOCAL
+
+    private fun selectedFlavor(): ToolchainFlavor =
+        flavorCombo.selectedItem as? ToolchainFlavor ?: ToolchainFlavor.CUDA
 
     /**
      * Asks the edited profile's machine (not the active one) for its compute capability.
@@ -533,14 +566,46 @@ internal class ToolchainProfileEditor {
             .addToRight(detectArchButton)
             .addToRight(cancelArchButton)
 
-    private fun build(): JComponent = FormBuilder.createFormBuilder()
-        .addLabeledComponent("Profile id:", idLabel)
-        .addLabeledComponent("Name:", nameField)
-        .addLabeledComponent("Kind:", kindCombo)
+    private fun build(): JComponent {
+        cudaSection = cudaSectionPanel()
+        vulkanSection = vulkanSectionPanel()
+        return FormBuilder.createFormBuilder()
+            .addLabeledComponent("Profile id:", idLabel)
+            .addLabeledComponent("Name:", nameField)
+            .addLabeledComponent("Kind:", kindCombo)
+            .addLabeledComponent("Flavor:", flavorCombo)
+            .addComponent(cudaSection!!)
+            .addComponent(vulkanSection!!)
+            .addComponent(TitledSeparator("Environment"))
+            .addLabeledComponent(
+                "KEY=value per line:",
+                JBScrollPane(environmentField).apply { preferredSize = Dimension(320, 90) }
+            )
+            .addComponentToRightColumn(environmentStatusLabel)
+            .addLabeledComponent("Tool timeout (seconds):", toolTimeoutSpinner)
+            .addComponent(transferFilesCheckBox)
+            .addComponent(TitledSeparator("Remote SSH"))
+            .addLabeledComponent("Host:", hostField)
+            .addLabeledComponent("Port:", portSpinner)
+            .addLabeledComponent("User:", userField)
+            .addLabeledComponent("Remote working root (Plugin SSH):", targetField)
+            .addLabeledComponent("Identity file:", identityFileField)
+            .addLabeledComponent("Extra ssh options:", extraSshOptionsField)
+            .addLabeledComponent("Connect timeout (seconds):", connectTimeoutSpinner)
+            .addComponent(TitledSeparator("Path mapping"))
+            .addLabeledComponent("Mode:", mappingModeCombo)
+            .addLabeledComponent("Local root:", localRootField)
+            .addLabeledComponent("Remote root:", remoteRootField)
+            .addComponent(caseSensitiveCheckBox)
+            .addComponentFillVertically(JPanel(), 0)
+            .panel
+    }
+
+    private fun cudaSectionPanel(): JComponent = FormBuilder.createFormBuilder()
         .addComponent(TitledSeparator("CUDA toolkit"))
         .addLabeledComponent("Toolkit root (empty = per-tool paths):", cudaRootField)
         .addComponentToRightColumn(cudaDerivationLabel)
-        .addComponent(TitledSeparator("Tool executables"))
+        .addComponent(TitledSeparator("CUDA tool executables"))
         .addLabeledComponent("nvcc path (empty = PATH):", nvccField)
         .addLabeledComponent("compute-sanitizer path:", sanitizerField)
         .addLabeledComponent("Nsight Compute (ncu) path:", ncuField)
@@ -553,28 +618,17 @@ internal class ToolchainProfileEditor {
         .addComponentToRightColumn(archCommandArea)
         .addLabeledComponent("Build preset:", presetCombo)
         .addLabeledComponent("Extra nvcc flags:", flagsField)
-        .addComponent(TitledSeparator("Environment"))
-        .addLabeledComponent(
-            "KEY=value per line:",
-            JBScrollPane(environmentField).apply { preferredSize = Dimension(320, 90) }
-        )
-        .addComponentToRightColumn(environmentStatusLabel)
-        .addLabeledComponent("Tool timeout (seconds):", toolTimeoutSpinner)
-        .addComponent(transferFilesCheckBox)
-        .addComponent(TitledSeparator("Remote SSH"))
-        .addLabeledComponent("Host:", hostField)
-        .addLabeledComponent("Port:", portSpinner)
-        .addLabeledComponent("User:", userField)
-        .addLabeledComponent("Remote working root (Plugin SSH):", targetField)
-        .addLabeledComponent("Identity file:", identityFileField)
-        .addLabeledComponent("Extra ssh options:", extraSshOptionsField)
-        .addLabeledComponent("Connect timeout (seconds):", connectTimeoutSpinner)
-        .addComponent(TitledSeparator("Path mapping"))
-        .addLabeledComponent("Mode:", mappingModeCombo)
-        .addLabeledComponent("Local root:", localRootField)
-        .addLabeledComponent("Remote root:", remoteRootField)
-        .addComponent(caseSensitiveCheckBox)
-        .addComponentFillVertically(JPanel(), 0)
+        .panel
+
+    private fun vulkanSectionPanel(): JComponent = FormBuilder.createFormBuilder()
+        .addComponent(TitledSeparator("Vulkan / SPIR-V"))
+        .addLabeledComponent("SDK root (empty = per-tool paths):", vulkanSdkField)
+        .addLabeledComponent("glslc path (empty = PATH):", glslcField)
+        .addLabeledComponent("glslangValidator path:", glslangField)
+        .addLabeledComponent("spirv-dis path:", spirvDisField)
+        .addLabeledComponent("spirv-val path:", spirvValField)
+        .addLabeledComponent("vulkaninfo path:", vulkanInfoField)
+        .addLabeledComponent("renderdoccmd path:", renderdocField)
         .panel
 
     private fun executableField(title: String): TextFieldWithBrowseButton =

@@ -7,6 +7,7 @@ package com.gpudev.toolchain.diag
 import com.gpudev.toolchain.nvcc.CudaTool
 import com.gpudev.toolchain.nvcc.CudaToolkitPaths
 import com.gpudev.toolchain.settings.ToolchainKind
+import com.gpudev.toolchain.settings.ToolchainFlavor
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.ssh.SshCommandLine
 
@@ -34,7 +35,7 @@ internal object ProbeCommandPreview {
     fun wizard(profile: ToolchainProfile): ProbeCommand? = when (profile.kind) {
         ToolchainKind.LOCAL -> ProbeCommand(
             "Runs on this machine (no ssh)",
-            "nvcc --version, then nvidia-smi --query-gpu=…"
+            localProbeSummary(profile)
         )
         ToolchainKind.CLION_SSH_DEFAULT -> ProbeCommand(
             "CLion's default SSH toolchain",
@@ -66,6 +67,12 @@ internal object ProbeCommandPreview {
 
     private fun nvidiaSmi(effectivePath: String): String =
         effectivePath.ifBlank { "nvidia-smi" }
+
+    private fun localProbeSummary(profile: ToolchainProfile): String = when (profile.flavor) {
+        ToolchainFlavor.CUDA -> "nvcc --version, then nvidia-smi --query-gpu=…"
+        ToolchainFlavor.VULKAN -> "glslc --version (or glslangValidator --version), then spirv-dis --version"
+        ToolchainFlavor.BOTH -> "nvcc --version, glslc --version, then nvidia-smi --query-gpu=…"
+    }
 
     /**
      * The exact local `ssh … '<remote command>'` invocation the transport will start, or `null`

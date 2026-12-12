@@ -8,6 +8,7 @@ import com.gpudev.toolchain.diag.ProbeBudget
 import com.gpudev.toolchain.diag.ProbeCommandPreview
 import com.gpudev.toolchain.diag.WizardProbeOutcome
 import com.gpudev.toolchain.nvcc.CudaToolkitPaths
+import com.gpudev.toolchain.vulkan.VulkanToolkitPaths
 import com.gpudev.toolchain.diag.ToolchainWizardProbe
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.Logger
@@ -71,6 +72,8 @@ internal class ToolchainWizard(
     private val stepLabel = JBLabel()
 
     private val kindButtons = linkedMapOf<ToolchainKind, JRadioButton>()
+    private val flavorCombo = ComboBox(ToolchainFlavor.values())
+    private val flavorHint = JBLabel()
 
     private val hostField = JBTextField()
     private val portSpinner = JSpinner(SpinnerNumberModel(22, 1, 65535, 1))
@@ -105,6 +108,15 @@ internal class ToolchainWizard(
     private val cudaGdbField = JBTextField()
     private val nvidiaSmiField = JBTextField()
     private val cudaRootField = folderField("CUDA toolkit root")
+    private val vulkanSdkField = folderField("Vulkan SDK root")
+    private val glslcField = JBTextField()
+    private val glslangField = JBTextField()
+    private val spirvDisField = JBTextField()
+    private val spirvValField = JBTextField()
+    private val vulkanInfoField = JBTextField()
+    private val renderdocField = JBTextField()
+    private var cudaSection: JComponent? = null
+    private var vulkanSection: JComponent? = null
     private val warningLabel = JBLabel()
 
     private val nameField = JBTextField()
@@ -218,6 +230,12 @@ internal class ToolchainWizard(
             builder.addComponent(radio)
             builder.addComponent(indented(htmlLabel(location.description, WIDTH), INDENT))
         }
+        builder.addComponent(TitledSeparator("Toolchain flavor"))
+        flavorCombo.renderer = enumRenderer { it.label }
+        flavorCombo.addActionListener { if (!applyingUi) onFlavorChanged() }
+        flavorHint.font = JBUI.Fonts.smallFont()
+        builder.addComponent(flavorCombo)
+        builder.addComponent(flavorHint)
         builder.addComponent(TitledSeparator())
         builder.addComponent(htmlLabel(ToolchainWizardLogic.TRANSFER_NOTE, WIDTH))
         builder.addComponentFillVertically(JPanel(), 0)
@@ -305,10 +323,8 @@ internal class ToolchainWizard(
         val archRow = JBUI.Panels.simplePanel(8, 0)
             .addToCenter(archField)
             .addToRight(chooseArchButton)
-        return FormBuilder.createFormBuilder()
-            .addComponent(JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply { add(detectButton) })
-            .addComponent(JBScrollPane(detectionArea).apply { preferredSize = Dimension(WIDTH, 170) })
-            .addComponent(TitledSeparator("Detected values (all editable)"))
+        cudaSection = FormBuilder.createFormBuilder()
+            .addComponent(TitledSeparator("CUDA"))
             .addLabeledComponent("GPU architecture (-arch):", archRow)
             .addComponentToRightColumn(archHintLabel)
             .addLabeledComponent("nvcc path:", nvccField)
@@ -318,10 +334,27 @@ internal class ToolchainWizard(
             .addLabeledComponent("cuda-gdb path:", cudaGdbField)
             .addLabeledComponent("nvidia-smi path:", nvidiaSmiField)
             .addLabeledComponent("CUDA toolkit root:", cudaRootField)
+            .panel
+        vulkanSection = FormBuilder.createFormBuilder()
+            .addComponent(TitledSeparator("Vulkan / SPIR-V"))
+            .addLabeledComponent("glslc path:", glslcField)
+            .addLabeledComponent("glslangValidator path:", glslangField)
+            .addLabeledComponent("spirv-dis path:", spirvDisField)
+            .addLabeledComponent("spirv-val path:", spirvValField)
+            .addLabeledComponent("vulkaninfo path:", vulkanInfoField)
+            .addLabeledComponent("renderdoccmd path:", renderdocField)
+            .addLabeledComponent("Vulkan SDK root:", vulkanSdkField)
+            .panel
+        return FormBuilder.createFormBuilder()
+            .addComponent(JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply { add(detectButton) })
+            .addComponent(JBScrollPane(detectionArea).apply { preferredSize = Dimension(WIDTH, 170) })
+            .addComponent(TitledSeparator("Detected values (all editable)"))
+            .addComponent(cudaSection!!)
+            .addComponent(vulkanSection!!)
             .addComponent(warningLabel)
             .addComponent(htmlLabel(
-                "Empty tool paths resolve from PATH on the target. A toolkit root fills them as " +
-                    "<root>/bin/<tool> when they are blank; explicit paths always win. Detected " +
+                "Empty tool paths resolve from PATH on the target. A toolkit or SDK root fills them " +
+                    "as <root>/bin/<tool> when they are blank; explicit paths always win. Detected " +
                     "values are only prefilled into empty fields and never override what you typed.",
                 WIDTH
             ))
@@ -367,7 +400,10 @@ internal class ToolchainWizard(
         backAction.isEnabled = index > 0
         setErrorText(null)
         when (step) {
-            WizardStep.LOCATION -> updateKindSelection()
+            WizardStep.LOCATION -> {
+                updateKindSelection()
+                updateFlavorVisibility()
+            }
             WizardStep.CONNECTION -> {
                 loadConnectionFields()
                 updateEnablement()
@@ -414,14 +450,32 @@ internal class ToolchainWizard(
     private fun onKindChanged(kind: ToolchainKind) {
         if (applyingUi || profile.kind == kind) return
         ToolchainWizardLogic.applyKind(profile, kind)
+        resetDetection()
+        steps = ToolchainWizardLogic.stepsFor(kind)
+        index = 0
+        showStep()
+        updateEnablement()
+    }
+
+    /** Changing the flavor changes the probe set, so a previous probe result cannot be reused. */
+    private fun onFlavorChanged() {
+        val flavor = flavorCombo.selectedItem as? ToolchainFlavor ?: ToolchainFlavor.CUDA
+        if (applyingUi || profile.flavor == flavor) return
+        ToolchainWizardLogic.applyFlavor(profile, flavor)
+        resetDetection()
+        updateFlavorVisibility()
+        updateFinishSummary()
+    }
+
+    private fun resetDetection() {
         detection = null
         probedKey = null
         archPrompted = false
-        // A different location invalidates an in-flight probe: its late result is dropped.
+        // A different target invalidates an in-flight probe: its late result is dropped.
         if (probe.isRunning) {
             LOG.info(
                 "Probe superseded: generation=${probe.generation}, target='${probe.target}', " +
-                    "reason=location changed"
+                    "reason=flavor or location changed"
             )
         }
         probe = ProbeUiState()
@@ -435,10 +489,6 @@ internal class ToolchainWizard(
         detectionArea.text = NO_PROBE
         warningLabel.text = ""
         archHintLabel.text = ""
-        steps = ToolchainWizardLogic.stepsFor(kind)
-        index = 0
-        showStep()
-        updateEnablement()
     }
 
     private fun onMappingModeChanged() {
@@ -705,10 +755,14 @@ internal class ToolchainWizard(
         loadConnectionFields()
         loadMappingFields()
         loadDetectionFields()
+        applyingUi = true
+        flavorCombo.selectedItem = profile.flavor
+        applyingUi = false
         presetCombo.selectedItem = profile.buildPreset
         presetCombo.renderer = enumRenderer { it.label }
         updatePresetHint()
         updateKindSelection()
+        updateFlavorVisibility()
         updateEnablement()
     }
 
@@ -741,6 +795,13 @@ internal class ToolchainWizard(
         cudaGdbField.text = profile.cudaGdbPath
         nvidiaSmiField.text = profile.nvidiaSmiPath
         cudaRootField.text = profile.cudaRoot
+        vulkanSdkField.text = profile.vulkanSdk
+        glslcField.text = profile.glslcPath
+        glslangField.text = profile.glslangValidatorPath
+        spirvDisField.text = profile.spirvDisPath
+        spirvValField.text = profile.spirvValPath
+        vulkanInfoField.text = profile.vulkanInfoPath
+        renderdocField.text = profile.renderdocPath
     }
 
     private fun fillDetectionFields() {
@@ -751,6 +812,12 @@ internal class ToolchainWizard(
         fillIfBlank(sanitizerField, profile.sanitizerPath)
         fillIfBlank(cudaGdbField, profile.cudaGdbPath)
         fillIfBlank(nvidiaSmiField, profile.nvidiaSmiPath)
+        fillIfBlank(glslcField, profile.glslcPath)
+        fillIfBlank(glslangField, profile.glslangValidatorPath)
+        fillIfBlank(spirvDisField, profile.spirvDisPath)
+        fillIfBlank(spirvValField, profile.spirvValPath)
+        fillIfBlank(vulkanInfoField, profile.vulkanInfoPath)
+        fillIfBlank(renderdocField, profile.renderdocPath)
     }
 
     private fun fillIfBlank(field: JBTextField, value: String) {
@@ -779,6 +846,8 @@ internal class ToolchainWizard(
     private fun syncLocation() {
         val kind = selectedKind()
         if (profile.kind != kind) ToolchainWizardLogic.applyKind(profile, kind)
+        val flavor = flavorCombo.selectedItem as? ToolchainFlavor ?: profile.flavor
+        if (profile.flavor != flavor) ToolchainWizardLogic.applyFlavor(profile, flavor)
         profile.transferRemoteFiles = false
     }
 
@@ -809,6 +878,13 @@ internal class ToolchainWizard(
         profile.cudaGdbPath = cudaGdbField.text.trim()
         profile.nvidiaSmiPath = nvidiaSmiField.text.trim()
         profile.cudaRoot = cudaRootField.text.trim()
+        profile.vulkanSdk = vulkanSdkField.text.trim()
+        profile.glslcPath = glslcField.text.trim()
+        profile.glslangValidatorPath = glslangField.text.trim()
+        profile.spirvDisPath = spirvDisField.text.trim()
+        profile.spirvValPath = spirvValField.text.trim()
+        profile.vulkanInfoPath = vulkanInfoField.text.trim()
+        profile.renderdocPath = renderdocField.text.trim()
     }
 
     private fun syncFinish() {
@@ -854,6 +930,16 @@ internal class ToolchainWizard(
         applyingUi = false
     }
 
+    /** Hides the tool fields that do not apply to the chosen flavor; N/A tools never block Finish. */
+    private fun updateFlavorVisibility() {
+        cudaSection?.isVisible = profile.flavor.usesCuda
+        vulkanSection?.isVisible = profile.flavor.usesVulkan
+        flavorHint.text = html(profile.flavor.description)
+        applyingUi = true
+        flavorCombo.selectedItem = profile.flavor
+        applyingUi = false
+    }
+
     private fun updatePresetHint() {
         val preset = presetCombo.selectedItem as? NvccBuildPreset ?: NvccBuildPreset.DEFAULT
         presetHint.text = html(preset.description)
@@ -893,13 +979,16 @@ internal class ToolchainWizard(
             profile.mapping.mode == PathMappingMode.IDENTITY -> "identity (same paths)"
             else -> "${profile.mapping.localRoot} → ${profile.mapping.remoteRoot}"
         }
-        val arch = profile.gpuArch.ifBlank { "nvcc default" }
-        val toolkit = CudaToolkitPaths.toolkitSummary(profile)
+        val arch = if (profile.flavor.usesCuda) profile.gpuArch.ifBlank { "nvcc default" } else "not used"
+        val toolkit = if (profile.flavor.usesCuda) CudaToolkitPaths.toolkitSummary(profile) else null
+        val vulkan = if (profile.flavor.usesVulkan) VulkanToolkitPaths.sdkSummary(profile) else null
         finishSummary.text = html(
             "Where: $kind${host?.let { " · $it" }.orEmpty()}\n" +
+                "Flavor: ${profile.flavor.label}\n" +
                 "Mapping: $mapping\n" +
                 "Architecture: $arch · Preset: ${profile.buildPreset.label}" +
-                (toolkit?.let { "\nToolkit: $it" } ?: "")
+                (toolkit?.let { "\nToolkit: $it" } ?: "") +
+                (vulkan?.let { "\nVulkan SDK: $it" } ?: "")
         )
     }
 
@@ -946,8 +1035,8 @@ internal class ToolchainWizard(
         kindButtons.entries.firstOrNull { it.value.isSelected }?.key ?: profile.kind
 
     private fun connectionKey(profile: ToolchainProfile): String =
-        "${profile.kind}|${profile.remote.host}|${profile.remote.port}|${profile.remote.user}|" +
-            "${profile.remote.identityFile}|${profile.remote.extraSshOptions}|" +
+        "${profile.flavor}|${profile.kind}|${profile.remote.host}|${profile.remote.port}|" +
+            "${profile.remote.user}|${profile.remote.identityFile}|${profile.remote.extraSshOptions}|" +
             "${profile.remote.connectTimeoutSeconds}|${profile.remote.target}"
 
     // ---------------------------------------------------------------- helpers

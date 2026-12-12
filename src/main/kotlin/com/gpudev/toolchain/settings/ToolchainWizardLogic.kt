@@ -117,6 +117,11 @@ internal object ToolchainWizardLogic {
         }
     }
 
+    /** Records the chosen GPU tool family; the required/optional sets follow from it. */
+    fun applyFlavor(profile: ToolchainProfile, flavor: ToolchainFlavor) {
+        profile.flavor = flavor
+    }
+
     /**
      * Switches the mapping mode. Prefix pairs are prefilled from the project base path, but only
      * while a root is still blank, so a second visit never overwrites what the user typed.
@@ -174,23 +179,7 @@ internal object ToolchainWizardLogic {
         val filled = mutableListOf<String>()
         outcome.probes.forEach { probe ->
             val executable = probe.executable ?: return@forEach
-            when (probe.name) {
-                "nvcc" -> fill(filled, "nvcc path", { profile.nvccPath }, { profile.nvccPath = it }, executable)
-                "ncu" -> fill(filled, "ncu path", { profile.ncuPath }, { profile.ncuPath = it }, executable)
-                "nsys" -> fill(filled, "nsys path", { profile.nsysPath }, { profile.nsysPath = it }, executable)
-                "compute-sanitizer" -> fill(
-                    filled, "compute-sanitizer path",
-                    { profile.sanitizerPath }, { profile.sanitizerPath = it }, executable
-                )
-                "cuda-gdb" -> fill(
-                    filled, "cuda-gdb path",
-                    { profile.cudaGdbPath }, { profile.cudaGdbPath = it }, executable
-                )
-                "nvidia-smi" -> fill(
-                    filled, "nvidia-smi path",
-                    { profile.nvidiaSmiPath }, { profile.nvidiaSmiPath = it }, executable
-                )
-            }
+            applyProbePath(profile, probe.name, executable, filled)
         }
         val arch = archPrefill(outcome.archChoices, profile.gpuArch)
         if (arch != null) {
@@ -202,6 +191,55 @@ internal object ToolchainWizardLogic {
             archNeedsChoice = outcome.archChoices.size > 1 && profile.gpuArch.isBlank(),
             filledPaths = filled
         )
+    }
+
+    private fun applyProbePath(
+        profile: ToolchainProfile,
+        name: String,
+        executable: String,
+        filled: MutableList<String>
+    ) {
+        when (name) {
+            "nvcc" -> fill(filled, "nvcc path", { profile.nvccPath }, { profile.nvccPath = it }, executable)
+            "ncu" -> fill(filled, "ncu path", { profile.ncuPath }, { profile.ncuPath = it }, executable)
+            "nsys" -> fill(filled, "nsys path", { profile.nsysPath }, { profile.nsysPath = it }, executable)
+            "compute-sanitizer" -> fill(
+                filled, "compute-sanitizer path",
+                { profile.sanitizerPath }, { profile.sanitizerPath = it }, executable
+            )
+            "cuda-gdb" -> fill(
+                filled, "cuda-gdb path",
+                { profile.cudaGdbPath }, { profile.cudaGdbPath = it }, executable
+            )
+            "nvidia-smi" -> fill(
+                filled, "nvidia-smi path",
+                { profile.nvidiaSmiPath }, { profile.nvidiaSmiPath = it }, executable
+            )
+            "glslc" -> fill(
+                filled, "glslc path",
+                { profile.glslcPath }, { profile.glslcPath = it }, executable
+            )
+            "glslangValidator", "glslang" -> fill(
+                filled, "glslangValidator path",
+                { profile.glslangValidatorPath }, { profile.glslangValidatorPath = it }, executable
+            )
+            "spirv-dis" -> fill(
+                filled, "spirv-dis path",
+                { profile.spirvDisPath }, { profile.spirvDisPath = it }, executable
+            )
+            "spirv-val" -> fill(
+                filled, "spirv-val path",
+                { profile.spirvValPath }, { profile.spirvValPath = it }, executable
+            )
+            "vulkaninfo" -> fill(
+                filled, "vulkaninfo path",
+                { profile.vulkanInfoPath }, { profile.vulkanInfoPath = it }, executable
+            )
+            "renderdoccmd" -> fill(
+                filled, "renderdoccmd path",
+                { profile.renderdocPath }, { profile.renderdocPath = it }, executable
+            )
+        }
     }
 
     /** Mismatch warning between the profile's `-arch` and the GPUs actually reported. */

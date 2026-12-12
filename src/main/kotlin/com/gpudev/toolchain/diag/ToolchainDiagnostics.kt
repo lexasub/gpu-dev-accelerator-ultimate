@@ -6,12 +6,14 @@ package com.gpudev.toolchain.diag
 
 import com.gpudev.gpu.analysis.OccupancyCalculator
 import com.gpudev.toolchain.settings.ToolchainKind
+import com.gpudev.toolchain.settings.ToolchainFlavor
 import com.gpudev.toolchain.settings.ToolchainPresentation
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.exec.EnvironmentVariables
 import com.gpudev.toolchain.exec.ToolResult
 import com.gpudev.toolchain.nvcc.CudaToolkitPaths
 import com.gpudev.toolchain.nvcc.ToolSource
+import com.gpudev.toolchain.vulkan.VulkanToolkitPaths
 
 /** One GPU as reported by `nvidia-smi --query-gpu=...`; fields are `null` when the driver omits them. */
 internal data class GpuDevice(
@@ -59,11 +61,13 @@ internal data class DiagnosticsReport(
     val transferRequired: Boolean,
     val probes: List<ToolProbe>,
     val devices: List<GpuDevice>,
-    val mismatch: String?
+    val mismatch: String?,
+    /** Tools the profile's flavor makes non-applicable; rendered as `N/A`, never blocking. */
+    val notApplicable: List<String> = emptyList()
 ) {
     val blockingProblems: Int get() = probes.count { it.required && !it.ok }
 
-    fun render(): String = ToolchainDiagnostics.formatReport(profile, transferRequired, probes, devices, mismatch)
+    fun render(): String = ToolchainDiagnostics.formatReport(this)
 }
 
 /**
@@ -81,6 +85,10 @@ internal object ToolchainDiagnostics {
     private val VERSION_TOKEN = Regex("""(?i)\bversion\b[:\s]+v?([0-9][0-9A-Za-z._+\-]*)""")
     private val CUDA_GDB_VERSION = Regex("""(?i)\bcuda-gdb\s+v?([0-9][0-9A-Za-z._+\-]*)""")
     private val GDB_VERSION = Regex("""(?i)\bgdb\b\s*(?:\([^)\n]*\)\s*)?v?([0-9][0-9A-Za-z._+\-]*)""")
+    private val SHADERC_VERSION = Regex("""(?i)\bshaderc\s+v?([0-9][0-9A-Za-z._+\-]*)""")
+    private val GLSLANG_VERSION = Regex("""(?i)\bglslang\s+(?:version\s*:?\s*)?v?([0-9][0-9A-Za-z._+\-]*)""")
+    private val SPIRV_TOOLS_VERSION = Regex("""(?i)\bspirv-tools\s+v?([0-9][0-9A-Za-z._+\-]*)""")
+    private val RENDERDOC_VERSION = Regex("""(?i)\brenderdoc(?:cmd)?\s+v?([0-9][0-9A-Za-z._+\-]*)""")
     private val BUILD_TOKEN = Regex("""(?i)\bbuild\s+([0-9][0-9A-Za-z._+\-]*)""")
     private val DRIVER_VERSION = Regex("""(?i)\bdriver\s+version\s*[:=]?\s*([0-9][0-9A-Za-z._+\-]*)""")
     private val COMPUTE_CAPABILITY = Regex("""\d+\.\d+""")
@@ -94,11 +102,7 @@ internal object ToolchainDiagnostics {
             .toList()
         if (lines.isEmpty()) return null
 
-        val patterns = when (toolName.lowercase()) {
-            "nvcc" -> listOf(NVCC_RELEASE, BUILD_TOKEN, VERSION_TOKEN)
-            "cuda-gdb" -> listOf(CUDA_GDB_VERSION, GDB_VERSION, VERSION_TOKEN)
-            else -> listOf(VERSION_TOKEN)
-        }
+        val patterns = versionPatterns(toolName)
         for (pattern in patterns) {
             for (line in lines) {
                 val match = pattern.find(line) ?: continue
@@ -109,6 +113,16 @@ internal object ToolchainDiagnostics {
         }
         // Unknown shape: keep the first meaningful line instead of dumping the whole output.
         return lines.first().take(MAX_FALLBACK_LENGTH)
+    }
+
+    private fun versionPatterns(toolName: String): List<Regex> = when (toolName.lowercase()) {
+        "nvcc" -> listOf(NVCC_RELEASE, BUILD_TOKEN, VERSION_TOKEN)
+        "cuda-gdb" -> listOf(CUDA_GDB_VERSION, GDB_VERSION, VERSION_TOKEN)
+        "glslc" -> listOf(SHADERC_VERSION, VERSION_TOKEN)
+        "glslangvalidator", "glslang" -> listOf(GLSLANG_VERSION, VERSION_TOKEN)
+        "spirv-dis", "spirv-val" -> listOf(SPIRV_TOOLS_VERSION, VERSION_TOKEN)
+        "renderdoccmd" -> listOf(RENDERDOC_VERSION, VERSION_TOKEN)
+        else -> listOf(VERSION_TOKEN)
     }
 
     /** Driver line from `nvidia-smi --version`, e.g. `DRIVER version : 550.54.14`. */
@@ -182,10 +196,19 @@ internal object ToolchainDiagnostics {
         executable: String?,
         result: ToolResult?,
         timeoutSeconds: Int = PROBE_TIMEOUT_SECONDS,
-        source: ToolSource? = null
+        source: ToolSource? = null,
+        /** Overrides the default CUDA-flavored "missing" hint, e.g. for Vulkan tools. */
+        missingHint: String? = null
     ): ToolProbe {
         if (executable == null) {
-            return ToolProbe(name, required, null, null, missingHint(name, required), timeoutSeconds)
+            return ToolProbe(
+                name,
+                required,
+                null,
+                null,
+                missingHint ?: missingHint(name, required),
+                timeoutSeconds
+            )
         }
         if (result == null) {
             return ToolProbe(name, required, executable, null, "probe could not be started", timeoutSeconds, source)
@@ -221,12 +244,20 @@ internal object ToolchainDiagnostics {
     fun formatHeader(profile: ToolchainProfile, transferRequired: Boolean): String = buildString {
         appendLine("Profile   : ${ToolchainPresentation.displayName(profile)}")
         appendLine("Backend   : ${profile.kind.name} (${profile.kind.label})")
+        if (profile.flavor != ToolchainFlavor.CUDA) {
+            appendLine("Flavor    : ${profile.flavor.label} (${profile.flavor.description})")
+        }
         if (profile.kind != ToolchainKind.LOCAL) {
             appendLine("Host      : ${hostLabel(profile)}")
         }
-        appendLine("-arch     : ${ToolchainPresentation.archLabel(profile)}")
-        appendLine("Preset    : ${profile.buildPreset.label} (${profile.buildPreset.nvccFlags.joinToString(" ")})")
-        CudaToolkitPaths.toolkitSummary(profile)?.let { appendLine("Toolkit   : $it") }
+        if (profile.flavor.usesCuda) {
+            appendLine("-arch     : ${ToolchainPresentation.archLabel(profile)}")
+            appendLine("Preset    : ${profile.buildPreset.label} (${profile.buildPreset.nvccFlags.joinToString(" ")})")
+            CudaToolkitPaths.toolkitSummary(profile)?.let { appendLine("Toolkit   : $it") }
+        }
+        if (profile.flavor.usesVulkan) {
+            appendLine("Vulkan SDK: ${VulkanToolkitPaths.sdkSummary(profile) ?: "not pinned (PATH / known locations)"}")
+        }
         EnvironmentVariables.display(profile.environment)
             .takeIf { it.isNotEmpty() }
             ?.let { appendLine("Env       : $it") }
@@ -234,23 +265,22 @@ internal object ToolchainDiagnostics {
     }
 
     /** Full console report: header, per-tool lines, driver/GPU section, aggregate result. */
-    fun formatReport(
-        profile: ToolchainProfile,
-        transferRequired: Boolean,
-        probes: List<ToolProbe>,
-        devices: List<GpuDevice>,
-        mismatch: String?
-    ): String = buildString {
-        append(formatHeader(profile, transferRequired))
+    fun formatReport(report: DiagnosticsReport): String = buildString {
+        append(formatHeader(report.profile, report.transferRequired))
         appendLine()
         appendLine("Tools")
-        probes.forEach { appendLine(it.line()) }
+        report.probes.forEach { appendLine(it.line()) }
+        if (report.notApplicable.isNotEmpty()) {
+            appendLine()
+            appendLine("Not applicable")
+            report.notApplicable.forEach { appendLine("N/A  ${it.padEnd(NAME_WIDTH)} — skipped for this flavor") }
+        }
         appendLine()
         appendLine("Driver / GPU")
-        appendGpuSection(profile, devices, mismatch)
+        appendGpuSection(report.profile, report.devices, report.mismatch)
 
-        val blocking = probes.filter { it.required && !it.ok }
-        val optionalMissing = probes.count { !it.required && !it.ok }
+        val blocking = report.probes.filter { it.required && !it.ok }
+        val optionalMissing = report.probes.count { !it.required && !it.ok }
         val suffix = if (optionalMissing > 0) " ($optionalMissing optional tool${plural(optionalMissing)} missing)" else ""
         appendLine()
         when {
@@ -258,7 +288,7 @@ internal object ToolchainDiagnostics {
                 val names = blocking.joinToString { it.name }
                 append("Result: ${blocking.size} blocking problem${plural(blocking.size)} — $names must be available$suffix.")
             }
-            mismatch != null ->
+            report.mismatch != null ->
                 append("Result: no blocking problems, but the profile -arch does not match the GPU (see warning above)$suffix.")
             else -> append("Result: ready — all required tools found$suffix.")
         }
@@ -270,7 +300,11 @@ internal object ToolchainDiagnostics {
         mismatch: String?
     ) {
         if (devices.isEmpty()) {
-            appendLine("  No GPU details reported (nvidia-smi missing, or its query failed).")
+            if (profile.flavor.usesCuda) {
+                appendLine("  No GPU details reported (nvidia-smi missing, or its query failed).")
+            } else {
+                appendLine("  No GPU details reported (Vulkan GPU inventory is not part of this check).")
+            }
             return
         }
         devices.firstNotNullOfOrNull { it.driverVersion }?.let { appendLine("  Driver: $it") }
@@ -325,4 +359,5 @@ internal object ToolchainDiagnostics {
 
     private const val MAX_FAILURE_LENGTH = 120
     private const val MAX_FALLBACK_LENGTH = 100
+    private const val NAME_WIDTH = 17
 }

@@ -313,6 +313,60 @@ class ToolchainSettingsMigrationTest {
         assertEquals(GpuDevSettings.State.CURRENT_SCHEMA_VERSION, settings.state.schemaVersion)
     }
 
+    @Test
+    fun `xml without a flavor loads as CUDA`() {
+        val state = GpuDevSettings.State(
+            schemaVersion = GpuDevSettings.State.CURRENT_SCHEMA_VERSION,
+            profiles = mutableListOf(
+                ToolchainProfile(id = "old", name = "Old", kind = ToolchainKind.LOCAL)
+            ),
+            selectedProfileId = "old"
+        )
+        val element = XmlSerializer.serialize(state)
+        val profileElement = element.profileElements().single()
+        profileElement.childOption("flavor")?.let { profileElement.removeContent(it) }
+        assertNull(profileElement.childOption("flavor"))
+
+        val restored = XmlSerializer.deserialize(element, GpuDevSettings.State::class.java)
+        val settings = GpuDevSettings()
+        settings.loadState(restored)
+
+        assertEquals(ToolchainFlavor.CUDA, settings.state.profiles.single().flavor)
+    }
+
+    @Test
+    fun `a Vulkan flavor and its tool paths round-trip`() {
+        val state = GpuDevSettings.State(
+            schemaVersion = GpuDevSettings.State.CURRENT_SCHEMA_VERSION,
+            profiles = mutableListOf(
+                ToolchainProfile(
+                    id = "vk",
+                    name = "Vulkan",
+                    flavor = ToolchainFlavor.VULKAN,
+                    vulkanSdk = "/opt/vulkan-sdk/1.4.321.0",
+                    glslcPath = "/opt/vulkan-sdk/1.4.321.0/bin/glslc",
+                    glslangValidatorPath = "/usr/bin/glslangValidator",
+                    spirvDisPath = "/usr/bin/spirv-dis",
+                    spirvValPath = "/usr/bin/spirv-val",
+                    vulkanInfoPath = "/usr/bin/vulkaninfo",
+                    renderdocPath = "/usr/bin/renderdoccmd"
+                )
+            ),
+            selectedProfileId = "vk"
+        )
+
+        val restored = XmlSerializer.deserialize(XmlSerializer.serialize(state), GpuDevSettings.State::class.java)
+        val profile = restored.profiles.single()
+        assertEquals(ToolchainFlavor.VULKAN, profile.flavor)
+        assertEquals("/opt/vulkan-sdk/1.4.321.0", profile.vulkanSdk)
+        assertEquals("/opt/vulkan-sdk/1.4.321.0/bin/glslc", profile.glslcPath)
+        assertEquals("/usr/bin/glslangValidator", profile.glslangValidatorPath)
+        assertEquals("/usr/bin/spirv-dis", profile.spirvDisPath)
+        assertEquals("/usr/bin/spirv-val", profile.spirvValPath)
+        assertEquals("/usr/bin/vulkaninfo", profile.vulkanInfoPath)
+        assertEquals("/usr/bin/renderdoccmd", profile.renderdocPath)
+    }
+
     private fun org.jdom.Element.profileElements(): List<org.jdom.Element> =
         descendantsNamed("ToolchainProfile").toList()
 

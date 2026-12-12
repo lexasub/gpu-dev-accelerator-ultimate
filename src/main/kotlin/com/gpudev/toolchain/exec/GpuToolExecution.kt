@@ -15,7 +15,6 @@ import java.io.File
 import java.lang.reflect.InvocationTargetException
 import com.gpudev.toolchain.ResolvedToolchain
 import com.gpudev.toolchain.ToolchainResolver
-import com.gpudev.toolchain.nvcc.CudaKnownLocations
 import com.gpudev.toolchain.nvcc.ResolvedTool
 import com.gpudev.toolchain.nvcc.ToolSource
 import com.gpudev.toolchain.ssh.ClionRemoteToolchain
@@ -156,8 +155,8 @@ internal interface RemoteToolTransport {
             return resolve(configuredPath, *names)?.let { ResolvedTool(it, configuredSource) }
         }
         resolve("", *names)?.let { return ResolvedTool(it, ToolSource.PATH) }
-        val known = CudaKnownLocations.probeRemotely(names.toList()) { command ->
-            run(command, null, CudaKnownLocations.PROBE_TIMEOUT_MS, emptyList())
+        val known = KnownToolLocations.probeRemotely(names.toList()) { command ->
+            run(command, null, KnownToolLocations.PROBE_TIMEOUT_MS, emptyList())
         } ?: return null
         return ResolvedTool(known, ToolSource.KNOWN_LOCATION)
     }
@@ -359,7 +358,7 @@ internal class LocalToolExecutionAdapter(private val shell: CommandShell = HostS
             val found = PathEnvironmentVariableUtil.findInPath(name)
             if (found != null) return ResolvedTool(found.absolutePath, ToolSource.PATH)
         }
-        return CudaKnownLocations.resolveLocally(names.toList())
+        return KnownToolLocations.resolveLocally(names.toList())
             ?.let { ResolvedTool(it, ToolSource.KNOWN_LOCATION) }
     }
 

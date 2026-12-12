@@ -12,6 +12,10 @@ import com.intellij.openapi.project.Project
 import com.gpudev.toolchain.settings.ToolchainPresentation
 import com.gpudev.toolchain.diag.DiagnosticsReport
 import com.gpudev.ui.console.GpuConsoleService
+import com.gpudev.toolchain.diag.FlavorTool
+import com.gpudev.toolchain.diag.FlavorToolMatrix
+import com.gpudev.toolchain.diag.ToolFamily
+import com.gpudev.toolchain.diag.ToolRequirement
 import com.gpudev.toolchain.diag.GpuDevice
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.exec.ToolInvocation
@@ -46,19 +50,24 @@ class ToolchainDiagnosticsAction : AnAction() {
         val profile = resolved?.profile ?: GpuToolchain.activeProfile(project)
 
         val probes = mutableListOf<ToolProbe>()
-        probes += probe(project, "nvcc", required = true, tool = CudaTool.NVCC)
-        probes += probe(project, "ncu", required = false, tool = CudaTool.NCU)
-        probes += probe(project, "nsys", required = false, tool = CudaTool.NSYS)
-        probes += probe(project, "compute-sanitizer", required = false, tool = CudaTool.SANITIZER)
-        probes += probe(project, "cuda-gdb", required = false, tool = CudaTool.CUDA_GDB)
+        FlavorToolMatrix.probed(profile.flavor).forEach { probes += probeRequirement(project, it) }
 
-        val smi = runCatching { GpuToolchain.resolvedTool(project, CudaTool.NVIDIA_SMI) }.getOrNull()
         val devices = mutableListOf<GpuDevice>()
-        probes += smiProbe(project, smi, devices)
+        if (profile.flavor.usesCuda) {
+            val smi = runCatching { GpuToolchain.resolvedTool(project, CudaTool.NVIDIA_SMI) }.getOrNull()
+            probes += smiProbe(project, smi, devices)
+        }
 
         val caps = devices.mapNotNull { it.computeCapability }
         val mismatch = ToolchainDiagnostics.computeCapabilityMismatch(profile.gpuArch, caps)
-        return DiagnosticsReport(profile, resolved?.transferRequired ?: false, probes, devices, mismatch)
+        return DiagnosticsReport(
+            profile,
+            resolved?.transferRequired ?: false,
+            probes,
+            devices,
+            mismatch,
+            FlavorToolMatrix.notApplicableLabels(profile.flavor)
+        )
     }
 
     @Suppress("ReturnCount")
@@ -92,22 +101,47 @@ class ToolchainDiagnosticsAction : AnAction() {
         }
     }
 
-    private fun probe(
-        project: Project,
-        name: String,
-        required: Boolean,
-        tool: CudaTool
-    ): ToolProbe {
-        val resolved = runCatching { GpuToolchain.resolvedTool(project, tool) }.getOrNull()
-        val result = resolved?.let { runProbe(project, it.path, listOf("--version")) }
-        return ToolchainDiagnostics.probeResult(
-            name,
-            required,
-            resolved?.path,
-            result,
-            source = resolved?.source
+    /**
+     * Probes a requirement's alternatives in preference order and returns the first success.
+     * A CUDA requirement has one alternative, so its report line is unchanged; the Vulkan shader
+     * compiler requirement succeeds with either glslc or glslangValidator.
+     */
+    private fun probeRequirement(project: Project, requirement: ToolRequirement): ToolProbe {
+        var firstFailure: ToolProbe? = null
+        for (alternative in requirement.alternatives) {
+            val resolved = runCatching { resolve(project, alternative) }.getOrNull() ?: continue
+            val result = runProbe(project, resolved.path, listOf("--version"))
+            val probe = ToolchainDiagnostics.probeResult(
+                alternative.executableName,
+                requirement.required,
+                resolved.path,
+                result,
+                source = resolved.source
+            )
+            if (probe.ok) return probe
+            if (firstFailure == null) firstFailure = probe
+        }
+        return firstFailure ?: ToolchainDiagnostics.probeResult(
+            requirement.label,
+            requirement.required,
+            null,
+            null,
+            missingHint = missingHint(requirement)
         )
     }
+
+    private fun resolve(project: Project, tool: FlavorTool): ResolvedTool? = when (tool) {
+        is FlavorTool.Cuda -> GpuToolchain.resolvedTool(project, tool.tool)
+        is FlavorTool.Vulkan -> GpuToolchain.resolvedVulkanTool(project, tool.tool)
+    }
+
+    private fun missingHint(requirement: ToolRequirement): String =
+        if (requirement.family == ToolFamily.VULKAN) {
+            "not found — install the Vulkan SDK (glslc or glslangValidator) or set " +
+                "${requirement.label} in the toolchain profile"
+        } else {
+            "not found — install the CUDA Toolkit or set ${requirement.label} in the toolchain profile"
+        }
 
     private fun runProbe(project: Project, executable: String, args: List<String>): ToolResult? =
         runCatching {

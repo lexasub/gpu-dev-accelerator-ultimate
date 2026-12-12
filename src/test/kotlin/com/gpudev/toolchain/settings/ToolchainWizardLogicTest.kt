@@ -272,6 +272,39 @@ class ToolchainWizardLogicTest {
         )
     }
 
+    @Test
+    fun `flavor is recorded on the draft independently of the location kind`() {
+        val profile = profile(ToolchainKind.LOCAL)
+
+        ToolchainWizardLogic.applyFlavor(profile, ToolchainFlavor.VULKAN)
+
+        assertEquals(ToolchainFlavor.VULKAN, profile.flavor)
+        assertEquals(ToolchainKind.LOCAL, profile.kind)
+    }
+
+    @Test
+    fun `Vulkan detection fills shader tool paths only into empty fields`() {
+        val profile = profile(ToolchainKind.LOCAL).apply {
+            flavor = ToolchainFlavor.VULKAN
+            glslcPath = "/custom/glslc"
+        }
+        val outcome = connected(
+            probes = listOf(
+                probe("glslc", "/usr/bin/glslc"),
+                probe("glslangValidator", "/usr/bin/glslangValidator"),
+                probe("spirv-dis", "/usr/bin/spirv-dis")
+            )
+        )
+
+        val applied = ToolchainWizardLogic.applyDetection(profile, outcome)
+
+        assertEquals("/custom/glslc", profile.glslcPath)
+        assertEquals("/usr/bin/glslangValidator", profile.glslangValidatorPath)
+        assertEquals("/usr/bin/spirv-dis", profile.spirvDisPath)
+        assertTrue("glslangValidator path" in applied.filledPaths)
+        assertFalse("glslc path" in applied.filledPaths)
+    }
+
     private fun profile(kind: ToolchainKind): ToolchainProfile =
         ToolchainProfile(id = "draft", name = "", kind = kind)
 

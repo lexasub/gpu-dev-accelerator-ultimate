@@ -59,6 +59,8 @@ data class ToolchainProfile(
     var id: String = "",
     var name: String = "",
     var kind: ToolchainKind = ToolchainKind.LOCAL,
+    /** Which GPU tool family this profile describes; old XML without it loads as [ToolchainFlavor.CUDA]. */
+    var flavor: ToolchainFlavor = ToolchainFlavor.CUDA,
     var nvccPath: String = "",
     var sanitizerPath: String = "",
     var ncuPath: String = "",
@@ -73,6 +75,19 @@ data class ToolchainProfile(
      * Explicit per-tool paths always win, and an empty root keeps the previous behaviour exactly.
      */
     var cudaRoot: String = "",
+    /**
+     * Vulkan SDK root such as `/opt/vulkan-sdk/1.4.321.0` (or `C:\VulkanSDK\1.4.321.0`).
+     *
+     * When set, a blank per-tool Vulkan path is derived as `<root>/bin/<tool>` (Windows `\Bin`).
+     * Explicit paths always win, and an empty root keeps PATH and the known locations as fallback.
+     */
+    var vulkanSdk: String = "",
+    var glslcPath: String = "",
+    var glslangValidatorPath: String = "",
+    var spirvDisPath: String = "",
+    var spirvValPath: String = "",
+    var vulkanInfoPath: String = "",
+    var renderdocPath: String = "",
     /**
      * Ordered `KEY=value` entries applied to local tool processes and to plugin SSH commands.
      * Kept as plain strings so IntelliJ's flat XML serializer can round-trip the list.

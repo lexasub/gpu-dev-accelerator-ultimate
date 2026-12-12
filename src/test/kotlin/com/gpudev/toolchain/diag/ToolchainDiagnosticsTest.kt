@@ -6,6 +6,7 @@ package com.gpudev.toolchain.diag
 
 import com.gpudev.toolchain.settings.NvccBuildPreset
 import com.gpudev.toolchain.settings.ToolchainKind
+import com.gpudev.toolchain.settings.ToolchainFlavor
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -234,11 +235,98 @@ class ToolchainDiagnosticsTest {
         assertFalse(report.render().contains("Host      :"))
     }
 
+    @Test
+    fun `extracts Vulkan shader and SPIR-V tool versions`() {
+        assertEquals(
+            "2026.4",
+            ToolchainDiagnostics.parseVersion(
+                "glslc",
+                "shaderc v2026.4\nspirv-tools v2026.4\nglslang 15.3.0\nTarget: SPIR-V 1.6",
+                ""
+            )
+        )
+        assertEquals(
+            "15.3.0",
+            ToolchainDiagnostics.parseVersion("glslangValidator", "Glslang Version: 15.3.0\nESSL Version: 3.20", "")
+        )
+        assertEquals(
+            "2026.4",
+            ToolchainDiagnostics.parseVersion("spirv-dis", "SPIRV-Tools v2026.4 (unknown hash)", "")
+        )
+        assertEquals(
+            "1.4.363",
+            ToolchainDiagnostics.parseVersion("vulkaninfo", "vulkaninfo version 1.4.363", "")
+        )
+        assertEquals(
+            "1.46",
+            ToolchainDiagnostics.parseVersion("renderdoccmd", "renderdoccmd 1.46", "")
+        )
+    }
+
+    @Test
+    fun `a Vulkan report marks CUDA tools N-A and never blocks on them`() {
+        val profile = ToolchainProfile(name = "AMD", kind = ToolchainKind.LOCAL, flavor = ToolchainFlavor.VULKAN)
+        val report = report(
+            profile = profile,
+            probes = listOf(
+                ToolchainDiagnostics.probeResult(
+                    "glslc", true, "/usr/bin/glslc",
+                    ToolResult(0, "shaderc v2026.4", "", false)
+                ),
+                ToolchainDiagnostics.probeResult("spirv-dis", false, null, null)
+            ),
+            notApplicable = FlavorToolMatrix.notApplicableLabels(ToolchainFlavor.VULKAN)
+        )
+
+        assertEquals(0, report.blockingProblems)
+        val text = report.render()
+        assertTrue(text.contains("Flavor    : Vulkan"))
+        assertTrue(text.contains("OK   glslc"))
+        assertTrue(text.contains("FAIL spirv-dis"))
+        assertTrue(text.contains("Not applicable"))
+        assertTrue(text.contains("N/A  nvcc"))
+        assertTrue(text.contains("Result: ready"))
+        assertFalse(text.contains("FAIL nvcc"))
+    }
+
+    @Test
+    fun `a CUDA report keeps its historical shape without flavor or N-A lines`() {
+        val report = report(
+            probes = listOf(
+                ToolchainDiagnostics.probeResult(
+                    "nvcc", true, "/usr/local/cuda/bin/nvcc",
+                    ToolResult(0, "Cuda compilation tools, release 12.4, V12.4.131", "", false)
+                )
+            )
+        )
+
+        val text = report.render()
+        assertFalse(text.contains("Flavor    :"))
+        assertFalse(text.contains("Not applicable"))
+        assertFalse(text.contains("N/A"))
+        assertTrue(text.contains("OK   nvcc"))
+        assertTrue(text.contains("Result: ready"))
+    }
+
+    @Test
+    fun `a Vulkan missing hint names the Vulkan SDK`() {
+        val probe = ToolchainDiagnostics.probeResult(
+            "shader compiler",
+            required = true,
+            executable = null,
+            result = null,
+            missingHint = "not found — install the Vulkan SDK (glslc or glslangValidator)"
+        )
+        assertTrue(probe.line().contains("install the Vulkan SDK"))
+        assertFalse(probe.line().contains("CUDA Toolkit"))
+    }
+
     private fun report(
         profile: ToolchainProfile = ToolchainProfile(name = "Local", kind = ToolchainKind.LOCAL),
         transferRequired: Boolean = false,
         probes: List<ToolProbe>,
-        devices: List<GpuDevice> = emptyList()
+        devices: List<GpuDevice> = emptyList(),
+        notApplicable: List<String> = emptyList()
     ): DiagnosticsReport {
         val caps = devices.mapNotNull { it.computeCapability }
         return DiagnosticsReport(
@@ -246,7 +334,8 @@ class ToolchainDiagnosticsTest {
             transferRequired = transferRequired,
             probes = probes,
             devices = devices,
-            mismatch = ToolchainDiagnostics.computeCapabilityMismatch(profile.gpuArch, caps)
+            mismatch = ToolchainDiagnostics.computeCapabilityMismatch(profile.gpuArch, caps),
+            notApplicable = notApplicable
         )
     }
 }

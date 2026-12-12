@@ -25,6 +25,8 @@ import com.gpudev.toolchain.exec.ToolResult
 import com.gpudev.toolchain.nvcc.CudaTool
 import com.gpudev.toolchain.nvcc.CudaToolResolver
 import com.gpudev.toolchain.nvcc.ResolvedTool
+import com.gpudev.toolchain.vulkan.VulkanTool
+import com.gpudev.toolchain.vulkan.VulkanToolResolver
 import com.gpudev.ui.console.GpuConsoleService
 
 /**
@@ -52,9 +54,20 @@ object GpuToolchain {
     fun nsys(project: Project): String? = resolve(project, CudaTool.NSYS)
     fun nvidiaSmi(project: Project): String? = resolve(project, CudaTool.NVIDIA_SMI)
 
+    fun glslc(project: Project): String? = resolveVulkan(project, VulkanTool.GLSLC)
+    fun glslangValidator(project: Project): String? = resolveVulkan(project, VulkanTool.GLSLANG_VALIDATOR)
+    fun spirvDis(project: Project): String? = resolveVulkan(project, VulkanTool.SPIRV_DIS)
+    fun spirvVal(project: Project): String? = resolveVulkan(project, VulkanTool.SPIRV_VAL)
+    fun vulkanInfo(project: Project): String? = resolveVulkan(project, VulkanTool.VULKANINFO)
+    fun renderdoc(project: Project): String? = resolveVulkan(project, VulkanTool.RENDERDOC)
+
     /** Resolution with provenance, used by diagnostics and the wizard summary. */
     internal fun resolvedTool(project: Project, tool: CudaTool): ResolvedTool? =
         resolveTool(project, tool, tool.aliases())
+
+    /** Vulkan counterpart of [resolvedTool], same precedence and provenance. */
+    internal fun resolvedVulkanTool(project: Project, tool: VulkanTool): ResolvedTool? =
+        VulkanToolResolver.resolve(executor(project), activeProfile(project), tool, tool.aliases())
 
     /**
      * The profile that currently governs [project]: per-run override, then the project
@@ -73,6 +86,9 @@ object GpuToolchain {
 
     private fun resolve(project: Project, tool: CudaTool, vararg names: String): String? =
         resolveTool(project, tool, names.toList())?.path
+
+    private fun resolveVulkan(project: Project, tool: VulkanTool): String? =
+        resolvedVulkanTool(project, tool)?.path
 
     private fun resolveTool(project: Project, tool: CudaTool, names: List<String>): ResolvedTool? =
         CudaToolResolver.resolve(executor(project), activeProfile(project), tool, names)

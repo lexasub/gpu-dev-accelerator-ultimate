@@ -11,6 +11,7 @@ import com.gpudev.toolchain.settings.ToolchainProfile
 internal enum class ToolSource(val label: String) {
     CONFIGURED("configured path"),
     CUDA_ROOT("CUDA toolkit root"),
+    VULKAN_SDK("Vulkan SDK root"),
     PATH("PATH"),
     KNOWN_LOCATION("well-known location")
 }

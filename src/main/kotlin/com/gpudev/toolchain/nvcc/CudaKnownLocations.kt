@@ -8,6 +8,9 @@ import com.gpudev.toolchain.exec.ToolResult
 import java.io.File
 import java.util.Locale
 
+/** Candidate checks and roots for one probe command, shared by the combined lookup. */
+internal data class ProbeParts(val roots: String, val checks: String)
+
 /**
  * Well-known CUDA Toolkit install locations used as the last resolution fallback.
  *
@@ -24,7 +27,6 @@ import java.util.Locale
 internal object CudaKnownLocations {
 
     const val PROBE_TIMEOUT_MS = 15_000
-
     const val WINDOWS_CUDA_ROOT = "C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA"
 
     private const val POSIX_OPT = "/opt"
@@ -96,8 +98,11 @@ internal object CudaKnownLocations {
         return 0
     }
 
-    /** One-shot POSIX probe for the remote side: no ssh round trip per candidate. */
-    fun remoteProbeCommand(names: List<String>): String {
+    /**
+     * The candidate checks and root expression shared with the combined CUDA+Vulkan probe, built
+     * together so callers need only one lookup.
+     */
+    fun probeParts(names: List<String>): ProbeParts {
         val checks = executableNames(windows = false, names = names).joinToString(" ") { name ->
             "[ -x \"\$d/bin/$name\" ] && { echo \"\$d/bin/$name\"; exit 0; }; " +
                 "[ -x \"\$d/$name\" ] && { echo \"\$d/$name\"; exit 0; }; " +
@@ -105,20 +110,19 @@ internal object CudaKnownLocations {
         }
         val versioned = "\$(ls -d $POSIX_OPT/cuda-* 2>/dev/null | sort -Vr) " +
             "\$(ls -d $POSIX_LOCAL/cuda-* 2>/dev/null | sort -Vr)"
-        return "for d in ${POSIX_FIXED_ROOTS.joinToString(" ")} $versioned " +
-            "${POSIX_LAST_ROOTS.joinToString(" ")}; do $checks; done"
+        val roots = "${POSIX_FIXED_ROOTS.joinToString(" ")} $versioned " +
+            POSIX_LAST_ROOTS.joinToString(" ")
+        return ProbeParts(roots, checks)
     }
-
-    /** First non-blank line of the probe output is the path; blank output means "not found". */
-    fun parseRemoteProbeOutput(stdout: String): String? =
-        stdout.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
 
     /** Runs the single remote probe and parses the first line; `null` means not found. */
     fun probeRemotely(names: List<String>, execute: (List<String>) -> ToolResult?): String? {
         if (names.isEmpty()) return null
-        val result = execute(listOf("sh", "-c", remoteProbeCommand(names))) ?: return null
+        val parts = probeParts(names)
+        val command = listOf("sh", "-c", "for d in ${parts.roots}; do ${parts.checks}; done")
+        val result = execute(command) ?: return null
         if (!result.success) return null
-        return parseRemoteProbeOutput(result.stdout)
+        return result.stdout.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
     }
 
     /** Local filesystem search over the same candidate order; `null` means not found. */

@@ -125,7 +125,7 @@ class CudaKnownLocationsTest {
 
     @Test
     fun `remote probe is one shell command with every candidate shape`() {
-        val command = CudaKnownLocations.remoteProbeCommand(listOf("nvcc", "compute-sanitizer"))
+        val command = commandFor(listOf("nvcc", "compute-sanitizer"))
 
         assertTrue(command.startsWith("for d in /opt/cuda /usr/local/cuda"))
         assertTrue(command.contains("ls -d /opt/cuda-*"))
@@ -147,7 +147,7 @@ class CudaKnownLocationsTest {
 
         assertEquals("/opt/cuda/bin/nvcc", result)
         assertEquals(1, commands.size)
-        assertEquals(listOf("sh", "-c", CudaKnownLocations.remoteProbeCommand(listOf("nvcc"))), commands.single())
+        assertEquals(listOf("sh", "-c", commandFor(listOf("nvcc"))), commands.single())
     }
 
     @Test
@@ -201,6 +201,11 @@ class CudaKnownLocationsTest {
             listOf("/missing/nvcc" to ToolSource.CONFIGURED, "" to ToolSource.PATH),
             adapter.calls
         )
+    }
+
+    private fun commandFor(names: List<String>): String {
+        val parts = CudaKnownLocations.probeParts(names)
+        return "for d in ${parts.roots}; do ${parts.checks}; done"
     }
 
     private class RecordingAdapter(
