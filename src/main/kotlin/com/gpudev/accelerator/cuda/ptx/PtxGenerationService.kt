@@ -41,7 +41,7 @@ object PtxGenerationService {
             nvcc,
             sourcePath,
             ptxFile.absolutePath,
-            NvccCommandOptions(profile.gpuArch, profile.extraNvccFlags, listOf(includeRoot))
+            NvccCommandOptions.fromProfile(profile).copy(includeDirectories = listOf(includeRoot))
         )
         val invocation = ToolInvocation(
             command,

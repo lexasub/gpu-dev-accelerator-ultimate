@@ -35,7 +35,7 @@ object SassGenerationService {
         val tools = SassTools(
             nvcc,
             nvdisasm,
-            NvccCommandOptions(profile.gpuArch, profile.extraNvccFlags),
+            NvccCommandOptions.fromProfile(profile),
             profile.gpuArch.ifBlank { "toolchain default" }
         )
         val cubinFile = Files.createTempFile("gpudev-", ".cubin").toFile()

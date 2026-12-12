@@ -38,6 +38,7 @@ class ToolchainSettingsMigrationTest {
         assertEquals("/opt/cuda/bin/nvcc", local.nvccPath)
         assertEquals("sm_90", local.gpuArch)
         assertEquals("-O3", local.extraNvccFlags)
+        assertEquals(NvccBuildPreset.RELEASE, local.buildPreset)
         assertEquals("/opt/cuda/bin/compute-sanitizer", local.sanitizerPath)
         assertEquals("/opt/cuda/bin/ncu", local.ncuPath)
         assertEquals(120, local.toolTimeoutSeconds)
@@ -47,6 +48,7 @@ class ToolchainSettingsMigrationTest {
         assertEquals(ToolchainKind.CLION_SSH_DEFAULT, clion.kind)
         assertEquals("/opt/cuda/bin/nvcc", clion.nvccPath)
         assertEquals("sm_90", clion.gpuArch)
+        assertEquals(NvccBuildPreset.RELEASE, clion.buildPreset)
 
         // Legacy accessors mirror the selected profile.
         assertEquals("/opt/cuda/bin/nvcc", state.nvccPath)
@@ -128,4 +130,127 @@ class ToolchainSettingsMigrationTest {
         assertEquals("remote", restored.selectedProfileId)
         assertEquals(GpuDevSettings.State.CURRENT_SCHEMA_VERSION, restored.schemaVersion)
     }
+
+    @Test
+    fun `v1 debug toggles migrate into the debug preset`() {
+        val settings = GpuDevSettings()
+        settings.loadState(GpuDevSettings.State(nvccDebugHost = true, toolTimeoutSeconds = 60))
+
+        val state = settings.state
+        assertEquals(GpuDevSettings.State.CURRENT_SCHEMA_VERSION, state.schemaVersion)
+        assertEquals(
+            listOf(NvccBuildPreset.DEBUG, NvccBuildPreset.DEBUG),
+            state.profiles.map { it.buildPreset }
+        )
+        assertTrue(state.profiles.none { it.nvccDebugHost || it.nvccDebugDevice })
+        // The legacy mirror fields follow the migrated profiles instead of keeping the toggles alive.
+        assertEquals(false, state.nvccDebugDevice)
+    }
+
+    @Test
+    fun `v2 debug toggles migrate into the debug preset and are cleared`() {
+        val settings = GpuDevSettings()
+        settings.loadState(
+            GpuDevSettings.State(
+                schemaVersion = 2,
+                profiles = mutableListOf(
+                    ToolchainProfile(id = "plain", name = "Plain"),
+                    ToolchainProfile(id = "host", name = "Host (-g)", nvccDebugHost = true),
+                    ToolchainProfile(id = "device", name = "Device (-G)", nvccDebugDevice = true)
+                ),
+                selectedProfileId = "plain"
+            )
+        )
+
+        val state = settings.state
+        assertEquals(GpuDevSettings.State.CURRENT_SCHEMA_VERSION, state.schemaVersion)
+        assertEquals(
+            listOf(NvccBuildPreset.RELEASE, NvccBuildPreset.DEBUG, NvccBuildPreset.DEBUG),
+            state.profiles.map { it.buildPreset }
+        )
+        assertTrue(state.profiles.none { it.nvccDebugHost || it.nvccDebugDevice })
+    }
+
+    @Test
+    fun `preset is persisted by stable name`() {
+        val state = GpuDevSettings.State(
+            schemaVersion = GpuDevSettings.State.CURRENT_SCHEMA_VERSION,
+            profiles = mutableListOf(
+                ToolchainProfile(id = "profile", name = "Profile", buildPreset = NvccBuildPreset.PROFILE)
+            ),
+            selectedProfileId = "profile"
+        )
+
+        val element = XmlSerializer.serialize(state)
+        val presetOption = element.profileElements().single().childOption("buildPreset")
+        assertEquals("PROFILE", presetOption?.getAttributeValue("value"))
+
+        val restored = XmlSerializer.deserialize(element, GpuDevSettings.State::class.java)
+        assertEquals(NvccBuildPreset.PROFILE, restored.profiles.single().buildPreset)
+    }
+
+    @Test
+    fun `unknown or missing preset falls back to release`() {
+        val state = GpuDevSettings.State(
+            schemaVersion = GpuDevSettings.State.CURRENT_SCHEMA_VERSION,
+            profiles = mutableListOf(
+                ToolchainProfile(id = "profile", name = "Profile", buildPreset = NvccBuildPreset.PROFILE)
+            ),
+            selectedProfileId = "profile"
+        )
+
+        val unknownElement = XmlSerializer.serialize(state)
+        unknownElement.profileElements().single().childOption("buildPreset")
+            ?.setAttribute("value", "EXPERIMENTAL")
+        val fromUnknown = XmlSerializer.deserialize(unknownElement, GpuDevSettings.State::class.java)
+        assertEquals(NvccBuildPreset.RELEASE, fromUnknown.profiles.single().buildPreset)
+
+        // A pre-preset XML profile has no buildPreset option at all, and unknown options are ignored.
+        val missingElement = XmlSerializer.serialize(state)
+        val profileElement = missingElement.profileElements().single()
+        profileElement.childOption("buildPreset")?.let { profileElement.removeContent(it) }
+        profileElement.addContent(
+            org.jdom.Element("option").setAttribute("name", "futurePreset").setAttribute("value", "QUANTUM")
+        )
+        val fromMissing = XmlSerializer.deserialize(missingElement, GpuDevSettings.State::class.java)
+        assertEquals(NvccBuildPreset.RELEASE, fromMissing.profiles.single().buildPreset)
+    }
+
+    @Test
+    fun `pre-preset xml with a debug toggle migrates on load`() {
+        val legacy = GpuDevSettings.State(
+            schemaVersion = 2,
+            profiles = mutableListOf(
+                ToolchainProfile(id = "host", name = "Host", nvccDebugHost = true)
+            ),
+            selectedProfileId = "host"
+        )
+        val element = XmlSerializer.serialize(legacy)
+        val profileElement = element.profileElements().single()
+        // Emulate v2 XML: no buildPreset option, the toggle is the only debug request.
+        profileElement.childOption("buildPreset")?.let { profileElement.removeContent(it) }
+        val restored = XmlSerializer.deserialize(element, GpuDevSettings.State::class.java)
+
+        val settings = GpuDevSettings()
+        settings.loadState(restored)
+
+        val profile = settings.state.profiles.single()
+        assertEquals(NvccBuildPreset.DEBUG, profile.buildPreset)
+        assertEquals(false, profile.nvccDebugHost)
+        assertEquals(GpuDevSettings.State.CURRENT_SCHEMA_VERSION, settings.state.schemaVersion)
+    }
+
+    private fun org.jdom.Element.profileElements(): List<org.jdom.Element> =
+        descendantsNamed("ToolchainProfile").toList()
+
+    private fun org.jdom.Element.childOption(optionName: String): org.jdom.Element? =
+        descendantsNamed("option").firstOrNull { it.getAttributeValue("name") == optionName }
+
+    private fun org.jdom.Element.descendantsNamed(elementName: String): Sequence<org.jdom.Element> =
+        sequence {
+            content.filterIsInstance<org.jdom.Element>().forEach { child ->
+                if (child.name == elementName) yield(child)
+                yieldAll(child.descendantsNamed(elementName))
+            }
+        }
 }

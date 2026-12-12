@@ -4,6 +4,7 @@
  */
 package com.gpudev.accelerator.settings
 
+import com.intellij.util.xmlb.annotations.OptionTag
 import java.util.UUID
 
 /** How a [ToolchainProfile] reaches the machine that actually runs GPU tools. */
@@ -67,6 +68,13 @@ data class ToolchainProfile(
     var cudaGdbPath: String = "",
     var gpuArch: String = "",
     var extraNvccFlags: String = "",
+    /** Named nvcc flag preset for this profile; see [NvccBuildPreset]. */
+    @field:OptionTag(converter = NvccBuildPresetConverter::class)
+    var buildPreset: NvccBuildPreset = NvccBuildPreset.DEFAULT,
+    /**
+     * Legacy v2 XML only: `-g`/`-G` now come from [buildPreset] (DEBUG emits both).
+     * [GpuDevSettings.State.normalize] folds these toggles into the preset and clears them.
+     */
     var nvccDebugHost: Boolean = false,
     var nvccDebugDevice: Boolean = false,
     var toolTimeoutSeconds: Int = 300,

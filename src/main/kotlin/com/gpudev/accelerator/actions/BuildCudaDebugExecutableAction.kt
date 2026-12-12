@@ -17,6 +17,7 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.gpudev.accelerator.cuda.CudaFileType
+import com.gpudev.accelerator.settings.NvccBuildPreset
 import com.gpudev.accelerator.settings.ToolchainProfile
 import com.gpudev.accelerator.tools.GpuConsoleService
 import com.gpudev.accelerator.tools.GpuToolchain
@@ -100,13 +101,7 @@ class BuildCudaDebugExecutableAction : AnAction() {
             nvcc,
             sourcePaths,
             output.path,
-            NvccCommandOptions(
-                profile.gpuArch,
-                profile.extraNvccFlags,
-                listOf(includeRoot),
-                debugHost = profile.nvccDebugHost,
-                debugDevice = profile.nvccDebugDevice
-            )
+            NvccCommandOptions.fromProfile(profile).copy(includeDirectories = listOf(includeRoot))
         )
         val invocation = ToolInvocation(
             command,
@@ -121,16 +116,16 @@ class BuildCudaDebugExecutableAction : AnAction() {
     }
 
     private fun printDebugGuidance(console: GpuConsoleService, profile: ToolchainProfile) {
-        when {
-            profile.nvccDebugDevice -> console.print(
+        when (profile.buildPreset) {
+            NvccBuildPreset.DEBUG -> console.print(
                 "cuda-gdb debug build",
                 "-G disables device optimizations (device code is built at -O0), so step through kernels here " +
-                    "and build without -G (optionally with -lineinfo) when measuring performance."
+                    "and switch the toolchain preset to Profile when measuring performance."
             )
-            !profile.nvccDebugHost -> console.print(
+            else -> console.print(
                 "cuda-gdb debug build",
-                "No debug info was requested. Enable -g (host) and/or -G (device) in " +
-                    "Settings | Tools | GPU Dev Accelerator before debugging."
+                "The active toolchain preset is ${profile.buildPreset.label}, so no -g/-G debug info is " +
+                    "emitted. Select the Debug preset in Settings | Tools | GPU Dev Accelerator before debugging."
             )
         }
     }

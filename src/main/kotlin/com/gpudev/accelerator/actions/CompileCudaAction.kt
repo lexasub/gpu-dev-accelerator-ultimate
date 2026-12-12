@@ -90,13 +90,7 @@ class CompileCudaAction : AnAction() {
             nvcc,
             filePath,
             localOutput,
-            NvccCommandOptions(
-                profile.gpuArch,
-                profile.extraNvccFlags,
-                listOf(includeRoot),
-                debugHost = profile.nvccDebugHost,
-                debugDevice = profile.nvccDebugDevice
-            )
+            NvccCommandOptions.fromProfile(profile).copy(includeDirectories = listOf(includeRoot))
         )
         val invocation = ToolInvocation(
             command,

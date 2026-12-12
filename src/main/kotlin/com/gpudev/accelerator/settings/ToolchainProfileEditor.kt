@@ -37,8 +37,7 @@ internal class ToolchainProfileEditor {
     private val cudaGdbField = executableField("cuda-gdb")
     private val archField = JBTextField()
     private val flagsField = JBTextField()
-    private val debugHostCheckBox = JBCheckBox("Include host debug info in nvcc builds (-g)")
-    private val debugDeviceCheckBox = JBCheckBox("Include device debug info in nvcc builds (-G)")
+    private val presetCombo = ComboBox(NvccBuildPreset.values())
     private val toolTimeoutSpinner = JSpinner(SpinnerNumberModel(300, 10, 3600, 10))
     private val transferFilesCheckBox = JBCheckBox("Plugin-managed remote file transfers")
 
@@ -60,6 +59,7 @@ internal class ToolchainProfileEditor {
     init {
         kindCombo.renderer = enumRenderer { it.label }
         mappingModeCombo.renderer = enumRenderer { it.label }
+        presetCombo.renderer = enumRenderer { it.label }
         kindCombo.addActionListener { updateEnablement() }
         mappingModeCombo.addActionListener { updateEnablement() }
 
@@ -70,12 +70,11 @@ internal class ToolchainProfileEditor {
             "Off by default for shared mounts or CLion-synchronized projects. " +
                 "Enable only when plugin-managed source uploads and output downloads are needed."
         archField.toolTipText = "e.g. sm_86 — passed as -arch=<value>; empty = nvcc default"
-        flagsField.toolTipText = "Extra flags appended to every nvcc invocation, e.g. -O3 --use_fast_math"
-        debugHostCheckBox.toolTipText =
-            "Pass -g: host-side debug info. Kernels stay optimized; add -lineinfo for source correlation."
-        debugDeviceCheckBox.toolTipText =
-            "Pass -G: device-side debug info for cuda-gdb. Disables device optimizations (forced -O0), " +
-                "so use it only for debug builds."
+        flagsField.toolTipText =
+            "Extra flags appended after the preset flags, e.g. -DNDEBUG --use_fast_math; later flags win"
+        presetCombo.toolTipText = NvccBuildPreset.values().joinToString(" | ") {
+            "${it.label}: ${it.description}"
+        }
         cudaGdbField.toolTipText = "Path to cuda-gdb; empty = resolve cuda-gdb on PATH"
         targetField.toolTipText =
             "Remote working root for the Plugin SSH toolchain: commands that do not set their own " +
@@ -97,8 +96,7 @@ internal class ToolchainProfileEditor {
         cudaGdbField.text = profile.cudaGdbPath
         archField.text = profile.gpuArch
         flagsField.text = profile.extraNvccFlags
-        debugHostCheckBox.isSelected = profile.nvccDebugHost
-        debugDeviceCheckBox.isSelected = profile.nvccDebugDevice
+        presetCombo.selectedItem = profile.buildPreset
         toolTimeoutSpinner.value = profile.toolTimeoutSeconds
         transferFilesCheckBox.isSelected = profile.transferRemoteFiles
         hostField.text = profile.remote.host
@@ -127,8 +125,8 @@ internal class ToolchainProfileEditor {
         profile.cudaGdbPath = cudaGdbField.text.trim()
         profile.gpuArch = archField.text.trim()
         profile.extraNvccFlags = flagsField.text.trim()
-        profile.nvccDebugHost = debugHostCheckBox.isSelected
-        profile.nvccDebugDevice = debugDeviceCheckBox.isSelected
+        profile.buildPreset =
+            presetCombo.selectedItem as? NvccBuildPreset ?: NvccBuildPreset.DEFAULT
         profile.toolTimeoutSeconds = toolTimeoutSpinner.value as Int
         profile.transferRemoteFiles = transferFilesCheckBox.isSelected
         profile.remote.host = hostField.text.trim()
@@ -171,9 +169,8 @@ internal class ToolchainProfileEditor {
         .addLabeledComponent("nvidia-smi path:", nvidiaSmiField)
         .addLabeledComponent("cuda-gdb path:", cudaGdbField)
         .addLabeledComponent("GPU architecture (-arch):", archField)
+        .addLabeledComponent("Build preset:", presetCombo)
         .addLabeledComponent("Extra nvcc flags:", flagsField)
-        .addComponent(debugHostCheckBox)
-        .addComponent(debugDeviceCheckBox)
         .addLabeledComponent("Tool timeout (seconds):", toolTimeoutSpinner)
         .addComponent(transferFilesCheckBox)
         .addComponent(TitledSeparator("Remote SSH"))

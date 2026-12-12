@@ -14,9 +14,10 @@ import com.intellij.openapi.components.service
  * Application-level settings for GPU toolchain integration.
  * Empty paths mean "resolve from PATH".
  *
- * Schema v2 stores a list of named [ToolchainProfile]s. The flat properties below are the v1
- * schema: they are still read from old XML, and after [State.normalize] they mirror the selected
- * profile so existing call sites (`state.nvccPath`, ...) keep working unchanged.
+ * Schema v2 stores a list of named [ToolchainProfile]s; schema v3 adds a per-profile
+ * [ToolchainProfile.buildPreset] and folds the old `-g`/`-G` toggles into it. The flat properties
+ * below are the v1 schema: they are still read from old XML, and after [State.normalize] they
+ * mirror the selected profile so existing call sites (`state.nvccPath`, ...) keep working unchanged.
  */
 @Service(Service.Level.APP)
 @State(
@@ -68,6 +69,7 @@ class GpuDevSettings : PersistentStateComponent<GpuDevSettings.State> {
          */
         fun normalize() {
             if (profiles.isEmpty()) migrateLegacyProfile()
+            if (schemaVersion < CURRENT_SCHEMA_VERSION) migrateDebugTogglesToPreset()
             if (profiles.none { it.id == selectedProfileId }) selectedProfileId = profiles.first().id
             schemaVersion = CURRENT_SCHEMA_VERSION
             syncLegacyFields()
@@ -97,12 +99,30 @@ class GpuDevSettings : PersistentStateComponent<GpuDevSettings.State> {
                 cudaGdbPath = cudaGdbPath,
                 gpuArch = gpuArch,
                 extraNvccFlags = extraNvccFlags,
-                nvccDebugHost = nvccDebugHost,
-                nvccDebugDevice = nvccDebugDevice,
+                buildPreset = if (nvccDebugHost || nvccDebugDevice) {
+                    NvccBuildPreset.DEBUG
+                } else {
+                    NvccBuildPreset.DEFAULT
+                },
                 toolTimeoutSeconds = toolTimeoutSeconds,
                 transferRemoteFiles = transferRemoteFiles,
                 mapping = ToolchainMappingSettings(mode = PathMappingMode.IDENTITY)
             )
+
+        /**
+         * v3 replaced the `-g` and `-G` checkboxes with [ToolchainProfile.buildPreset]: a profile
+         * that asked for either flag keeps its debug output by moving to DEBUG, and the stale
+         * booleans are cleared so only one representation survives.
+         */
+        private fun migrateDebugTogglesToPreset() {
+            profiles.forEach { profile ->
+                if (profile.nvccDebugHost || profile.nvccDebugDevice) {
+                    profile.buildPreset = NvccBuildPreset.DEBUG
+                }
+                profile.nvccDebugHost = false
+                profile.nvccDebugDevice = false
+            }
+        }
 
         private fun syncLegacyFields() {
             val profile = selectedProfile()
@@ -120,7 +140,7 @@ class GpuDevSettings : PersistentStateComponent<GpuDevSettings.State> {
 
         companion object {
             const val LEGACY_SCHEMA_VERSION = 1
-            const val CURRENT_SCHEMA_VERSION = 2
+            const val CURRENT_SCHEMA_VERSION = 3
         }
     }
 
