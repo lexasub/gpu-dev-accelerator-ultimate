@@ -7,6 +7,8 @@ package com.gpudev.languages.spirv.actions
 import com.gpudev.languages.spirv.SpirvCompileService
 import com.gpudev.languages.spirv.SpirvDisassemblyResult
 import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.pipeline.DisassemblyTarget
+import com.gpudev.toolchain.pipeline.GpuPipelineDispatch
 import com.gpudev.ui.console.GpuConsoleService
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
@@ -28,17 +30,20 @@ class DisassembleSpirvAction : AnAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = e.getData(CommonDataKeys.VIRTUAL_FILE)
-            ?.extension?.equals("spv", ignoreCase = true) == true
+        e.presentation.isEnabled = GpuPipelineDispatch.isSpirvBinaryExtension(
+            e.getData(CommonDataKeys.VIRTUAL_FILE)?.extension
+        )
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
         val file = e.getData(CommonDataKeys.VIRTUAL_FILE) ?: return
-        if (!file.extension.equals("spv", ignoreCase = true)) return
+        if (!GpuPipelineDispatch.isSpirvBinaryExtension(file.extension)) return
+        val target = GpuPipelineDispatch.defaultDisassemblyTargetForExtension(file.extension)
+            ?: DisassemblyTarget.SPIRV_ASM
         GpuConsoleService.getInstance(project).print("Disassembling ${file.name}", "Starting spirv-dis…")
         GpuToolchain.inBackground(project, "Disassembling ${file.name}", { _ ->
-            SpirvCompileService.disassemble(project, file.path)
+            SpirvCompileService.disassemble(project, file.path, target)
         }, { result ->
             report(project, result)
         })

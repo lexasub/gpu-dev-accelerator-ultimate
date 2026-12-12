@@ -9,6 +9,8 @@ import com.gpudev.toolchain.exec.ToolArtifact
 import com.gpudev.toolchain.exec.ToolArtifactKind
 import com.gpudev.toolchain.exec.ToolInvocation
 import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.toolchain.pipeline.DisassemblyTarget
+import com.gpudev.toolchain.pipeline.GpuPipelineDispatch
 import com.gpudev.toolchain.settings.NvccBuildPreset
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
@@ -95,7 +97,32 @@ internal object SpirvCompileService {
         )
     }
 
-    fun disassemble(project: Project, spvPath: String): SpirvDisassemblyResult {
+    fun disassemble(project: Project, spvPath: String): SpirvDisassemblyResult =
+        disassemble(project, spvPath, DisassemblyTarget.SPIRV_ASM)
+
+    fun disassemble(project: Project, spvPath: String, target: DisassemblyTarget): SpirvDisassemblyResult {
+        if (!GpuPipelineDispatch.canDisassembleExtension(File(spvPath).extension)) {
+            return SpirvDisassemblyResult(
+                emptyList(),
+                ToolResult(-1, "", "No disassembly target for ${File(spvPath).name}", false)
+            )
+        }
+        return when (target) {
+            DisassemblyTarget.SPIRV_ASM -> disassembleSpirv(project, spvPath)
+            DisassemblyTarget.VULKAN_ISA, DisassemblyTarget.AMD_ISA, DisassemblyTarget.NV_SHADER_ISA ->
+                SpirvDisassemblyResult(
+                    emptyList(),
+                    ToolResult(-1, "", "${target.label} disassembly is not implemented yet", false)
+                )
+            DisassemblyTarget.PTX, DisassemblyTarget.SASS ->
+                SpirvDisassemblyResult(
+                    emptyList(),
+                    ToolResult(-1, "", "${target.label} is produced from CUDA sources, not from SPIR-V binaries", false)
+                )
+        }
+    }
+
+    private fun disassembleSpirv(project: Project, spvPath: String): SpirvDisassemblyResult {
         val spirvDis = GpuToolchain.spirvDis(project)
             ?: return SpirvDisassemblyResult(
                 emptyList(),
