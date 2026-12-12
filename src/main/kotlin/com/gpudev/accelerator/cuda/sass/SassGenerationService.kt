@@ -3,7 +3,6 @@ package com.gpudev.accelerator.cuda.sass
 import com.gpudev.accelerator.cuda.ptx.SourceLineReference
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
-import com.gpudev.accelerator.settings.GpuDevSettings
 import com.gpudev.accelerator.tools.GpuToolchain
 import com.gpudev.accelerator.tools.NvccCommandBuilder
 import com.gpudev.accelerator.tools.NvccCommandOptions
@@ -30,14 +29,14 @@ object SassGenerationService {
     private val LOG = Logger.getInstance(SassGenerationService::class.java)
 
     fun generate(project: Project, sourcePath: String): SassGenerationResult {
-        val settings = GpuDevSettings.getInstance().state
-        val nvcc = GpuToolchain.nvcc(project) ?: return failure("nvcc", settings.gpuArch)
-        val nvdisasm = GpuToolchain.nvdisasm(project) ?: return failure("nvdisasm", settings.gpuArch)
+        val profile = GpuToolchain.activeProfile(project)
+        val nvcc = GpuToolchain.nvcc(project) ?: return failure("nvcc", profile.gpuArch)
+        val nvdisasm = GpuToolchain.nvdisasm(project) ?: return failure("nvdisasm", profile.gpuArch)
         val tools = SassTools(
             nvcc,
             nvdisasm,
-            NvccCommandOptions(settings.gpuArch, settings.extraNvccFlags),
-            settings.gpuArch.ifBlank { "toolchain default" }
+            NvccCommandOptions(profile.gpuArch, profile.extraNvccFlags),
+            profile.gpuArch.ifBlank { "toolchain default" }
         )
         val cubinFile = Files.createTempFile("gpudev-", ".cubin").toFile()
         return try {

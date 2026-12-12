@@ -17,7 +17,7 @@ import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.gpudev.accelerator.cuda.CudaFileType
-import com.gpudev.accelerator.settings.GpuDevSettings
+import com.gpudev.accelerator.settings.ToolchainProfile
 import com.gpudev.accelerator.tools.GpuConsoleService
 import com.gpudev.accelerator.tools.GpuToolchain
 import com.gpudev.accelerator.tools.NvccCommandBuilder
@@ -49,13 +49,13 @@ class BuildCudaDebugExecutableAction : AnAction() {
         FileDocumentManager.getInstance().saveAllDocuments()
         val output = chooseOutput(project, sources) ?: return
 
-        val settings = GpuDevSettings.getInstance().state
+        val profile = GpuToolchain.activeProfile(project)
         val console = GpuConsoleService.getInstance(project)
         console.print("Building ${output.name} with nvcc", "Starting… (see Progress for status)")
-        printDebugGuidance(console, settings)
+        printDebugGuidance(console, profile)
 
         GpuToolchain.inBackground(project, "Building ${output.name} with nvcc", { _ ->
-            buildExecutable(project, sources, output, settings)
+            buildExecutable(project, sources, output, profile)
         }, { pair ->
             if (pair == null) {
                 CompileCudaAction.notifyMissingNvcc(project)
@@ -91,7 +91,7 @@ class BuildCudaDebugExecutableAction : AnAction() {
         project: Project,
         sources: List<VirtualFile>,
         output: File,
-        settings: GpuDevSettings.State
+        profile: ToolchainProfile
     ): Pair<List<String>, ToolResult>? {
         val nvcc = GpuToolchain.nvcc(project) ?: return null
         val includeRoot = project.basePath ?: sources.first().parent.path
@@ -101,11 +101,11 @@ class BuildCudaDebugExecutableAction : AnAction() {
             sourcePaths,
             output.path,
             NvccCommandOptions(
-                settings.gpuArch,
-                settings.extraNvccFlags,
+                profile.gpuArch,
+                profile.extraNvccFlags,
                 listOf(includeRoot),
-                debugHost = settings.nvccDebugHost,
-                debugDevice = settings.nvccDebugDevice
+                debugHost = profile.nvccDebugHost,
+                debugDevice = profile.nvccDebugDevice
             )
         )
         val invocation = ToolInvocation(
@@ -117,17 +117,17 @@ class BuildCudaDebugExecutableAction : AnAction() {
                     ToolArtifact(File(includeRoot), ToolArtifactKind.PATH_REFERENCE)
                 )
         )
-        return command to GpuToolchain.execute(project, invocation)
+        return command to GpuToolchain.execute(project, invocation, ACTION_ID)
     }
 
-    private fun printDebugGuidance(console: GpuConsoleService, settings: GpuDevSettings.State) {
+    private fun printDebugGuidance(console: GpuConsoleService, profile: ToolchainProfile) {
         when {
-            settings.nvccDebugDevice -> console.print(
+            profile.nvccDebugDevice -> console.print(
                 "cuda-gdb debug build",
                 "-G disables device optimizations (device code is built at -O0), so step through kernels here " +
                     "and build without -G (optionally with -lineinfo) when measuring performance."
             )
-            !settings.nvccDebugHost -> console.print(
+            !profile.nvccDebugHost -> console.print(
                 "cuda-gdb debug build",
                 "No debug info was requested. Enable -g (host) and/or -G (device) in " +
                     "Settings | Tools | GPU Dev Accelerator before debugging."
@@ -151,5 +151,9 @@ class BuildCudaDebugExecutableAction : AnAction() {
                 NotificationType.ERROR
             ).notify(project)
         }
+    }
+
+    private companion object {
+        const val ACTION_ID = "build-cuda-debug-executable"
     }
 }

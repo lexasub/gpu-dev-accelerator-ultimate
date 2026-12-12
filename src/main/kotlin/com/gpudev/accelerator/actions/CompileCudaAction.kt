@@ -14,7 +14,7 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
 import com.gpudev.accelerator.cuda.CudaFileType
-import com.gpudev.accelerator.settings.GpuDevSettings
+import com.gpudev.accelerator.settings.ToolchainProfile
 import com.gpudev.accelerator.tools.GpuConsoleService
 import com.gpudev.accelerator.tools.GpuToolchain
 import com.gpudev.accelerator.tools.NvccCommandBuilder
@@ -41,12 +41,12 @@ class CompileCudaAction : AnAction() {
         if (file.fileType != CudaFileType.INSTANCE) return
         FileDocumentManager.getInstance().saveAllDocuments()
 
-        val settings = GpuDevSettings.getInstance().state
+        val profile = GpuToolchain.activeProfile(project)
         val filePath = file.path
         GpuConsoleService.getInstance(project)
             .print("Compiling ${file.name} with nvcc", "Starting… (see Progress for status)")
         GpuToolchain.inBackground(project, "Compiling ${file.name} with nvcc", { _ ->
-            compileCuda(project, filePath, settings)
+            compileCuda(project, filePath, profile)
         }, { pair ->
             if (pair == null) {
                 notifyMissingNvcc(project)
@@ -77,11 +77,11 @@ class CompileCudaAction : AnAction() {
     private fun compileCuda(
         project: Project,
         filePath: String,
-        settings: GpuDevSettings.State
+        profile: ToolchainProfile
     ): Pair<List<String>, ToolResult>? {
         val nvcc = GpuToolchain.nvcc(project)
         if (nvcc == null) {
-            LOG.warn("nvcc not found (configured='${settings.nvccPath}', arch='${settings.gpuArch}')")
+            LOG.warn("nvcc not found (configured='${profile.nvccPath}', arch='${profile.gpuArch}')")
             return null
         }
         val localOutput = "$filePath.o"
@@ -91,11 +91,11 @@ class CompileCudaAction : AnAction() {
             filePath,
             localOutput,
             NvccCommandOptions(
-                settings.gpuArch,
-                settings.extraNvccFlags,
+                profile.gpuArch,
+                profile.extraNvccFlags,
                 listOf(includeRoot),
-                debugHost = settings.nvccDebugHost,
-                debugDevice = settings.nvccDebugDevice
+                debugHost = profile.nvccDebugHost,
+                debugDevice = profile.nvccDebugDevice
             )
         )
         val invocation = ToolInvocation(
@@ -107,11 +107,12 @@ class CompileCudaAction : AnAction() {
                 ToolArtifact(File(includeRoot), ToolArtifactKind.PATH_REFERENCE)
             )
         )
-        return command to GpuToolchain.execute(project, invocation)
+        return command to GpuToolchain.execute(project, invocation, ACTION_ID)
     }
 
     companion object {
         private val LOG = Logger.getInstance(CompileCudaAction::class.java)
+        const val ACTION_ID = "compile-cuda"
 
         fun notifyMissingNvcc(project: Project) {
             NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")

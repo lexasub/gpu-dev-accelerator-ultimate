@@ -56,6 +56,7 @@ class GPUDevSettingsConfigurable : Configurable {
         state.profiles = workingProfiles.map { it.deepCopy() }.toMutableList()
         state.selectedProfileId = workingSelectedId
         state.normalize()
+        GpuToolchainTopics.notifyChanged()
     }
 
     override fun reset() {

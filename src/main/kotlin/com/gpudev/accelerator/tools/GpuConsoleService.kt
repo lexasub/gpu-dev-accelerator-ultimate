@@ -17,6 +17,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.ui.content.ContentFactory
+import com.gpudev.accelerator.settings.ToolchainPresentation
 
 /**
  * Owns the "GPU Dev" tool window console. All output from GPU tool
@@ -34,10 +35,20 @@ class GpuConsoleService(private val project: Project) : Disposable {
             return
         }
         c.print("=== $header ===\n", ConsoleViewContentType.SYSTEM_OUTPUT)
+        printProfileBanner(c)
         if (body.isNotBlank()) {
             c.print(body.trimEnd() + "\n\n", if (error) ConsoleViewContentType.ERROR_OUTPUT else ConsoleViewContentType.NORMAL_OUTPUT)
         }
         activate()
+    }
+
+    /**
+     * Names the profile/host that produced the following output. Resolved here, in the single
+     * place where tool output is printed, so no action has to remember to report it.
+     */
+    private fun printProfileBanner(console: ConsoleView) {
+        val profile = runCatching { ToolchainResolver.resolve(project).profile }.getOrNull() ?: return
+        console.print(ToolchainPresentation.consoleBanner(profile) + "\n", ConsoleViewContentType.SYSTEM_OUTPUT)
     }
 
     private fun obtainConsole(): ConsoleView? {

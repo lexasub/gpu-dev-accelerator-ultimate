@@ -2,7 +2,6 @@ package com.gpudev.accelerator.cuda.ptx
 
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
-import com.gpudev.accelerator.settings.GpuDevSettings
 import com.gpudev.accelerator.tools.GpuToolchain
 import com.gpudev.accelerator.tools.NvccCommandBuilder
 import com.gpudev.accelerator.tools.NvccCommandOptions
@@ -26,12 +25,12 @@ object PtxGenerationService {
 
     @JvmStatic
     fun generate(project: Project, sourcePath: String): PtxGenerationResult? {
-        val settings = GpuDevSettings.getInstance().state
+        val profile = GpuToolchain.activeProfile(project)
         val nvcc = GpuToolchain.nvcc(project)
         if (nvcc == null) {
             LOG.warn(
                 "nvcc not found for PTX generation " +
-                    "(configured='${settings.nvccPath}', arch='${settings.gpuArch}')"
+                    "(configured='${profile.nvccPath}', arch='${profile.gpuArch}')"
             )
             return null
         }
@@ -42,7 +41,7 @@ object PtxGenerationService {
             nvcc,
             sourcePath,
             ptxFile.absolutePath,
-            NvccCommandOptions(settings.gpuArch, settings.extraNvccFlags, listOf(includeRoot))
+            NvccCommandOptions(profile.gpuArch, profile.extraNvccFlags, listOf(includeRoot))
         )
         val invocation = ToolInvocation(
             command,

@@ -6,6 +6,7 @@ package com.gpudev.accelerator.tools
 
 import com.gpudev.accelerator.settings.GpuDevSettings
 import com.gpudev.accelerator.settings.PathMappingMode
+import com.gpudev.accelerator.settings.ProjectGpuDevSettings
 import com.gpudev.accelerator.settings.ToolchainKind
 import com.gpudev.accelerator.settings.ToolchainProfile
 import com.intellij.openapi.project.Project
@@ -41,11 +42,40 @@ internal data class ResolvedToolchain(
 internal object ToolchainResolver {
 
     fun resolve(project: Project, profileId: String? = null): ResolvedToolchain =
-        resolve(GpuDevSettings.getInstance().state, project, profileId)
+        resolve(GpuDevSettings.getInstance().state, projectProfileId(project), project, profileId)
 
-    fun resolve(state: GpuDevSettings.State, project: Project, profileId: String? = null): ResolvedToolchain {
-        val profile = state.profile(profileId) ?: state.selectedProfile()
-        return ResolvedToolchain(profile, mapperFor(profile, project.basePath))
+    fun resolve(state: GpuDevSettings.State, project: Project, profileId: String? = null): ResolvedToolchain =
+        resolve(state, projectProfileId(project), project, profileId)
+
+    fun resolve(
+        state: GpuDevSettings.State,
+        projectProfileId: String?,
+        project: Project?,
+        explicitProfileId: String? = null
+    ): ResolvedToolchain {
+        val profile = selectProfile(state, projectProfileId, explicitProfileId)
+        return ResolvedToolchain(profile, mapperFor(profile, project?.basePath))
+    }
+
+    /**
+     * Precedence: explicit per-run override, then the project selection, then the application
+     * selection, then the first configured profile. Stale ids fall through instead of failing,
+     * so removing a profile in Settings never breaks an existing project.
+     */
+    fun selectProfile(
+        state: GpuDevSettings.State,
+        projectProfileId: String?,
+        explicitProfileId: String? = null
+    ): ToolchainProfile {
+        val candidates = listOfNotNull(
+            explicitProfileId?.takeIf { it.isNotBlank() },
+            projectProfileId?.takeIf { it.isNotBlank() },
+            state.selectedProfileId.takeIf { it.isNotBlank() }
+        )
+        for (candidate in candidates) {
+            state.profiles.firstOrNull { it.id == candidate }?.let { return it }
+        }
+        return state.profiles.firstOrNull() ?: ToolchainProfile.local()
     }
 
     /** Stable cache key: any profile or mapping change produces a new adapter. */
@@ -65,4 +95,11 @@ internal object ToolchainResolver {
         if (localRoot.isBlank() || mapping.remoteRoot.isBlank()) return IdentityPathMapper()
         return PrefixPathMapper(localRoot, mapping.remoteRoot, mapping.caseSensitive)
     }
+
+    /**
+     * Project services are unavailable in a few lightweight contexts (unit tests, disposed
+     * projects). A missing service simply means "no project override".
+     */
+    private fun projectProfileId(project: Project): String? =
+        runCatching { ProjectGpuDevSettings.getInstance(project).selectedProfileId }.getOrNull()
 }

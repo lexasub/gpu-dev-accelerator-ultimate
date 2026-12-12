@@ -40,6 +40,7 @@ class DebugWithCudaGdbAction : AnAction() {
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
+        GpuToolchain.recordProfileUsage(project, ACTION_ID)
         GpuToolchain.inBackground(project, "Checking cuda-gdb availability", { _ ->
             GpuToolchain.isRemote(project) to GpuToolchain.cudaGdb(project)
         }, { probe ->
@@ -182,5 +183,9 @@ class DebugWithCudaGdbAction : AnAction() {
                 )
             )
             .panel
+    }
+
+    private companion object {
+        const val ACTION_ID = "debug-with-cuda-gdb"
     }
 }

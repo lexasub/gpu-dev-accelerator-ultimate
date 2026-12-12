@@ -38,7 +38,8 @@ class MemoryCheckAction : AnAction() {
                 ToolInvocation(
                     command,
                     artifacts = listOf(ToolArtifact(java.io.File(executable.path), ToolArtifactKind.INPUT))
-                )
+                ),
+                ACTION_ID
             )
         }, { result ->
             if (result == null) {
@@ -74,5 +75,9 @@ class MemoryCheckAction : AnAction() {
                 "Install CUDA Toolkit or set the compute-sanitizer path in Settings | Tools | GPU Dev Accelerator.",
                 NotificationType.WARNING
             ).notify(project)
+    }
+
+    private companion object {
+        const val ACTION_ID = "memory-check"
     }
 }

@@ -200,6 +200,11 @@ Every feature is backed by a real tool integration or deterministic analysis —
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt C"/>
             </action>
 
+            <group id="GPUDev.Toolchain" class="com.gpudev.accelerator.actions.GpuToolchainActionGroup"
+                   text="GPU Toolchain" description="Choose the toolchain profile (remote host) for this project">
+                <add-to-group group-id="ToolsMenu" anchor="first"/>
+            </group>
+
             <action id="GPUDev.BuildCudaDebugExecutable"
                     class="com.gpudev.accelerator.actions.BuildCudaDebugExecutableAction"
                     text="Build CUDA Debug Executable"

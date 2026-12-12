@@ -41,7 +41,7 @@ class ProfileKernelAction : AnAction() {
                 command,
                 artifacts = listOf(ToolArtifact(java.io.File(executable.path), ToolArtifactKind.INPUT))
             )
-            command to GpuToolchain.execute(project, invocation)
+            command to GpuToolchain.execute(project, invocation, ACTION_ID)
         }, { result ->
             if (result == null) {
                 notifyMissingProfiler(project)
@@ -65,5 +65,9 @@ class ProfileKernelAction : AnAction() {
                     "or set its path in Settings | Tools | GPU Dev Accelerator.",
                 NotificationType.WARNING
             ).notify(project)
+    }
+
+    private companion object {
+        const val ACTION_ID = "profile-executable"
     }
 }

@@ -13,6 +13,7 @@ import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.util.Key
 import com.gpudev.accelerator.settings.GpuDevSettings
+import com.gpudev.accelerator.settings.ProjectGpuDevSettings
 import com.gpudev.accelerator.settings.ToolchainProfile
 import java.io.File
 
@@ -43,7 +44,17 @@ object GpuToolchain {
     fun nsys(project: Project): String? = resolve(project, activeProfile(project).nsysPath, "nsys")
     fun nvidiaSmi(project: Project): String? = resolve(project, activeProfile(project).nvidiaSmiPath, "nvidia-smi")
 
-    private fun activeProfile(project: Project): ToolchainProfile = ToolchainResolver.resolve(project).profile
+    /**
+     * The profile that currently governs [project]: per-run override, then the project
+     * selection, then the application selection. Every tool helper below funnels through this,
+     * so choosing a profile for a project changes all actions without per-callsite wiring.
+     */
+    fun activeProfile(project: Project): ToolchainProfile = ToolchainResolver.resolve(project).profile
+
+    /** Remembers which profile [actionId] last ran against, for per-action history. */
+    fun recordProfileUsage(project: Project, actionId: String, profile: ToolchainProfile = activeProfile(project)) {
+        runCatching { ProjectGpuDevSettings.getInstance(project).recordUsage(actionId, profile.id) }
+    }
 
     /** True when the active toolchain backend is CLion's remote SSH toolchain. */
     fun isRemote(project: Project): Boolean = executor(project) !is LocalToolExecutionAdapter
@@ -51,8 +62,9 @@ object GpuToolchain {
     private fun resolve(project: Project, configuredPath: String, vararg names: String): String? =
         executor(project).resolve(configuredPath, *names)
 
-    internal fun execute(project: Project, invocation: ToolInvocation): ToolResult {
+    internal fun execute(project: Project, invocation: ToolInvocation, actionId: String? = null): ToolResult {
         val resolved = ToolchainResolver.resolve(project)
+        if (actionId != null) recordProfileUsage(project, actionId, resolved.profile)
         return executor(project).execute(invocation, timeoutMs(resolved.profile), resolved.transferRequired)
     }
 
