@@ -3,6 +3,7 @@ package com.gpudev.languages.cuda.ptx
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.TemporaryArtifacts
 import com.gpudev.toolchain.nvcc.NvccCommandBuilder
 import com.gpudev.toolchain.nvcc.NvccCommandOptions
 import com.gpudev.toolchain.exec.ToolArtifact
@@ -37,7 +38,7 @@ object PtxGenerationService {
         }
 
         val includeRoot = project.basePath ?: File(sourcePath).parentFile.path
-        val ptxFile = Files.createTempFile("gpudev-", ".ptx").toFile()
+        val ptxFile = TemporaryArtifacts.forProject(project, ".ptx")
         val command = NvccCommandBuilder.ptx(
             nvcc,
             sourcePath,

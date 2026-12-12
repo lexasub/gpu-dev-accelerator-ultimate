@@ -89,6 +89,16 @@ internal enum class ToolArtifactKind { INPUT, OUTPUT, TEMPORARY_OUTPUT, INTERMED
 internal data class ToolArtifact(val file: File, val kind: ToolArtifactKind)
 
 /**
+ * Where a transport keeps temporary and intermediate artifacts.
+ *
+ * [TRANSFER] is the historical behaviour: the transport allocates a remote temp file, downloads
+ * temporary outputs, and removes everything afterwards. [SHARED] means the remote tool writes
+ * into a shared mount, so the artifact path is mapped instead of transferred and no download is
+ * performed. Transports that do not opt in keep [TRANSFER].
+ */
+internal enum class TempArtifactPolicy { TRANSFER, SHARED }
+
+/**
  * Paths in [commands] must match declared [artifacts] exactly. Remote transfers for project files
  * are opt-in; temporary outputs are retrieved and removed, while intermediates are cleanup-only.
  */
@@ -111,6 +121,9 @@ internal interface ToolExecutionAdapter {
 }
 
 internal interface RemoteToolTransport {
+    /** Default keeps every existing transport on the historical transfer path. */
+    val tempArtifactPolicy: TempArtifactPolicy get() = TempArtifactPolicy.TRANSFER
+
     fun resolve(configuredPath: String, vararg names: String): String?
     fun run(
         command: List<String>,
@@ -178,31 +191,41 @@ internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTrans
 
     private fun stage(invocation: ToolInvocation, timeoutMs: Int): StagedArtifacts {
         val paths = mutableMapOf<String, String>()
-        val temporaryPaths = mutableListOf<String>()
+        val cleanupPaths = mutableListOf<String>()
+        val shared = transport.tempArtifactPolicy == TempArtifactPolicy.SHARED
         try {
             invocation.artifacts.forEach { artifact ->
                 val localPath = artifact.file.absolutePath
-                val remotePath = if (artifact.kind == ToolArtifactKind.TEMPORARY_OUTPUT ||
-                    artifact.kind == ToolArtifactKind.INTERMEDIATE_OUTPUT
-                ) {
-                    transport.createTemporaryFile()
-                } else {
-                    transport.toRemotePath(localPath)
-                }
+                val remotePath = stagedRemotePath(artifact, localPath, shared)
                 paths[artifact.file.path] = remotePath
                 paths[localPath] = remotePath
-                if (artifact.kind == ToolArtifactKind.TEMPORARY_OUTPUT ||
-                    artifact.kind == ToolArtifactKind.INTERMEDIATE_OUTPUT
-                ) {
-                    temporaryPaths.add(remotePath)
-                }
+                if (shouldClean(artifact, shared)) cleanupPaths.add(remotePath)
             }
-            return StagedArtifacts(paths, temporaryPaths)
+            return StagedArtifacts(paths, cleanupPaths)
         } catch (e: Exception) {
-            cleanup(temporaryPaths, timeoutMs)
+            cleanup(cleanupPaths, timeoutMs)
             throw e
         }
     }
+
+    private fun stagedRemotePath(artifact: ToolArtifact, localPath: String, shared: Boolean): String =
+        when {
+            !isTemporary(artifact) -> transport.toRemotePath(localPath)
+            shared -> transport.toRemotePath(localPath)
+            else -> transport.createTemporaryFile()
+        }
+
+    /**
+     * A shared TEMPORARY_OUTPUT is the caller's own artifact: the producer reads it after
+     * execute() returns and deletes it itself, which also removes it remotely through the mount.
+     * Intermediate artifacts are consumed inside execute(), so the adapter always removes them.
+     */
+    private fun shouldClean(artifact: ToolArtifact, shared: Boolean): Boolean =
+        isTemporary(artifact) && (!shared || artifact.kind == ToolArtifactKind.INTERMEDIATE_OUTPUT)
+
+    private fun isTemporary(artifact: ToolArtifact): Boolean =
+        artifact.kind == ToolArtifactKind.TEMPORARY_OUTPUT ||
+            artifact.kind == ToolArtifactKind.INTERMEDIATE_OUTPUT
 
     private fun uploadInputs(invocation: ToolInvocation, paths: Map<String, String>, transferFiles: Boolean) {
         invocation.artifacts.filter { it.kind == ToolArtifactKind.INPUT }.forEach { artifact ->
@@ -214,12 +237,18 @@ internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTrans
     }
 
     private fun retrieveOutputs(invocation: ToolInvocation, paths: Map<String, String>, transferFiles: Boolean) {
+        val shared = transport.tempArtifactPolicy == TempArtifactPolicy.SHARED
         invocation.artifacts
             .filter { it.kind == ToolArtifactKind.OUTPUT || it.kind == ToolArtifactKind.TEMPORARY_OUTPUT }
             .forEach { artifact ->
                 val remotePath = paths.getValue(artifact.file.path)
-                if (artifact.kind == ToolArtifactKind.TEMPORARY_OUTPUT ||
-                    (transferFiles && transport.needsTransfer(artifact.file.absolutePath, remotePath))
+                val temporary = artifact.kind == ToolArtifactKind.TEMPORARY_OUTPUT
+                // Shared temporary outputs are already visible at their local path through the
+                // mount, so downloading them would be both unnecessary and forbidden.
+                if (temporary && !shared) {
+                    transport.download(remotePath, artifact.file.absolutePath)
+                } else if (!temporary && transferFiles &&
+                    transport.needsTransfer(artifact.file.absolutePath, remotePath)
                 ) {
                     transport.download(remotePath, artifact.file.absolutePath)
                 }

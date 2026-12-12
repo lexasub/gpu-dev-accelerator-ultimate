@@ -5,6 +5,7 @@ import com.gpudev.languages.cuda.ptx.SourceLineReference
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.TemporaryArtifacts
 import com.gpudev.toolchain.nvcc.NvccCommandBuilder
 import com.gpudev.toolchain.nvcc.NvccCommandOptions
 import com.gpudev.toolchain.exec.ToolArtifact
@@ -46,7 +47,7 @@ object SassGenerationService {
             profile.gpuArch.ifBlank { "toolchain default" },
             profile.gpuArch
         )
-        val cubinFile = Files.createTempFile("gpudev-", ".cubin").toFile()
+        val cubinFile = TemporaryArtifacts.forProject(project, ".cubin")
         return try {
             generateWithTools(project, sourcePath, cubinFile, tools)
         } finally {

@@ -18,6 +18,16 @@ interface PathMapper {
 
     /** True when both sides see the same files, so no upload/download is required. */
     fun isSharedFs(): Boolean
+
+    /**
+     * Local root of the mapped tree, or `null` when the mapper is not anchored to one (identity).
+     * Temporary artifacts for a shared filesystem are created below this root, so the same path
+     * exists on both sides.
+     */
+    fun localRoot(): String? = null
+
+    /** Remote counterpart of [localRoot], or `null` when it cannot be named. */
+    fun remoteRoot(): String? = null
 }
 
 /** Same absolute path on both sides, e.g. a project on a mount visible at the same path. */
@@ -56,6 +66,10 @@ class PrefixPathMapper(
         join(localRoot, remainder(remotePath, remoteRoot, caseSensitive = true))
 
     override fun isSharedFs(): Boolean = sharedFilesystem
+
+    override fun localRoot(): String? = localRoot
+
+    override fun remoteRoot(): String? = remoteRoot
 
     private fun remainder(path: String, root: String, caseSensitive: Boolean): String? {
         val normalized = normalizePath(path)

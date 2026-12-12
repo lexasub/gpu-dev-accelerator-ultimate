@@ -223,7 +223,82 @@ class RemoteToolExecutionAdapterTest {
         }
     }
 
+    @Test
+    fun `shared temp output is mapped in place and never downloaded`() {
+        val source = Files.createTempFile("gpudev-source-", ".cu").toFile()
+        val output = Files.createTempFile("gpudev-output-", ".ptx").toFile()
+        val transport = RecordingTransport().apply {
+            tempArtifactPolicy = TempArtifactPolicy.SHARED
+            transferNeeded = false
+        }
+        try {
+            val invocation = ToolInvocation(
+                listOf("nvcc", "-ptx", source.path, "-o", output.path),
+                artifacts = listOf(
+                    ToolArtifact(source, ToolArtifactKind.INPUT),
+                    ToolArtifact(output, ToolArtifactKind.TEMPORARY_OUTPUT)
+                )
+            )
+
+            val result = RemoteToolExecutionAdapter(transport).execute(invocation, 2_000, transferFiles = true)
+
+            assertTrue(result.success)
+            assertEquals(
+                listOf("nvcc", "-ptx", transport.remote(source), "-o", transport.remote(output)),
+                transport.command
+            )
+            assertTrue(transport.uploaded.isEmpty())
+            assertTrue(transport.downloaded.isEmpty())
+            // The producer reads its temporary artifact after execute() and removes it itself.
+            assertTrue(transport.deleted.isEmpty())
+        } finally {
+            source.delete()
+            output.delete()
+        }
+    }
+
+    @Test
+    fun `shared intermediate cubin is mapped in place and cleaned remotely`() {
+        val source = Files.createTempFile("gpudev-source-", ".cu").toFile()
+        val cubin = Files.createTempFile("gpudev-cubin-", ".cubin").toFile()
+        val transport = RecordingTransport().apply {
+            tempArtifactPolicy = TempArtifactPolicy.SHARED
+            transferNeeded = false
+            commandResults.add(ToolResult(0, "cubin created", "", false))
+            commandResults.add(ToolResult(0, "disassembly output", "", false))
+        }
+        try {
+            val invocation = ToolInvocation(
+                command = listOf("nvcc", "-cubin", source.path, "-o", cubin.path),
+                workDir = source.parentFile,
+                artifacts = listOf(
+                    ToolArtifact(source, ToolArtifactKind.INPUT),
+                    ToolArtifact(cubin, ToolArtifactKind.INTERMEDIATE_OUTPUT)
+                ),
+                followUpCommands = listOf(listOf("nvdisasm", "--print-line-info", cubin.path))
+            )
+
+            val result = RemoteToolExecutionAdapter(transport).execute(invocation, 2_000, transferFiles = true)
+
+            assertTrue(result.success)
+            assertEquals(
+                listOf(
+                    listOf("nvcc", "-cubin", transport.remote(source), "-o", transport.remote(cubin)),
+                    listOf("nvdisasm", "--print-line-info", transport.remote(cubin))
+                ),
+                transport.commands
+            )
+            assertTrue(transport.downloaded.isEmpty())
+            assertTrue(transport.uploaded.isEmpty())
+            assertEquals(listOf(transport.remote(cubin)), transport.deleted)
+        } finally {
+            source.delete()
+            cubin.delete()
+        }
+    }
+
     private class RecordingTransport : RemoteToolTransport {
+        override var tempArtifactPolicy: TempArtifactPolicy = TempArtifactPolicy.TRANSFER
         var command: List<String> = emptyList()
         val commands = mutableListOf<List<String>>()
         var workDirectory: String? = null

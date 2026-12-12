@@ -14,6 +14,7 @@ import com.gpudev.toolchain.exec.EnvironmentVariables
 import com.gpudev.toolchain.exec.ExecutedCommandLine
 import com.gpudev.toolchain.exec.PathMapper
 import com.gpudev.toolchain.exec.RemoteToolTransport
+import com.gpudev.toolchain.exec.TempArtifactPolicy
 import com.gpudev.toolchain.exec.ToolResult
 
 /**
@@ -32,6 +33,9 @@ internal class PluginSshSharedFsTransport(
     private val mapper: PathMapper,
     private val sshExecutable: String = DEFAULT_SSH_EXECUTABLE
 ) : RemoteToolTransport {
+
+    /** The mount makes remote artifacts locally readable, so nothing is copied either way. */
+    override val tempArtifactPolicy: TempArtifactPolicy = TempArtifactPolicy.SHARED
 
     override fun resolve(configuredPath: String, vararg names: String): String? {
         if (configuredPath.isNotBlank()) return configuredPath
@@ -105,13 +109,35 @@ internal class PluginSshSharedFsTransport(
 
     override fun toLocalPath(remotePath: String): String? = mapper.toLocal(remotePath)
 
+    /**
+     * Creates the temporary artifact inside the mapped remote tree, so [toLocalPath] resolves it
+     * too. This keeps [TempArtifactPolicy.SHARED] coherent for callers that still ask for a temp
+     * file directly; the execution adapter maps caller-owned artifacts instead.
+     */
     override fun createTemporaryFile(): String {
-        val result = run(listOf("mktemp"), null, SHORT_TIMEOUT_MS, emptyList())
+        val directory = sharedTempDirectory()
+        val mkdir = run(listOf("mkdir", "-p", directory), null, SHORT_TIMEOUT_MS, emptyList())
+        if (!mkdir.success) {
+            error("Plugin SSH could not create '$directory': ${mkdir.combined.ifBlank { "ssh failed" }}")
+        }
+        val result = run(
+            listOf("mktemp", "$directory/gpudev-XXXXXX"),
+            null,
+            SHORT_TIMEOUT_MS,
+            emptyList()
+        )
         val path = result.stdout.lineSequence().firstOrNull()?.trim()
         if (!result.success || path.isNullOrBlank()) {
             error("Plugin SSH could not create a remote temporary file: ${result.combined.ifBlank { "ssh failed" }}")
         }
         return path
+    }
+
+    private fun sharedTempDirectory(): String {
+        val root = mapper.remoteRoot()?.takeIf { it.isNotBlank() }
+            ?: remote.target.trim().takeIf { it.isNotBlank() }
+            ?: "/tmp"
+        return root.trimEnd('/') + "/.gpudev/tmp"
     }
 
     override fun needsTransfer(localPath: String, remotePath: String): Boolean = false
