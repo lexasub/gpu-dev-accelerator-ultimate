@@ -1,0 +1,50 @@
+package com.jakubjirak.gpudev.profilerui
+
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.wm.ToolWindow
+import com.intellij.openapi.wm.ToolWindowFactory
+import com.intellij.ui.content.ContentFactory
+import java.awt.BorderLayout
+import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.JTabbedPane
+
+class ProfilerToolWindowFactory : ToolWindowFactory {
+    override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
+        val service = ProfilerUiService.getInstance(project)
+        val ncu = NcuReportPanel(
+            onMetricSelected = { metric -> service.showMappedMetric(metric) },
+            onImport = { importNcuReport(project) }
+        ).apply {
+            showReport(service.currentNcu(), service.currentMappedNcuMetrics())
+        }
+        val nsys = NsysTimelinePanel(
+            onKernelSelected = { event -> service.showKernelEvent(event) },
+            onImport = { importNsysReport(project) }
+        ).apply { showReport(service.currentNsys()) }
+        val empty = JPanel(BorderLayout()).apply {
+            add(JLabel("Import an NCU or NSYS report from the GPU Dev > Profiler menu.", JLabel.CENTER))
+        }
+        val tabs = JTabbedPane().apply {
+            addTab("Overview", empty)
+            addTab("Nsight Compute", ncu)
+            addTab("Nsight Systems", nsys)
+        }
+        val listener: () -> Unit = {
+            ncu.showReport(service.currentNcu(), service.currentMappedNcuMetrics())
+            nsys.showReport(service.currentNsys())
+            empty.removeAll()
+            empty.add(JLabel(
+                service.lastMessage() ?: "Import an NCU or NSYS report from the GPU Dev > Profiler menu.",
+                JLabel.CENTER
+            ))
+            empty.revalidate()
+            empty.repaint()
+        }
+        service.addListener(listener)
+        Disposer.register(project, Disposable { service.removeListener(listener) })
+        toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(tabs, "Profiler", false))
+    }
+}

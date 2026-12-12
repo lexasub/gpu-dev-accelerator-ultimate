@@ -29,6 +29,8 @@ dependencies {
         zipSigner()
     }
 
+    compileOnly("com.google.code.gson:gson:2.11.0")
+
     testImplementation(libs.junit.api)
     testRuntimeOnly(libs.junit.engine)
     testRuntimeOnly(libs.junit.platform.launcher)
