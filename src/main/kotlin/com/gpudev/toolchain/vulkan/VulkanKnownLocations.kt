@@ -111,9 +111,9 @@ internal object VulkanKnownLocations {
      */
     fun probeParts(names: List<String>): ProbeParts {
         val checks = executableNames(windows = false, names = names).joinToString(" ") { name ->
-            "[ -x \"\$d/bin/$name\" ] && { echo \"\$d/bin/$name\"; exit 0; }; " +
-                "[ -x \"\$d/$name\" ] && { echo \"\$d/$name\"; exit 0; }; " +
-                "[ -x \"\$d/$name/$name\" ] && { echo \"\$d/$name/$name\"; exit 0; }"
+            "[ -f \"\$d/bin/$name\" ] && [ -x \"\$d/bin/$name\" ] && { echo \"\$d/bin/$name\"; exit 0; }; " +
+                "[ -f \"\$d/$name\" ] && [ -x \"\$d/$name\" ] && { echo \"\$d/$name\"; exit 0; }; " +
+                "[ -f \"\$d/$name/$name\" ] && [ -x \"\$d/$name/$name\" ] && { echo \"\$d/$name/$name\"; exit 0; }"
         }
         val versioned = "\$(ls -d $POSIX_OPT/vulkan-sdk/* 2>/dev/null | sort -Vr) " +
             "\$(ls -d $POSIX_LOCAL/vulkan-sdk/* 2>/dev/null | sort -Vr)"
