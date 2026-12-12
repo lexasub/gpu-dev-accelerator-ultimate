@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "gpu_dev_accelerator_ultimate",
+  "project_id": "fb7d394c-cb27-41a4-b8ad-618450e59a86"
+}
