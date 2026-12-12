@@ -3,6 +3,7 @@ package com.gpudev.profiler.nav
 import com.gpudev.profiler.core.ProfilerReportContext
 import com.gpudev.profiler.core.ProfilerReportKind
 import com.gpudev.profiler.core.ProfilerReportProvider
+import com.gpudev.profiler.ui.NcuImportRequest
 import com.gpudev.profiler.ui.ProfilerUiService
 import com.gpudev.profiler.ui.handleReportSelection
 import com.gpudev.profiler.ui.startReportAttachment
@@ -20,9 +21,7 @@ class CoreDiffReportProvider : ProfilerReportProvider {
         val service = ProfilerUiService.getInstance(context.project)
         startReportAttachment(kind, context.onAttachmentChanged, context.onStatusMessage) { complete, failure ->
             service.importNcuAsync(
-                context = context,
-                report = report,
-                sourcePath = context.sourcePath,
+                NcuImportRequest(context = context, report = report),
                 onComplete = complete,
                 onFailure = failure
             )
@@ -42,7 +41,6 @@ class NsysCoreDiffReportProvider : ProfilerReportProvider {
         val service = ProfilerUiService.getInstance(context.project)
         startReportAttachment(kind, context.onAttachmentChanged, context.onStatusMessage) { complete, failure ->
             service.importNsysAsync(
-                context = context,
                 report = report,
                 onComplete = complete,
                 onFailure = failure

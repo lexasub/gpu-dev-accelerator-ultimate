@@ -1,6 +1,7 @@
 package com.gpudev.profiler.actions
 
 import com.gpudev.profiler.core.ProfilerReportKind
+import com.gpudev.profiler.ui.NcuImportRequest
 import com.gpudev.profiler.ui.ProfilerReportHistoryService
 import com.gpudev.profiler.ui.ProfilerUiService
 import com.gpudev.profiler.ui.chooseReport
@@ -14,9 +15,7 @@ import java.io.File
 internal fun importNcuReport(project: Project) {
     val report = chooseReport(project, "ncu-rep", "Import Nsight Compute Report") ?: return
     ProfilerUiService.getInstance(project).importNcuAsync(
-        context = null,
-        report = report,
-        openDetails = true,
+        NcuImportRequest(context = null, report = report, openDetails = true),
         onComplete = {},
         onFailure = { message -> if (message != null) ProfilerUiService.getInstance(project).showMessage(message) }
     )
@@ -36,7 +35,6 @@ internal fun compareNcuReport(project: Project) {
 internal fun importNsysReport(project: Project) {
     val report = chooseReport(project, "nsys-rep", "Import Nsight Systems Report") ?: return
     ProfilerUiService.getInstance(project).importNsysAsync(
-        context = null,
         report = report,
         onComplete = {},
         onFailure = { message -> if (message != null) ProfilerUiService.getInstance(project).showMessage(message) }
@@ -67,14 +65,11 @@ internal fun reopenRecentReport(project: Project, entry: ProfilerReportHistoryEn
             }
             when (decision.entry.kind) {
                 ProfilerReportKind.NCU -> service.importNcuAsync(
-                    context = null,
-                    report = file,
-                    openDetails = true,
+                    NcuImportRequest(context = null, report = file, openDetails = true),
                     onComplete = {},
                     onFailure = { message -> if (message != null) service.showMessage(message) }
                 )
                 ProfilerReportKind.NSYS -> service.importNsysAsync(
-                    context = null,
                     report = file,
                     onComplete = {},
                     onFailure = { message -> if (message != null) service.showMessage(message) }

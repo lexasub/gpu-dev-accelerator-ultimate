@@ -22,6 +22,7 @@ import com.gpudev.toolchain.ResolvedToolchain
 import com.gpudev.toolchain.ToolchainResolver
 import com.gpudev.toolchain.debug.CudaGdbAttachCommand
 import com.gpudev.toolchain.debug.CudaGdbAttachPreflight
+import com.gpudev.toolchain.debug.CudaGdbLaunchRequest
 import com.gpudev.toolchain.debug.CudaGdbSession
 import com.gpudev.toolchain.debug.CudaGdbStartupPresets
 import com.gpudev.toolchain.exec.ToolInvocation
@@ -118,7 +119,10 @@ class AttachCudaGdbAction : AnAction() {
         val title = "cuda-gdb: attach PID ${request.pid}"
         val header = "Attach to PID ${request.pid} on ${ToolchainPresentation.displayName(resolved.profile)} " +
             "(${ToolchainPresentation.kindShort(resolved.profile.kind)})"
-        CudaGdbSession.launch(project, command, workDirectory, title, header = header)?.let { error ->
+        CudaGdbSession.launch(
+            project,
+            CudaGdbLaunchRequest(command, workDirectory, title, header = header)
+        )?.let { error ->
             notify(project, "cuda-gdb could not attach", error, NotificationType.ERROR)
         }
     }
@@ -187,12 +191,14 @@ class AttachCudaGdbAction : AnAction() {
                     "host $host · working directory ${plan.remoteDirectory ?: "ssh login directory"} · " +
                     "no file transfer · attach to PID ${request.pid}"
                 CudaGdbSession.launch(
-                    project = project,
-                    command = plan.commandLine,
-                    workDirectory = null,
-                    title = title,
-                    mapper = resolved.mapper,
-                    header = header
+                    project,
+                    CudaGdbLaunchRequest(
+                        command = plan.commandLine,
+                        workDirectory = null,
+                        title = title,
+                        mapper = resolved.mapper,
+                        header = header
+                    )
                 )?.let { error ->
                     notify(
                         project,

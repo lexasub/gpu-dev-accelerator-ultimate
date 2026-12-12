@@ -26,6 +26,18 @@ import com.gpudev.toolchain.exec.PathMapper
 import com.gpudev.ui.console.GpuSourceLineFilter
 
 /**
+ * Everything about one cuda-gdb tab except the project: the argv, its working directory, the tab
+ * title and the optional source filter/header. Grouped so [CudaGdbSession.launch] takes one value.
+ */
+internal data class CudaGdbLaunchRequest(
+    val command: List<String>,
+    val workDirectory: File?,
+    val title: String,
+    val mapper: PathMapper? = null,
+    val header: String? = null
+)
+
+/**
  * Launches an interactive cuda-gdb session in a Run tool-window tab.
  *
  * A dedicated `RunContentDescriptor` is used instead of a run configuration on purpose: the plugin
@@ -41,34 +53,28 @@ internal object CudaGdbSession {
     private val LOG = Logger.getInstance(CudaGdbSession::class.java)
 
     /** Starts the session; returns a user-facing error message on failure, or `null` on success. */
-    fun launch(
-        project: Project,
-        command: List<String>,
-        workDirectory: File?,
-        title: String,
-        mapper: PathMapper? = null,
-        header: String? = null
-    ): String? {
+    fun launch(project: Project, request: CudaGdbLaunchRequest): String? {
+        val command = request.command
         if (command.isEmpty()) return "cuda-gdb command is empty"
 
         val console = TextConsoleBuilderFactory.getInstance().createBuilder(project).let { builder ->
-            builder.addFilter(GpuSourceLineFilter(project, mapper))
+            builder.addFilter(GpuSourceLineFilter(project, request.mapper))
             builder.console
         }
         val handler = try {
-            createHandler(command, workDirectory)
+            createHandler(command, request.workDirectory)
         } catch (e: Exception) {
             Disposer.dispose(console)
             LOG.warn("Could not start cuda-gdb: ${command.joinToString(" ")}", e)
             return e.localizedMessage ?: "Could not start cuda-gdb"
         }
 
-        if (header != null) console.print("$header\n", ConsoleViewContentType.SYSTEM_OUTPUT)
+        if (request.header != null) console.print("${request.header}\n", ConsoleViewContentType.SYSTEM_OUTPUT)
         console.print("${command.joinToString(" ")}\n\n", ConsoleViewContentType.SYSTEM_OUTPUT)
         console.attachToProcess(handler)
         ProcessTerminatedListener.attach(handler)
 
-        val descriptor = RunContentDescriptor(console, handler, console.component, title)
+        val descriptor = RunContentDescriptor(console, handler, console.component, request.title)
         Disposer.register(descriptor, console)
         // Closing the tab must not leave a cuda-gdb process (and the GPU it holds) behind.
         Disposer.register(descriptor, Disposable { handler.destroyProcess() })

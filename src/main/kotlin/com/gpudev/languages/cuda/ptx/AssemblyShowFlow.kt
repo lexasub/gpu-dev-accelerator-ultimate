@@ -54,10 +54,18 @@ internal object AssemblyShowFlow {
             } else {
                 val message = sass.result.combined.ifBlank { "Could not produce SASS with the active toolkit" }
                 GpuConsoleService.getInstance(project).print("SASS unavailable", message, error = true)
-                showPtxFallback(project, sourcePath, sourceName, sourceText, message, navigation)
+                showPtxFallback(
+                    project,
+                    SourceDocument(sourcePath, sourceName, sourceText),
+                    message,
+                    navigation
+                )
             }
         })
     }
+
+    /** The CUDA source a comparison is generated from: path, display name and already-read text. */
+    private data class SourceDocument(val path: String, val name: String, val text: String)
 
     /**
      * Echoes the `ptxas` resource report of the cubin compile, exactly like the compile action:
@@ -72,14 +80,12 @@ internal object AssemblyShowFlow {
 
     private fun showPtxFallback(
         project: Project,
-        sourcePath: String,
-        sourceName: String,
-        sourceText: String,
+        source: SourceDocument,
         sassFailure: String,
         navigation: AssemblyNavigation?
     ) {
-        GpuToolchain.inBackground(project, "Generating PTX for $sourceName", { _ ->
-            PtxGenerationService.generate(project, sourcePath)
+        GpuToolchain.inBackground(project, "Generating PTX for ${source.name}", { _ ->
+            PtxGenerationService.generate(project, source.path)
         }, { ptx ->
             if (ptx?.ptxText == null || !ptx.result.success) {
                 val message = ptx?.result?.combined?.ifBlank { "nvcc -ptx failed" } ?: "nvcc was not found"
@@ -90,15 +96,15 @@ internal object AssemblyShowFlow {
                 AssemblyOutputKind.PTX,
                 ptx.ptxText,
                 PtxFileType.INSTANCE,
-                PtxGenerationService.sourceMappings(project, sourcePath, ptx.ptxText)
+                PtxGenerationService.sourceMappings(project, source.path, ptx.ptxText)
             )
             showComparison(
                 project,
-                sourcePath,
+                source.path,
                 AssemblyComparisonData(
-                    sourcePath,
-                    sourceName,
-                    sourceText,
+                    source.path,
+                    source.name,
+                    source.text,
                     pane,
                     "SASS unavailable: $sassFailure",
                     navigation

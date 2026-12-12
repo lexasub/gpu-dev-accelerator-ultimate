@@ -26,7 +26,7 @@ class SanitizerCommandTest {
     @Test
     fun `every check type maps to its compute-sanitizer tool flag`() {
         val flags = SanitizerCheck.values().associate { check ->
-            check to SanitizerCommand.build(tool, "/tmp/app", check = check)
+            check to SanitizerCommand.build(tool, "/tmp/app", SanitizerOptions(check = check))
                 .dropWhile { it != "--tool" }
                 .drop(1)
                 .first()
@@ -48,9 +48,11 @@ class SanitizerCommandTest {
         val command = SanitizerCommand.build(
             tool,
             "/tmp/app",
-            check = SanitizerCheck.RACECHECK,
-            targetProcessesAll = true,
-            printLimit = 25
+            SanitizerOptions(
+                check = SanitizerCheck.RACECHECK,
+                targetProcessesAll = true,
+                printLimit = 25
+            )
         )
 
         assertEquals(
@@ -68,7 +70,7 @@ class SanitizerCommandTest {
 
     @Test
     fun `non-positive print limit keeps the tool default`() {
-        val command = SanitizerCommand.build(tool, "/tmp/app", printLimit = 0)
+        val command = SanitizerCommand.build(tool, "/tmp/app", SanitizerOptions(printLimit = 0))
 
         assertFalse(command.contains("--print-limit"))
         assertFalse(command.contains("--target-processes"))
@@ -79,7 +81,7 @@ class SanitizerCommandTest {
         val command = SanitizerCommand.build(
             tool,
             "/tmp/app",
-            programArguments = listOf("--iterations", "10", "input.bin")
+            SanitizerOptions(programArguments = listOf("--iterations", "10", "input.bin"))
         )
 
         assertEquals(
@@ -92,7 +94,7 @@ class SanitizerCommandTest {
     fun `legacy cuda-memcheck gets the same tool flag but no strip-paths option`() {
         val legacy = "/usr/local/cuda/bin/cuda-memcheck"
 
-        val command = SanitizerCommand.build(legacy, "/tmp/app", check = SanitizerCheck.INITCHECK)
+        val command = SanitizerCommand.build(legacy, "/tmp/app", SanitizerOptions(check = SanitizerCheck.INITCHECK))
 
         assertEquals(listOf(legacy, "--tool", "initcheck", "/tmp/app"), command)
         assertFalse(command.contains("--strip-paths"))

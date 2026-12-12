@@ -43,6 +43,17 @@ enum class SanitizerCheck(
 }
 
 /**
+ * Options for one compute-sanitizer invocation; grouped so [SanitizerCommand.build] stays short
+ * and every combination is still unit-testable through named arguments.
+ */
+data class SanitizerOptions(
+    val check: SanitizerCheck = SanitizerCheck.MEMCHECK,
+    val programArguments: List<String> = emptyList(),
+    val targetProcessesAll: Boolean = false,
+    val printLimit: Int? = null
+)
+
+/**
  * Pure argument builder for a compute-sanitizer run, kept free of IDE types so every check type
  * and option combination is unit-testable.
  *
@@ -63,28 +74,25 @@ object SanitizerCommand {
     fun build(
         tool: String,
         executable: String,
-        check: SanitizerCheck = SanitizerCheck.MEMCHECK,
-        programArguments: List<String> = emptyList(),
-        targetProcessesAll: Boolean = false,
-        printLimit: Int? = null
+        options: SanitizerOptions = SanitizerOptions()
     ): List<String> = buildList {
         add(tool)
         add("--tool")
-        add(check.toolFlag)
+        add(options.check.toolFlag)
         if (isComputeSanitizer(tool)) {
             add("--strip-paths")
             add("no")
         }
-        if (targetProcessesAll) {
+        if (options.targetProcessesAll) {
             add("--target-processes")
             add("all")
         }
-        if (printLimit != null && printLimit > 0) {
+        if (options.printLimit != null && options.printLimit > 0) {
             add("--print-limit")
-            add(printLimit.toString())
+            add(options.printLimit.toString())
         }
         add(executable)
-        addAll(programArguments)
+        addAll(options.programArguments)
     }
 
     /** True for the modern binary; the legacy [cuda-memcheck] fallback is recognized by name. */

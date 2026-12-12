@@ -20,6 +20,20 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.wm.ToolWindowManager
 import javax.swing.JTabbedPane
 
+/**
+ * One NCU import request: the report, the context its source mapping comes from, and whether to
+ * open the details tab afterwards. Grouped so [ProfilerUiService.importNcuAsync] takes one value.
+ */
+data class NcuImportRequest(
+    val context: ProfilerReportContext?,
+    val report: VirtualFile,
+    val sourcePath: String? = context?.sourcePath,
+    val openDetails: Boolean = false
+)
+
+// A project service deliberately exposes the whole profiler state surface (imports, mapping,
+// listeners, notifications); splitting it would scatter the state shared by those entry points.
+@Suppress("TooManyFunctions")
 @Service(Service.Level.PROJECT)
 class ProfilerUiService(private val project: Project) {
     private var importedNcu: ImportedNcuReport? = null
@@ -30,19 +44,19 @@ class ProfilerUiService(private val project: Project) {
     private val listeners = mutableSetOf<() -> Unit>()
 
     fun importNcuAsync(
-        context: ProfilerReportContext?,
-        report: VirtualFile,
-        sourcePath: String? = context?.sourcePath,
-        openDetails: Boolean = false,
+        request: NcuImportRequest,
         onComplete: (ProfilerReportAttachment) -> Unit,
         onFailure: (String?) -> Unit
     ) {
+        val report = request.report
+        val context = request.context
+        val sourcePath = request.sourcePath
         ApplicationManager.getApplication().executeOnPooledThread {
             val imported = runCatching {
                 ProfilerReportImportService.importNcu(
                     project,
                     report,
-                    sourcePath ?: context?.sourcePath ?: report.path
+                    sourcePath ?: report.path
                 )
             }.getOrElse { error ->
                 ApplicationManager.getApplication().invokeLater {
@@ -53,13 +67,13 @@ class ProfilerUiService(private val project: Project) {
             ApplicationManager.getApplication().invokeLater {
                 importedNcu = imported
                 ncuComparison = null
-                val sourcePath = sourcePath ?: context?.sourcePath ?: report.path
-                mappedNcuSourcePath = sourcePath
+                val resolvedSourcePath = sourcePath ?: report.path
+                mappedNcuSourcePath = resolvedSourcePath
                 mappedNcu = if (imported.sourceMappedMetrics.isEmpty()) {
                     emptyList()
                 } else {
                     ProfilerLineMapper.map(
-                        sourcePath,
+                        resolvedSourcePath,
                         imported.sourceMappedMetrics,
                         context?.sassReferences.orEmpty(),
                         context?.ptxReferences.orEmpty()
@@ -78,7 +92,7 @@ class ProfilerUiService(private val project: Project) {
                 recordHistory(report.path, ProfilerReportKind.NCU, attachment.summary)
                 onComplete(attachment)
                 notifyListeners()
-                if (openDetails) showNcu(imported)
+                if (request.openDetails) showNcu(imported)
             }
         }
     }
@@ -138,7 +152,6 @@ class ProfilerUiService(private val project: Project) {
     }
 
     fun importNsysAsync(
-        context: ProfilerReportContext?,
         report: VirtualFile,
         onComplete: (ProfilerReportAttachment) -> Unit,
         onFailure: (String?) -> Unit

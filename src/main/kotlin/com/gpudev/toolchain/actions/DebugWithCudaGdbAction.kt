@@ -21,6 +21,7 @@ import com.gpudev.toolchain.settings.GpuDevSettings
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainPresentation
 import com.gpudev.toolchain.debug.CudaGdbCommandBuilder
+import com.gpudev.toolchain.debug.CudaGdbLaunchRequest
 import com.gpudev.toolchain.debug.CudaGdbStartupPresets
 import com.gpudev.toolchain.ssh.CudaGdbRemoteCommand
 import com.gpudev.toolchain.debug.CudaGdbSession
@@ -119,7 +120,10 @@ class DebugWithCudaGdbAction : AnAction() {
         val workingDirectory = request.workingDirectory.takeIf { it.isNotBlank() }?.let(::File)
             ?: File(request.executable).parentFile
         val title = "cuda-gdb: ${File(request.executable).name}"
-        CudaGdbSession.launch(project, command, workingDirectory, title)?.let { error ->
+        CudaGdbSession.launch(
+            project,
+            CudaGdbLaunchRequest(command, workingDirectory, title)
+        )?.let { error ->
             notify(project, "cuda-gdb could not start", error, NotificationType.ERROR)
         }
     }
@@ -153,12 +157,14 @@ class DebugWithCudaGdbAction : AnAction() {
                 val header = "Plugin SSH backend (${ToolchainPresentation.displayName(resolved.profile)}) · " +
                     "host $host · working directory ${plan.remoteDirectory ?: "ssh login directory"} · no file transfer"
                 CudaGdbSession.launch(
-                    project = project,
-                    command = plan.commandLine,
-                    workDirectory = null,
-                    title = title,
-                    mapper = resolved.mapper,
-                    header = header
+                    project,
+                    CudaGdbLaunchRequest(
+                        command = plan.commandLine,
+                        workDirectory = null,
+                        title = title,
+                        mapper = resolved.mapper,
+                        header = header
+                    )
                 )?.let { error ->
                     notify(
                         project,

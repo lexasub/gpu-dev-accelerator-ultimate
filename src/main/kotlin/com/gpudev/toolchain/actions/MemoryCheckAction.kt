@@ -20,6 +20,7 @@ import com.intellij.util.ui.FormBuilder
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.exec.SanitizerCheck
 import com.gpudev.toolchain.exec.SanitizerCommand
+import com.gpudev.toolchain.exec.SanitizerOptions
 import com.gpudev.toolchain.exec.SanitizerOutputParser
 import com.gpudev.toolchain.exec.ToolArtifact
 import com.gpudev.toolchain.exec.ToolArtifactKind
@@ -71,10 +72,12 @@ class MemoryCheckAction : AnAction() {
         val command = SanitizerCommand.build(
             tool = sanitizer,
             executable = request.executable,
-            check = request.check,
-            programArguments = request.programArguments,
-            targetProcessesAll = request.targetProcessesAll,
-            printLimit = request.printLimit
+            options = SanitizerOptions(
+                check = request.check,
+                programArguments = request.programArguments,
+                targetProcessesAll = request.targetProcessesAll,
+                printLimit = request.printLimit
+            )
         )
         val executable = File(request.executable)
         val invocation = ToolInvocation(

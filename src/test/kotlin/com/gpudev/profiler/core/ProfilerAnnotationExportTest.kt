@@ -5,20 +5,13 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class ProfilerAnnotationExportTest {
-    private fun row(
-        kernel: String? = "kernel",
-        metric: String = "metric",
-        value: Double = 12.5,
-        unit: String = "cycle",
-        sourceLine: Int? = 3,
-        sassLines: List<Int> = emptyList(),
-        ptxLines: List<Int> = emptyList()
-    ) = ProfilerAnnotationRow(kernel, metric, value, unit, sourceLine, sassLines, ptxLines)
+    private val defaultRow =
+        ProfilerAnnotationRow("kernel", "metric", 12.5, "cycle", 3, emptyList(), emptyList())
 
     @Test
     fun `csv starts with stable header and keeps row order`() {
         val csv = ProfilerAnnotationExport.toCsv(
-            listOf(row(metric = "first", sassLines = listOf(10, 11)), row(metric = "second"))
+            listOf(defaultRow.copy(metric = "first", sassLines = listOf(10, 11)), defaultRow.copy(metric = "second"))
         )
 
         assertEquals(
@@ -35,7 +28,7 @@ class ProfilerAnnotationExportTest {
     @Test
     fun `csv quotes commas quotes and newlines`() {
         val csv = ProfilerAnnotationExport.toCsv(
-            listOf(row(kernel = "a,1", metric = "say \"hi\"", unit = "line1\nline2", value = 0.0))
+            listOf(defaultRow.copy(kernel = "a,1", metric = "say \"hi\"", unit = "line1\nline2", value = 0.0))
         )
 
         assertTrue(csv.contains("\"a,1\",\"say \"\"hi\"\"\",0.0,\"line1\nline2\",3,,\n"), csv)
@@ -44,7 +37,7 @@ class ProfilerAnnotationExportTest {
     @Test
     fun `markdown escapes pipes and newlines and uses the same column order`() {
         val markdown = ProfilerAnnotationExport.toMarkdown(
-            listOf(row(kernel = "k|pipe", unit = "u\nv", ptxLines = listOf(7), value = 1.0))
+            listOf(defaultRow.copy(kernel = "k|pipe", unit = "u\nv", ptxLines = listOf(7), value = 1.0))
         )
         val lines = markdown.trimEnd('\n').lines()
 
@@ -86,7 +79,7 @@ class ProfilerAnnotationExportTest {
 
     @Test
     fun `csv field without special characters is not quoted`() {
-        val csv = ProfilerAnnotationExport.toCsv(listOf(row(kernel = "plain_kernel", unit = "")))
+        val csv = ProfilerAnnotationExport.toCsv(listOf(defaultRow.copy(kernel = "plain_kernel", unit = "")))
 
         assertTrue(csv.contains("plain_kernel,metric,12.5,,3,,\n"), csv)
     }

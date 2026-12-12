@@ -21,6 +21,9 @@ import java.util.Locale
 import javax.swing.JPanel
 import kotlin.text.get
 
+// A timeline component keeps painting, zoom and mouse-interaction helpers together on purpose:
+// they all share the same plot geometry state, so splitting it would only spread that state around.
+@Suppress("TooManyFunctions")
 internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit) : JPanel() {
     private var report: NsysReportModel? = null
 
@@ -194,7 +197,8 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         val top = AXIS_TOP
         val laneByName = lanes.withIndex().associate { it.value to it.index }
         val visibleRange = visibleRange(data.durationNs)
-        paintAxis(g, left, right, top - 12, visibleRange.first, visibleRange.second)
+        val frame = PlotFrame(left, right, visibleRange.first, visibleRange.second)
+        paintAxis(g, frame, top - 12)
         lanes.forEachIndexed { index, name ->
             val y = top + index * LANE_HEIGHT
             g.color = if (index % 2 == 0) JBColor(0xF5F6F8, 0x282A2E) else background
@@ -203,26 +207,11 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
             g.font = font.deriveFont(Font.PLAIN, 11f)
             g.drawString(name.take(30), 8, y + 18)
         }
-        rangeSelection?.let { range ->
-            val lanesHeight = lanes.size * LANE_HEIGHT
-            val x1 = timeToX(range.first.toDouble(), left, right, visibleRange).coerceIn(left, right)
-            val x2 = timeToX(range.last.toDouble(), left, right, visibleRange).coerceIn(left, right)
-            if (x2 > x1) {
-                g.color = RANGE_COLOR
-                g.fillRect(x1, top, x2 - x1, lanesHeight)
-                g.color = INK_MUTED
-                g.stroke = BasicStroke(
-                    1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(4f, 4f), 0f
-                )
-                g.drawLine(x1, top, x1, top + lanesHeight)
-                g.drawLine(x2, top, x2, top + lanesHeight)
-                g.stroke = BasicStroke(1f)
-            }
-        }
+        paintSelection(g, frame, top, lanes.size * LANE_HEIGHT)
         data.events.forEach { item ->
             val lane = laneByName[item.lane] ?: return@forEach
-            val x1 = timeToX(item.startNs.toDouble(), left, right, visibleRange)
-            val x2 = timeToX(item.endNs.toDouble(), left, right, visibleRange)
+            val x1 = timeToX(item.startNs.toDouble(), frame)
+            val x2 = timeToX(item.endNs.toDouble(), frame)
             if (x2 < left || x1 > right) return@forEach
             val y = top + lane * LANE_HEIGHT + 6
             g.color = eventColor(item.kind)
@@ -247,6 +236,23 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         g.dispose()
     }
 
+    /** Paints the shift-drag selection band and its dashed edges. */
+    private fun paintSelection(g: Graphics2D, frame: PlotFrame, top: Int, lanesHeight: Int) {
+        val range = rangeSelection ?: return
+        val x1 = timeToX(range.first.toDouble(), frame).coerceIn(frame.left, frame.right)
+        val x2 = timeToX(range.last.toDouble(), frame).coerceIn(frame.left, frame.right)
+        if (x2 <= x1) return
+        g.color = RANGE_COLOR
+        g.fillRect(x1, top, x2 - x1, lanesHeight)
+        g.color = INK_MUTED
+        g.stroke = BasicStroke(
+            1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, floatArrayOf(4f, 4f), 0f
+        )
+        g.drawLine(x1, top, x1, top + lanesHeight)
+        g.drawLine(x2, top, x2, top + lanesHeight)
+        g.stroke = BasicStroke(1f)
+    }
+
     /** Legend labels come from the kinds present in the report, not from a hardcoded API name. */
     private fun paintLegend(g: Graphics2D, data: NsysReportModel) {
         val kinds = data.events.map(NsysEvent::kind).distinct().sortedBy(NsysEventKind::ordinal)
@@ -263,13 +269,13 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         }
     }
 
-    private fun paintAxis(g: Graphics2D, left: Int, right: Int, y: Int, start: Double, span: Double) {
+    private fun paintAxis(g: Graphics2D, frame: PlotFrame, y: Int) {
         g.color = INK_MUTED
         g.stroke = BasicStroke(1f)
-        g.drawLine(left, y, right, y)
+        g.drawLine(frame.left, y, frame.right, y)
         repeat(TICK_COUNT + 1) { tick ->
-            val x = left + (right - left) * tick / TICK_COUNT
-            val time = (start + span * tick / TICK_COUNT) / NS_PER_SECOND
+            val x = frame.left + (frame.right - frame.left) * tick / TICK_COUNT
+            val time = (frame.start + frame.span * tick / TICK_COUNT) / NS_PER_SECOND
             g.drawLine(x, y - 3, x, y + 4)
             g.font = font.deriveFont(10f)
             g.drawString(String.format(Locale.ROOT, "%.3f s", time), x - 20, y - 5)
@@ -292,8 +298,8 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         return (duration - span) * horizontalOffset to span
     }
 
-    private fun timeToX(time: Double, left: Int, right: Int, range: Pair<Double, Double>): Int =
-        left + ((time - range.first) / range.second * (right - left)).toInt()
+    private fun timeToX(time: Double, frame: PlotFrame): Int =
+        frame.left + ((time - frame.start) / frame.span * (frame.right - frame.left)).toInt()
 
     private fun eventColor(kind: NsysEventKind): Color = when (kind) {
         NsysEventKind.KERNEL -> KERNEL_COLOR
@@ -328,3 +334,6 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         private val RANGE_COLOR = JBColor(Color(0x2A, 0x78, 0xD6, 0x30), Color(0x39, 0x87, 0xE5, 0x50))
     }
 }
+
+/** Horizontal plot geometry plus the visible time span, shared by the axis, selection and events. */
+private class PlotFrame(val left: Int, val right: Int, val start: Double, val span: Double)
