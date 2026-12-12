@@ -63,6 +63,9 @@ object NsysAggregates {
      */
     val defaultKinds: Set<NsysEventKind> = setOf(NsysEventKind.KERNEL, NsysEventKind.GPU_WORK)
 
+    /** Every kind present in the model; the default scope of [selectionStats]. */
+    val allKinds: Set<NsysEventKind> = NsysEventKind.values().toSet()
+
     /**
      * Aggregates [events] by name, keeping only [kinds].
      *
@@ -93,17 +96,24 @@ object NsysAggregates {
             .toList()
 
     /**
-     * Stats for the time range `[fromNs, toNs)` over [events] of any kind.
+     * Stats for the time range `[fromNs, toNs)` over [events] whose kind is in [kinds].
      *
      * The bounds are normalised (swapped if reversed); a zero-width range selects nothing.
      * Event start, not overlap, decides inclusion, so the numbers are reproducible from the
-     * exported rows without a clipping policy.
+     * exported rows without a clipping policy. [kinds] defaults to every kind, which preserves
+     * the historical "all events" behaviour; pass the active table filter to keep the footer
+     * consistent with the aggregate table.
      */
-    fun selectionStats(events: List<NsysEvent>, fromNs: Long, toNs: Long): NsysSelectionStats {
+    fun selectionStats(
+        events: List<NsysEvent>,
+        fromNs: Long,
+        toNs: Long,
+        kinds: Set<NsysEventKind> = allKinds
+    ): NsysSelectionStats {
         val start = minOf(fromNs, toNs)
         val end = maxOf(fromNs, toNs)
         if (start >= end) return NsysSelectionStats.empty(start, end)
-        val selected = events.filter { it.startNs in start until end }
+        val selected = events.filter { it.kind in kinds && it.startNs in start until end }
         if (selected.isEmpty()) return NsysSelectionStats.empty(start, end)
         val durations = selected.map(NsysEvent::durationNs)
         return NsysSelectionStats(
@@ -115,6 +125,18 @@ object NsysAggregates {
             minNs = durations.min(),
             maxNs = durations.max()
         )
+    }
+
+    /**
+     * Short description of a kind scope for the table and selection footer: the shared default
+     * filter gets a stable phrase, a full scope says so, and anything else is listed explicitly.
+     */
+    fun scopeLabel(kinds: Set<NsysEventKind>): String = when {
+        kinds.containsAll(allKinds) -> "all event kinds"
+        kinds == defaultKinds -> "kernel/GPU-work events only"
+        kinds.isEmpty() -> "no event kinds"
+        else -> kinds.sortedBy(NsysEventKind::ordinal)
+            .joinToString(", ") { it.displayName.lowercase() } + " events only"
     }
 }
 

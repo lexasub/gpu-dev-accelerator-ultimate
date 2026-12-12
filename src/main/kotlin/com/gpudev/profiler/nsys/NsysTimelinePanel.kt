@@ -43,12 +43,30 @@ internal class NsysTimelinePanel(
         toolTipText = "Aggregate kernels and GPU queue work only; disable to include API calls and memcpys."
         addActionListener { refreshAggregates() }
     }
+    private val zoomRangeButton = JButton("Zoom to range").apply {
+        toolTipText = "Shrink the timeline to the shift-drag selection; the selection stays highlighted."
+        isEnabled = false
+        addActionListener {
+            if (canvas.zoomToRange()) updateZoomButtons()
+        }
+    }
+    private val resetZoomButton = JButton("Reset zoom").apply {
+        toolTipText = "Show the whole report again; the range selection is kept."
+        isEnabled = false
+        addActionListener {
+            canvas.resetZoom()
+            updateZoomButtons()
+        }
+    }
     private val aggregatePanel = NsysAggregatePanel { clearRangeSelection() }
     private val lowerTabs = JTabbedPane().apply {
         addTab("Events", JScrollPane(table))
         addTab("Kernels", aggregatePanel)
     }
     private var currentReport: NsysReportModel? = null
+
+    /** Last shift-drag range, so the footer can be recomputed when the kind filter changes. */
+    private var lastRange: LongRange? = null
 
     init {
         header.border = BorderFactory.createEmptyBorder(8, 10, 6, 10)
@@ -59,6 +77,10 @@ internal class NsysTimelinePanel(
         val controls = JPanel(BorderLayout()).apply {
             add(kindFilter, BorderLayout.WEST)
             add(zoom, BorderLayout.CENTER)
+            add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply {
+                add(zoomRangeButton)
+                add(resetZoomButton)
+            }, BorderLayout.EAST)
         }
         val top = JPanel(BorderLayout()).apply {
             add(header, BorderLayout.CENTER)
@@ -80,6 +102,7 @@ internal class NsysTimelinePanel(
         zoom.addChangeListener {
             canvas.zoom = zoom.value / 100.0
             canvas.repaint()
+            updateZoomButtons()
         }
         canvas.onRangeSelected = { from, to -> showSelection(from, to) }
         table.selectionModel.addListSelectionListener { event ->
@@ -94,12 +117,14 @@ internal class NsysTimelinePanel(
 
     fun showReport(report: ImportedNsysReport?) {
         currentReport = report?.model
+        lastRange = null
         if (report == null) {
             header.text = "Import an NSYS report to explore CPU/GPU activity"
             model.updateEvents(emptyList())
             canvas.setReport(null)
             refreshAggregates()
             aggregatePanel.showSelection(null)
+            updateZoomButtons()
             return
         }
         val session = report.model.metadata.get("Session Name", "SessionName", "SESSION_NAME")
@@ -111,8 +136,13 @@ internal class NsysTimelinePanel(
         model.updateEvents(report.model.events)
         canvas.setReport(report.model)
         refreshAggregates()
-        aggregatePanel.showSelection(null)
+        updateZoomButtons()
     }
+
+    private fun activeKinds(): Set<NsysEventKind> =
+        if (kindFilter.isSelected) NsysAggregates.defaultKinds else NsysAggregates.allKinds
+
+    private fun scopeLabel(kinds: Set<NsysEventKind>): String = NsysAggregates.scopeLabel(kinds)
 
     private fun refreshAggregates() {
         val report = currentReport
@@ -120,24 +150,42 @@ internal class NsysTimelinePanel(
             aggregatePanel.showAggregates(emptyList(), null)
             return
         }
-        val kinds = if (kindFilter.isSelected) NsysAggregates.defaultKinds else NsysEventKind.values().toSet()
+        val kinds = activeKinds()
         val aggregates = NsysAggregates.byName(report.events, kinds)
-        val scoped = if (kindFilter.isSelected) "kernel/GPU-work events only" else "all event kinds"
         aggregatePanel.showAggregates(
             aggregates,
-            "NSYS · ${aggregates.size} name(s) from $scoped · ${report.events.size} event(s) in report"
+            "NSYS · ${aggregates.size} name(s) from ${scopeLabel(kinds)} · ${report.events.size} event(s) in report"
         )
+        lastRange?.let { range ->
+            aggregatePanel.showSelection(
+                NsysAggregates.selectionStats(report.events, range.first, range.last, kinds),
+                scopeLabel(kinds)
+            )
+        } ?: aggregatePanel.showSelection(null, scopeLabel(kinds))
     }
 
     private fun showSelection(fromNs: Long, toNs: Long) {
         val events = currentReport?.events.orEmpty()
-        aggregatePanel.showSelection(NsysAggregates.selectionStats(events, fromNs, toNs))
+        val kinds = activeKinds()
+        lastRange = fromNs..toNs
+        aggregatePanel.showSelection(
+            NsysAggregates.selectionStats(events, fromNs, toNs, kinds),
+            scopeLabel(kinds)
+        )
         lowerTabs.selectedComponent = aggregatePanel
+        updateZoomButtons()
     }
 
     private fun clearRangeSelection() {
         canvas.clearRangeSelection()
-        aggregatePanel.showSelection(null)
+        lastRange = null
+        aggregatePanel.showSelection(null, scopeLabel(activeKinds()))
+        updateZoomButtons()
+    }
+
+    private fun updateZoomButtons() {
+        zoomRangeButton.isEnabled = canvas.selectedRange != null
+        resetZoomButton.isEnabled = canvas.isRangeZoomed
     }
 
     private fun eventDetail(event: NsysEvent): String {

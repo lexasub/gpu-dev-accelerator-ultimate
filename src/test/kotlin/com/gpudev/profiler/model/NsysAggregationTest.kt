@@ -129,6 +129,73 @@ class NsysAggregationTest {
     }
 
     @Test
+    fun `selection stats respect the active kind filter`() {
+        val events = listOf(
+            event("kernel_a", NsysEventKind.KERNEL, 10, 60),
+            event("queue_work", NsysEventKind.GPU_WORK, 20, 30),
+            event("cudaMalloc", NsysEventKind.CUDA_API, 30, 40),
+            event("memcpy", NsysEventKind.MEMCPY, 50, 60)
+        )
+
+        val gpuWork = NsysAggregates.selectionStats(events, 0, 1_000, NsysAggregates.defaultKinds)
+        assertEquals(2, gpuWork.eventCount)
+        assertEquals(50L + 10L, gpuWork.totalNs)
+
+        val all = NsysAggregates.selectionStats(events, 0, 1_000, NsysAggregates.allKinds)
+        assertEquals(4, all.eventCount)
+
+        val apiOnly = NsysAggregates.selectionStats(events, 0, 1_000, setOf(NsysEventKind.CUDA_API))
+        assertEquals(1, apiOnly.eventCount)
+        assertEquals(10L, apiOnly.totalNs)
+
+        val none = NsysAggregates.selectionStats(events, 0, 1_000, emptySet())
+        assertTrue(none.isEmpty)
+    }
+
+    @Test
+    fun `empty range with a kind filter stays empty and keeps normalised bounds`() {
+        val events = listOf(event("kernel", NsysEventKind.KERNEL, 100, 200))
+
+        val stats = NsysAggregates.selectionStats(events, 500, 500, NsysAggregates.defaultKinds)
+
+        assertTrue(stats.isEmpty)
+        assertEquals(500L, stats.fromNs)
+        assertEquals(500L, stats.toNs)
+        assertEquals(0, stats.eventCount)
+    }
+
+    @Test
+    fun `kind filter combination counts only events that start in the range`() {
+        val events = listOf(
+            event("overlaps_but_starts_earlier", NsysEventKind.KERNEL, 0, 500),
+            event("starts_inside", NsysEventKind.KERNEL, 150, 200),
+            event("starts_on_upper_bound", NsysEventKind.KERNEL, 300, 400),
+            event("non_kernel_inside", NsysEventKind.MEMCPY, 160, 180)
+        )
+
+        val stats = NsysAggregates.selectionStats(events, 100, 300, NsysAggregates.defaultKinds)
+
+        assertEquals(1, stats.eventCount)
+        assertEquals(50L, stats.totalNs)
+    }
+
+    @Test
+    fun `scope labels describe the aggregate and selection scope`() {
+        assertEquals("all event kinds", NsysAggregates.scopeLabel(NsysAggregates.allKinds))
+        assertEquals("kernel/GPU-work events only", NsysAggregates.scopeLabel(NsysAggregates.defaultKinds))
+        assertEquals("memcpy events only", NsysAggregates.scopeLabel(setOf(NsysEventKind.MEMCPY)))
+        assertEquals(
+            "memcpy, api events only",
+            NsysAggregates.scopeLabel(setOf(NsysEventKind.MEMCPY, NsysEventKind.API))
+        )
+        assertEquals(
+            "kernel/GPU-work events only",
+            NsysAggregates.scopeLabel(setOf(NsysEventKind.GPU_WORK, NsysEventKind.KERNEL))
+        )
+        assertEquals("no event kinds", NsysAggregates.scopeLabel(emptySet()))
+    }
+
+    @Test
     fun `aggregate table projection exposes the documented columns`() {
         val row = NsysKernelAggregate(
             name = "kernel_a",

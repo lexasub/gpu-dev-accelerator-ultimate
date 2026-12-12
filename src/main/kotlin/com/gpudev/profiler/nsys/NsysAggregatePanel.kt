@@ -61,20 +61,20 @@ internal class NsysAggregatePanel(
     }
 
     /** Shows stats for the range [stats] describes; null means "no range selected". */
-    fun showSelection(stats: NsysSelectionStats?) {
+    fun showSelection(stats: NsysSelectionStats?, scope: String? = null) {
         clearButton.isEnabled = stats != null
+        val scopeSuffix = scope?.takeIf(String::isNotBlank)?.let { " · scope: $it" }.orEmpty()
         selection.text = when {
-            stats == null -> if (rows.isEmpty()) {
+            stats == null && rows.isEmpty() ->
                 "Shift-drag on the timeline to select a range and see its stats."
-            } else {
-                "Full report: ${rows.size} kernel(s) sorted by total GPU time."
-            }
+            stats == null ->
+                "Full report: ${rows.size} kernel(s) sorted by total GPU time$scopeSuffix"
             stats.isEmpty -> String.format(
                 Locale.ROOT,
-                "Range %s – %s: no events start in this range.",
+                "Range %s – %s: no events start in this range",
                 NsysDurationFormat.humanNs(stats.fromNs),
                 NsysDurationFormat.humanNs(stats.toNs)
-            )
+            ) + scopeSuffix
             else -> String.format(
                 Locale.ROOT,
                 "Range %s – %s: %d event(s) · total %s · avg %s · min %s · max %s",
@@ -85,7 +85,7 @@ internal class NsysAggregatePanel(
                 NsysDurationFormat.humanNs(stats.averageNs.toLong()),
                 NsysDurationFormat.humanNs(stats.minNs ?: 0L),
                 NsysDurationFormat.humanNs(stats.maxNs ?: 0L)
-            )
+            ) + scopeSuffix
         }
     }
 

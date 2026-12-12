@@ -23,7 +23,20 @@ import kotlin.text.get
 
 internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit) : JPanel() {
     private var report: NsysReportModel? = null
+
+    /**
+     * Global zoom factor driven by the toolbar slider (1.0 = whole report). Assigning it drops a
+     * range zoom, so the slider always acts as the coarse zoom-out control.
+     */
     var zoom = 1.0
+        set(value) {
+            field = value.coerceIn(MIN_ZOOM, MAX_ZOOM)
+            zoomWindow = null
+            repaint()
+        }
+
+    /** Explicit window set by "Zoom to range"; `null` means the [zoom]/offset model is active. */
+    private var zoomWindow: NsysTimeWindow? = null
     private var selectedEvent: NsysEvent? = null
     private var horizontalOffset = 0.0
     private var dragStart: Point? = null
@@ -54,8 +67,15 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
                     return
                 }
                 val start = dragStart ?: return
-                horizontalOffset = (horizontalOffset - (event.x - start.x) / width.toDouble()).coerceIn(0.0, 1.0)
                 dragStart = null
+                val data = report
+                val window = zoomWindow
+                if (data != null && window != null) {
+                    val plotWidth = (width - 20 - AXIS_LEFT).coerceAtLeast(1)
+                    zoomWindow = NsysZoom.pan(data.durationNs, window, -(event.x - start.x) / plotWidth.toDouble())
+                } else {
+                    horizontalOffset = (horizontalOffset - (event.x - start.x) / width.toDouble()).coerceIn(0.0, 1.0)
+                }
                 repaint()
             }
 
@@ -76,8 +96,17 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
             }
         })
         addMouseWheelListener { event: MouseWheelEvent ->
-            zoom = (zoom * if (event.wheelRotation < 0) 1.2 else 1 / 1.2).coerceIn(0.1, 100.0)
-            repaint()
+            val factor = if (event.wheelRotation < 0) 1.2 else 1 / 1.2
+            val window = zoomWindow
+            val data = report
+            if (window != null && data != null) {
+                val plotWidth = (width - 20 - AXIS_LEFT).coerceAtLeast(1)
+                val anchor = ((event.x - AXIS_LEFT).toDouble() / plotWidth).coerceIn(0.0, 1.0)
+                zoomWindow = NsysZoom.zoomAround(data.durationNs, window, factor, anchor)
+                repaint()
+            } else {
+                zoom = zoom * factor
+            }
         }
     }
 
@@ -87,14 +116,42 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         horizontalOffset = 0.0
         rangeAnchor = null
         rangeSelection = null
+        zoomWindow = null
         revalidate()
         repaint()
     }
 
-    /** Drops the range selection without touching event selection. */
+    /** Drops the range selection without touching event selection or zoom. */
     fun clearRangeSelection() {
         rangeAnchor = null
         rangeSelection = null
+        repaint()
+    }
+
+    /** True when the timeline shows a zoomed-to-range window rather than the whole report. */
+    val isRangeZoomed: Boolean get() = zoomWindow != null
+
+    /** The shift-drag selection, if one exists; used to enable "Zoom to range". */
+    val selectedRange: LongRange? get() = rangeSelection
+
+    /**
+     * Zooms the visible window to the shift-drag selection and keeps that selection highlighted.
+     * Returns `false` when there is no non-empty range to zoom to yet.
+     */
+    fun zoomToRange(): Boolean {
+        val data = report ?: return false
+        val range = rangeSelection ?: return false
+        val window = NsysZoom.zoomTo(data.durationNs, range.first, range.last) ?: return false
+        zoomWindow = window
+        repaint()
+        return true
+    }
+
+    /** Restores the whole report; the range selection, if any, stays for re-zooming. */
+    fun resetZoom() {
+        if (zoomWindow == null) return
+        zoomWindow = null
+        horizontalOffset = 0.0
         repaint()
     }
 
@@ -169,7 +226,11 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
             if (x2 < left || x1 > right) return@forEach
             val y = top + lane * LANE_HEIGHT + 6
             g.color = eventColor(item.kind)
-            val rect = Rectangle(x1.coerceAtLeast(left), y, (x2 - x1).coerceAtLeast(3), 16)
+            // Clip to the plot before computing width: a zoomed window can push times far outside
+            // the int range, and `x2 - x1` would overflow.
+            val rectX1 = x1.coerceIn(left, right)
+            val rectX2 = x2.coerceIn(left, right)
+            val rect = Rectangle(rectX1, y, (rectX2 - rectX1).coerceAtLeast(3), 16)
             g.fillRoundRect(rect.x, rect.y, rect.width, rect.height, 4, 4)
             if (item == selectedEvent) {
                 g.color = INK_PRIMARY
@@ -226,6 +287,7 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
     }
 
     private fun visibleRange(duration: Long): Pair<Double, Double> {
+        zoomWindow?.let { return it.fromNs.toDouble() to it.spanNs.toDouble() }
         val span = (duration / zoom).coerceAtLeast(1.0)
         return (duration - span) * horizontalOffset to span
     }
@@ -255,6 +317,8 @@ internal class TimelineCanvas(private val onKernelSelected: (NsysEvent) -> Unit)
         private const val LANE_HEIGHT = 28
         private const val TICK_COUNT = 6
         private const val NS_PER_SECOND = 1e9
+        private const val MIN_ZOOM = 0.1
+        private const val MAX_ZOOM = 100.0
         private val INK_PRIMARY = JBColor(0x252525, 0xFFFFFF)
         private val INK_MUTED = JBColor(0x686868, 0xC3C2B7)
         private val KERNEL_COLOR = JBColor(0x2A78D6, 0x3987E5)
