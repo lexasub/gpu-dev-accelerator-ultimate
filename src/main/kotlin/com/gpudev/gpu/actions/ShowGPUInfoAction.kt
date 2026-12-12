@@ -6,13 +6,21 @@ package com.gpudev.gpu.actions
 
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.SystemInfo
+import com.gpudev.gpu.vulkaninfo.VulkanFailureKind
+import com.gpudev.gpu.vulkaninfo.VulkanInfoLocations
+import com.gpudev.gpu.vulkaninfo.VulkanInfoParser
+import com.gpudev.gpu.vulkaninfo.VulkanInfoSummary
+import com.gpudev.gpu.vulkaninfo.VulkanProbeResult
 import com.gpudev.ui.console.GpuConsoleService
 import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.exec.ToolResult
 
 /**
  * Prints real GPU/toolchain inventory into the GPU Dev console:
- * NVIDIA devices via nvidia-smi, Apple GPUs via system_profiler, nvcc version.
+ * NVIDIA devices via nvidia-smi, Apple GPUs via system_profiler, Vulkan devices via vulkaninfo,
+ * nvcc version.
  */
 class ShowGPUInfoAction : AnAction() {
 
@@ -45,6 +53,10 @@ class ShowGPUInfoAction : AnAction() {
                     }
                 }
 
+                append('\n')
+                append(vulkanSection(project))
+                append('\n')
+
                 val nvcc = GpuToolchain.nvcc(project)
                 if (nvcc != null) {
                     val version = GpuToolchain.run(project, listOf(nvcc, "--version"))
@@ -58,5 +70,39 @@ class ShowGPUInfoAction : AnAction() {
         }, { info ->
             GpuConsoleService.getInstance(project).print("GPU information", info)
         })
+    }
+
+    private fun vulkanSection(project: Project): String {
+        val result = vulkanResult(project)
+        return when (val probe = probe(result)) {
+            is VulkanProbeResult.Success -> VulkanInfoSummary.format(probe.info)
+            is VulkanProbeResult.Failure -> VulkanInfoSummary.failureMessage(probe.failure)
+        }
+    }
+
+    /**
+     * Runs vulkaninfo through the active profile. When the executable is missing locally, retry the
+     * explicit well-known paths; a remote profile keeps its own failure because running a local
+     * binary would report the wrong machine's GPU.
+     */
+    private fun vulkanResult(project: Project): ToolResult {
+        val primary = GpuToolchain.run(project, VULKAN_SUMMARY)
+        if (GpuToolchain.isRemote(project) || !isVulkanInfoMissing(primary)) return primary
+        val candidate = VulkanInfoLocations.firstExecutable(System.getenv(VULKAN_SDK_ENV)) ?: return primary
+        return GpuToolchain.runLocal(listOf(candidate, "--summary"))
+    }
+
+    private fun isVulkanInfoMissing(result: ToolResult): Boolean =
+        when (val probe = probe(result)) {
+            is VulkanProbeResult.Failure -> probe.failure.kind == VulkanFailureKind.VULKANINFO_MISSING
+            is VulkanProbeResult.Success -> false
+        }
+
+    private fun probe(result: ToolResult): VulkanProbeResult =
+        VulkanInfoParser.parseResult(result.exitCode, result.stdout, result.stderr, result.timedOut)
+
+    private companion object {
+        val VULKAN_SUMMARY = listOf("vulkaninfo", "--summary")
+        const val VULKAN_SDK_ENV = "VULKAN_SDK"
     }
 }
