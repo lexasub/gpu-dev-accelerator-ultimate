@@ -21,11 +21,11 @@ import com.intellij.openapi.project.Project
 /**
  * "GPU Toolchain" menu: radio-style selection of the project toolchain profile.
  *
- * Selecting a profile here is the per-run override — pick a host, then run Memory Check, Profile
- * Executable, Build CUDA Debug Executable, or cuda-gdb, and that action uses the chosen profile
- * without changing the application-wide default. "Settings…" opens the profile editor.
+ * Selecting a profile here is the per-run override — pick a profile, then run a GPU action, and
+ * that action uses the chosen profile without changing the application-wide default. "Settings…"
+ * opens the profile editor.
  */
-class GpuToolchainActionGroup : ActionGroup("GPU Toolchain", "Choose the toolchain profile for this project", null) {
+class GpuToolchainActionGroup : ActionGroup("GPU Toolchain", "Choose the active toolchain profile for this project", null) {
 
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 

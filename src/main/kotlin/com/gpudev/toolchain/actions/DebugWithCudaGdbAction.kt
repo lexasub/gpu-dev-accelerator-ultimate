@@ -52,7 +52,7 @@ class DebugWithCudaGdbAction : AnAction() {
         }
         e.presentation.isEnabled = project != null && flavorReason == null
         e.presentation.description = flavorReason
-            ?: "Start an interactive local cuda-gdb session for a CUDA executable"
+            ?: "Start an interactive cuda-gdb session for a CUDA executable"
     }
 
     override fun actionPerformed(e: AnActionEvent) {
@@ -288,9 +288,9 @@ class DebugWithCudaGdbAction : AnAction() {
 
         private fun initFileFields(project: Project) {
             val executableDescriptor = FileChooserDescriptorFactory.createSingleFileNoJarsDescriptor()
-                .withTitle("Select CUDA Executable to Debug")
+                .withTitle("Select Executable to Debug")
             executableField.addBrowseFolderListener(
-                "Select CUDA Executable to Debug", null, project, executableDescriptor
+                "Select Executable to Debug", null, project, executableDescriptor
             )
             executableField.text = settings.cudaGdbLastExecutable
 
@@ -309,7 +309,7 @@ class DebugWithCudaGdbAction : AnAction() {
         override fun doValidate(): ValidationInfo? {
             val executable = executableField.text.trim()
             if (executable.isEmpty()) {
-                return ValidationInfo("Choose the CUDA executable to debug", executableField)
+                return ValidationInfo("Choose the executable to debug", executableField)
             }
             // On a remote profile the files are checked on the host when the session starts; a
             // local existence check would reject paths that only the shared filesystem resolves.

@@ -123,6 +123,7 @@ internal class ToolchainWizard(
     private val nameField = JBTextField()
     private val presetCombo = ComboBox(NvccBuildPreset.values())
     private val presetHint = JBLabel()
+    private var cudaPresetSection: JComponent? = null
     private val useProjectCheck = JBCheckBox()
     private val projectCombo = ComboBox<ProjectChoice>()
     private val projectNote = JBLabel()
@@ -372,10 +373,13 @@ internal class ToolchainWizard(
             override fun changedUpdate(e: DocumentEvent) = touchName()
         })
         buildProjectControls()
+        cudaPresetSection = FormBuilder.createFormBuilder()
+            .addLabeledComponent("Build preset (CUDA):", presetCombo)
+            .addComponentToRightColumn(presetHint)
+            .panel
         return FormBuilder.createFormBuilder()
             .addLabeledComponent("Name:", nameField)
-            .addLabeledComponent("Build preset:", presetCombo)
-            .addComponentToRightColumn(presetHint)
+            .addComponent(cudaPresetSection!!)
             .addComponent(TitledSeparator("Project"))
             .addComponent(useProjectCheck)
             .addComponent(projectCombo)
@@ -424,7 +428,10 @@ internal class ToolchainWizard(
                     maybePromptArch()
                 }
             }
-            WizardStep.FINISH -> suggestName()
+            WizardStep.FINISH -> {
+                updateFlavorVisibility()
+                suggestName()
+            }
         }
     }
 
@@ -938,6 +945,7 @@ internal class ToolchainWizard(
     private fun updateFlavorVisibility() {
         cudaSection?.isVisible = profile.flavor.usesCuda
         vulkanSection?.isVisible = profile.flavor.usesVulkan
+        cudaPresetSection?.isVisible = profile.flavor.usesCuda
         flavorHint.text = html(profile.flavor.description)
         applyingUi = true
         flavorCombo.selectedItem = profile.flavor

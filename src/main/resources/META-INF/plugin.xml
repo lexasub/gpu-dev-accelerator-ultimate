@@ -281,7 +281,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
             </action>
 
             <group id="GPUDev.Toolchain" class="com.gpudev.toolchain.actions.GpuToolchainActionGroup"
-                   text="GPU Toolchain" description="Choose the toolchain profile (remote host) for this project">
+                   text="GPU Toolchain" description="Choose the active toolchain profile for this project">
                 <add-to-group group-id="ToolsMenu" anchor="first"/>
             </group>
 
@@ -301,7 +301,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
             <action id="GPUDev.ToolchainDiagnostics"
                     class="com.gpudev.toolchain.actions.ToolchainDiagnosticsAction"
                     text="GPU Toolchain Diagnostics"
-                    description="Check the active toolchain profile: tool versions, driver, GPU and -arch match"/>
+                    description="Check the active toolchain profile: tool versions, GPU/driver, and target compatibility"/>
 
             <action id="GPUDev.CopyLastCommand"
                     class="com.gpudev.toolchain.actions.CopyGpuCommandAction"
@@ -340,7 +340,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
 
             <action id="GPUDev.DebugWithCudaGdb" class="com.gpudev.toolchain.actions.DebugWithCudaGdbAction"
                     text="Debug with cuda-gdb"
-                    description="Start an interactive local cuda-gdb session for a CUDA executable"/>
+                    description="Start an interactive cuda-gdb session for a CUDA executable"/>
 
             <action id="GPUDev.AttachCudaGdb" class="com.gpudev.toolchain.actions.AttachCudaGdbAction"
                     text="Attach cuda-gdb to PID…"
