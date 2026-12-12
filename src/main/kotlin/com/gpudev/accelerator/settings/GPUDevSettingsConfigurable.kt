@@ -5,6 +5,8 @@
 package com.gpudev.accelerator.settings
 
 import com.intellij.openapi.options.Configurable
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.Messages
 import com.intellij.ui.SimpleListCellRenderer
 import com.intellij.ui.components.JBList
@@ -21,6 +23,7 @@ import javax.swing.JPanel
 import javax.swing.JSplitPane
 import javax.swing.ListSelectionModel
 
+@Suppress("TooManyFunctions")
 class GPUDevSettingsConfigurable : Configurable {
 
     private var panel: JComponent? = null
@@ -33,6 +36,9 @@ class GPUDevSettingsConfigurable : Configurable {
     private var workingSelectedId = ToolchainProfile.LOCAL_ID
     private var displayedId: String? = null
     private var updatingSelection = false
+    /** Deferred "use for this project" from the wizard; applied only when Settings are applied. */
+    private var pendingProjectSelection: Project? = null
+    private var pendingProjectProfileId: String? = null
 
     override fun getDisplayName(): String = "GPU Dev Accelerator"
 
@@ -56,6 +62,7 @@ class GPUDevSettingsConfigurable : Configurable {
         state.profiles = workingProfiles.map { it.deepCopy() }.toMutableList()
         state.selectedProfileId = workingSelectedId
         state.normalize()
+        applyPendingProjectSelection()
         GpuToolchainTopics.notifyChanged()
     }
 
@@ -66,10 +73,14 @@ class GPUDevSettingsConfigurable : Configurable {
         workingSelectedId = workingProfiles.firstOrNull { it.id == state.selectedProfileId }?.id
             ?: workingProfiles.first().id
         displayedId = null
+        pendingProjectSelection = null
+        pendingProjectProfileId = null
         refreshList(workingSelectedId)
     }
 
     override fun disposeUIResources() {
+        pendingProjectSelection = null
+        pendingProjectProfileId = null
         panel = null
     }
 
@@ -145,16 +156,41 @@ class GPUDevSettingsConfigurable : Configurable {
         profileList.repaint()
     }
 
+    /**
+     * Starts the guided wizard. The list is untouched while the modal wizard is open: the profile
+     * exists only in the wizard's draft and is added here on Finish. Duplicate/Rename/Remove stay
+     * instant as before.
+     */
     private fun addProfile() {
         saveDisplayed()
-        displayedId = null
-        val profile = ToolchainProfile(
-            id = ToolchainProfile.newId(),
-            name = uniqueProfileName(workingProfiles.map { it.name }, "New toolchain")
+        val projects = runCatching {
+            ProjectManager.getInstance().openProjects.filter { !it.isDisposed }
+        }.getOrDefault(emptyList())
+        val wizard = ToolchainWizard(
+            existingNames = workingProfiles.map { it.name },
+            openProjects = projects,
+            projectBasePath = projects.firstOrNull()?.basePath
         )
+        if (!wizard.showAndGet()) return
+        displayedId = null
+        val profile = wizard.createdProfile()
         workingProfiles.add(profile)
         workingSelectedId = profile.id
+        wizard.projectForOverride()?.let { project ->
+            pendingProjectSelection = project
+            pendingProjectProfileId = profile.id
+        }
         refreshList(profile.id)
+    }
+
+    /** Applies the wizard's optional project override only after the settings themselves apply. */
+    private fun applyPendingProjectSelection() {
+        val project = pendingProjectSelection
+        val id = pendingProjectProfileId
+        pendingProjectSelection = null
+        pendingProjectProfileId = null
+        if (project == null || id == null || workingProfiles.none { it.id == id }) return
+        runCatching { ProjectGpuDevSettings.getInstance(project).selectProfile(id) }
     }
 
     private fun duplicateProfile() {
@@ -193,7 +229,7 @@ class GPUDevSettingsConfigurable : Configurable {
     }
 }
 
-private fun uniqueProfileName(existing: Collection<String>, base: String): String {
+internal fun uniqueProfileName(existing: Collection<String>, base: String): String {
     if (base !in existing) return base
     var suffix = 2
     while ("$base $suffix" in existing) suffix++
