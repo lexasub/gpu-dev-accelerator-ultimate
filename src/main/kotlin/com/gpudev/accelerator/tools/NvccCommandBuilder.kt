@@ -13,14 +13,20 @@ internal data class NvccCommandOptions(
     val extraFlags: String = "",
     val includeDirectories: List<String> = emptyList(),
     /** Flags contributed by the active profile's build preset. */
-    val preset: NvccBuildPreset = NvccBuildPreset.DEFAULT
+    val preset: NvccBuildPreset = NvccBuildPreset.DEFAULT,
+    /**
+     * Ask `ptxas` for its per-kernel resource report (`-Xptxas=-v`). Only compile/cubin emit it;
+     * `-ptx` never runs `ptxas`, so PTX-only output stays untouched.
+     */
+    val ptxasVerbose: Boolean = false
 ) {
     companion object {
         /** Preset and escape-hatch flags of [profile]; call sites add their own include roots. */
         fun fromProfile(profile: ToolchainProfile): NvccCommandOptions = NvccCommandOptions(
             gpuArch = profile.gpuArch,
             extraFlags = profile.extraNvccFlags,
-            preset = profile.buildPreset
+            preset = profile.buildPreset,
+            ptxasVerbose = true
         )
     }
 }
@@ -35,7 +41,8 @@ internal data class NvccCommandOptions(
  * 3. the profile's free-text extra flags (escape hatch, overrides the preset),
  * 4. `-arch=<value>`,
  * 5. `-o <output>`,
- * 6. flags owned by the concrete command (`-lineinfo` for PTX/cubin), skipped when an earlier
+ * 6. flags owned by the concrete command (`-lineinfo` for PTX/cubin, `-Xptxas=-v` for
+ *    compile/cubin when [NvccCommandOptions.ptxasVerbose] is set), skipped when an earlier
  *    flag already added them.
  *
  * Preset flags that the extra flags repeat verbatim are emitted once, and `-lineinfo` never
@@ -46,13 +53,13 @@ internal data class NvccCommandOptions(
 internal object NvccCommandBuilder {
 
     fun compile(nvcc: String, source: String, output: String, options: NvccCommandOptions): List<String> =
-        build(nvcc, listOf("-c", source), output, options)
+        build(nvcc, listOf("-c", source), output, options, resourceUsageFlags(options))
 
     fun ptx(nvcc: String, source: String, output: String, options: NvccCommandOptions): List<String> =
         build(nvcc, listOf("-ptx", source), output, options, listOf(LINE_INFO))
 
     fun cubin(nvcc: String, source: String, output: String, options: NvccCommandOptions): List<String> =
-        build(nvcc, listOf("-cubin", source), output, options, listOf(LINE_INFO))
+        build(nvcc, listOf("-cubin", source), output, options, listOf(LINE_INFO) + resourceUsageFlags(options))
 
     /** Links one or more CUDA sources into an executable that a debugger can load. */
     fun link(nvcc: String, sources: List<String>, output: String, options: NvccCommandOptions): List<String> =
@@ -88,6 +95,10 @@ internal object NvccCommandBuilder {
         return filterIndexed { index, flag -> flag != LINE_INFO || index == first }
     }
 
+    private fun resourceUsageFlags(options: NvccCommandOptions): List<String> =
+        if (options.ptxasVerbose) listOf(PTXAS_VERBOSE) else emptyList()
+
     private val WHITESPACE = Regex("\\s+")
     private const val LINE_INFO = "-lineinfo"
+    private const val PTXAS_VERBOSE = "-Xptxas=-v"
 }

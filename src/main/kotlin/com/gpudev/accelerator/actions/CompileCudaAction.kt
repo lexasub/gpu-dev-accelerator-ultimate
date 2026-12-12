@@ -13,6 +13,9 @@ import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
+import com.gpudev.accelerator.analysis.PtxasResourceUsage
+import com.gpudev.accelerator.analysis.PtxasUsageCache
+import com.gpudev.accelerator.analysis.PtxasUsageStore
 import com.gpudev.accelerator.cuda.CudaFileType
 import com.gpudev.accelerator.settings.ToolchainProfile
 import com.gpudev.accelerator.tools.GpuConsoleService
@@ -55,6 +58,7 @@ class CompileCudaAction : AnAction() {
             val (command, result) = pair
             val console = GpuConsoleService.getInstance(project)
             console.print("nvcc: ${command.joinToString(" ")}", result.combined.ifBlank { "(no output)" }, !result.success)
+            if (result.success) cachePtxasUsage(project, filePath, result.combined, console)
             val errors = NvccOutputParser.errorCount(result.combined)
             val warnings = NvccOutputParser.warningCount(result.combined)
             val group = NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")
@@ -72,6 +76,27 @@ class CompileCudaAction : AnAction() {
                 ).notify(project)
             }
         })
+    }
+
+    /**
+     * Caches the per-kernel `ptxas` report the compile just produced and echoes it to the console.
+     * The inlay and shared-memory inspection read this cache, so one compile upgrades every open
+     * hint for the file until its next edit.
+     */
+    private fun cachePtxasUsage(
+        project: Project,
+        filePath: String,
+        output: String,
+        console: GpuConsoleService
+    ) {
+        val usages = PtxasResourceUsage.parse(output)
+        if (usages.isEmpty()) return
+        PtxasUsageCache.getInstance(project).store(
+            filePath,
+            PtxasUsageStore.Snapshot.of(File(filePath)),
+            usages
+        )
+        console.print("ptxas resource usage", PtxasResourceUsage.summary(usages))
     }
 
     private fun compileCuda(

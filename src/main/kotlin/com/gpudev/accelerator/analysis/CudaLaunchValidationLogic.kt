@@ -66,41 +66,103 @@ object CudaLaunchValidationLogic {
     }
 
     /**
-     * Static `__shared__` allocations per `__global__` kernel above the per-block limit. The hard
-     * ceiling is 48 KiB of *static* shared memory on every current architecture; a lower
-     * per-block device limit (if a preset ever has one) wins.
+     * Shared memory per block above the architecture limit.
+     *
+     * When [usages] (measured by `ptxas`) knows the kernel, its static footprint is authoritative
+     * and the constant dynamic launch argument is added for the per-block device check, so a value
+     * the compiler actually allocated wins over the declaration-level estimate. Otherwise the
+     * static `__shared__` declarations are checked exactly as before.
      */
     @Suppress("LoopWithTooManyJumpStatements")
     fun sharedMemoryFindings(
         parsed: CudaLaunchFacts.Parsed,
         device: OccupancyCalculator.DeviceSpec,
-        archLabel: String?
+        archLabel: String?,
+        usages: Map<String, PtxasResourceUsage.KernelUsage> = emptyMap()
     ): List<Finding> {
         val limit = minOf(STATIC_SHARED_MEMORY_LIMIT_BYTES, device.maxSharedMemPerBlockBytes.toLong())
         val findings = mutableListOf<Finding>()
         for (kernel in parsed.kernels) {
+            val measured = usages[kernel.name]
+            if (measured != null) {
+                findings.addAll(measuredSharedMemoryFindings(parsed, kernel, measured, device, archLabel))
+                continue
+            }
             val usage = parsed.sharedMemory(kernel)
             if (!usage.complete || usage.bytes == 0L) continue
             val offset = usage.firstDeclarationOffset ?: continue
             if (usage.bytes <= limit) continue
-            val limitText = if (limit < STATIC_SHARED_MEMORY_LIMIT_BYTES) {
-                "${limit} B per-block device limit"
-            } else {
-                "48 KiB static shared-memory limit"
-            }
-            val suffix = archLabel?.takeIf { it.isNotBlank() }?.let { " on $it" } ?: ""
             findings.add(
                 Finding(
                     startOffset = offset,
                     endOffset = offset + "__shared__".length,
                     message = "Kernel '${kernel.name}' declares ${usage.bytes} B of static shared memory, " +
-                        "over the $limitText$suffix",
+                        "over the ${limitName(limit)}${archSuffix(archLabel)}",
                     severity = Severity.WARNING
                 )
             )
         }
         return findings
     }
+
+    private fun measuredSharedMemoryFindings(
+        parsed: CudaLaunchFacts.Parsed,
+        kernel: CudaLaunchFacts.Kernel,
+        measured: PtxasResourceUsage.KernelUsage,
+        device: OccupancyCalculator.DeviceSpec,
+        archLabel: String?
+    ): List<Finding> {
+        val limit = minOf(STATIC_SHARED_MEMORY_LIMIT_BYTES, device.maxSharedMemPerBlockBytes.toLong())
+        val staticBytes = measured.staticSharedBytes
+        if (staticBytes > limit) {
+            val declaration = parsed.sharedMemory(kernel).firstDeclarationOffset
+            val start = declaration ?: kernel.signatureStart
+            val end = start + if (declaration != null) "__shared__".length else "__global__".length
+            return listOf(
+                Finding(
+                    startOffset = start,
+                    endOffset = end,
+                    message = "Kernel '${kernel.name}' uses $staticBytes B of static shared memory (ptxas), " +
+                        "over the ${limitName(limit)}${archSuffix(archLabel)}",
+                    severity = Severity.WARNING
+                )
+            )
+        }
+        val dynamic = dynamicSharedBytes(parsed, kernel.name) ?: return emptyList()
+        val total = staticBytes + dynamic
+        if (total <= device.maxSharedMemPerBlockBytes) return emptyList()
+        return listOf(
+            Finding(
+                startOffset = kernel.signatureStart,
+                endOffset = kernel.signatureStart + "__global__".length,
+                message = "Kernel '${kernel.name}' uses $total B of shared memory per block " +
+                    "(ptxas static + launch dynamic), over the ${archTarget(archLabel)} limit " +
+                    "(${device.maxSharedMemPerBlockBytes} B)",
+                severity = Severity.WARNING
+            )
+        )
+    }
+
+    /** Largest constant dynamic launch argument of [kernelName]; `null` when one is unknown. */
+    private fun dynamicSharedBytes(parsed: CudaLaunchFacts.Parsed, kernelName: String): Long? {
+        var largest = 0L
+        for (launch in parsed.launches) {
+            if (launch.kernelName != kernelName || !launch.hasDynamicArgument) continue
+            val bytes = launch.dynamicSharedBytes ?: return null
+            if (bytes < 0) return null
+            if (bytes > largest) largest = bytes
+        }
+        return largest
+    }
+
+    private fun limitName(limit: Long): String = if (limit < STATIC_SHARED_MEMORY_LIMIT_BYTES) {
+        "$limit B per-block device limit"
+    } else {
+        "48 KiB static shared-memory limit"
+    }
+
+    private fun archSuffix(archLabel: String?): String =
+        archLabel?.takeIf { it.isNotBlank() }?.let { " on $it" } ?: ""
 
     private fun archTarget(archLabel: String?): String =
         archLabel?.takeIf { it.isNotBlank() } ?: "the device"

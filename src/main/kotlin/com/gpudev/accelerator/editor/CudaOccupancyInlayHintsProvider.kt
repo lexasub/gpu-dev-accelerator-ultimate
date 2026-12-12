@@ -6,6 +6,7 @@ package com.gpudev.accelerator.editor
 
 import com.gpudev.accelerator.analysis.CudaLaunchFacts
 import com.gpudev.accelerator.analysis.OccupancyInlayLogic
+import com.gpudev.accelerator.analysis.PtxasUsageCache
 import com.gpudev.accelerator.cuda.CudaLanguage
 import com.gpudev.accelerator.tools.TargetArchitecture
 import com.intellij.codeInsight.hints.declarative.InlayHintsCollector
@@ -24,9 +25,10 @@ import com.intellij.psi.PsiFile
  * the active toolchain profile.
  *
  * The hint never invents inputs: without constant block dimensions nothing is shown, without a
- * two-argument `__launch_bounds__` it reads `occupancy needs regs`, and without a sizeable
- * `__shared__` footprint it reads `occupancy needs smem size`. Everything is plain text
- * analysis — no tool execution, no file I/O, no `nvcc` call.
+ * cached `ptxas` measurement or a two-argument `__launch_bounds__` it reads `occupancy needs regs`,
+ * and without a sizeable shared-memory footprint it reads `occupancy needs smem size`. Measured
+ * facts come from the project [PtxasUsageCache] (filled by an earlier nvcc/`-Xptxas=-v` run), so
+ * this provider itself performs no tool execution and no file I/O.
  */
 class CudaOccupancyInlayHintsProviderFactory : InlayHintsProviderFactory {
 
@@ -59,7 +61,8 @@ class CudaOccupancyInlayHintsProvider : InlayHintsProvider {
             override fun collectHintsForFile(file: PsiFile, sink: InlayTreeSink) {
                 val target = TargetArchitecture.forProject(file.project)
                 val parsed = CudaLaunchFacts.parse(file.text)
-                for (hint in OccupancyInlayLogic.hints(parsed, target.device)) {
+                val measured = file.virtualFile?.let { PtxasUsageCache.lookupFor(file.project, it) }.orEmpty()
+                for (hint in OccupancyInlayLogic.hints(parsed, target.device, measured)) {
                     sink.addPresentation(
                         position = InlineInlayPosition(hint.offset, false, 0),
                         payloads = emptyList(),

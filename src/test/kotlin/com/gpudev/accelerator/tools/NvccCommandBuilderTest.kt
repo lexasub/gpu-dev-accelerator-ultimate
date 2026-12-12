@@ -7,6 +7,8 @@ package com.gpudev.accelerator.tools
 import com.gpudev.accelerator.settings.NvccBuildPreset
 import com.gpudev.accelerator.settings.ToolchainProfile
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class NvccCommandBuilderTest {
@@ -241,5 +243,69 @@ class NvccCommandBuilderTest {
         assertEquals("-DNDEBUG", options.extraFlags)
         assertEquals(NvccBuildPreset.PROFILE, options.preset)
         assertEquals(emptyList<String>(), options.includeDirectories)
+        assertTrue(options.ptxasVerbose)
+    }
+
+    @Test
+    fun `profile options request ptxas resource usage on the compile path`() {
+        val options = NvccCommandOptions.fromProfile(ToolchainProfile(gpuArch = "sm_86"))
+
+        assertEquals(
+            listOf("nvcc", "-c", "kernel.cu", "-O3", "-arch=sm_86", "-o", "kernel.o", "-Xptxas=-v"),
+            NvccCommandBuilder.compile("nvcc", "kernel.cu", "kernel.o", options)
+        )
+    }
+
+    @Test
+    fun `cubin requests ptxas resource usage next to line info`() {
+        assertEquals(
+            listOf(
+                "nvcc", "-cubin", "kernel.cu", "-O3", "-lineinfo", "-arch=sm_86", "-o", "kernel.cubin", "-Xptxas=-v"
+            ),
+            NvccCommandBuilder.cubin(
+                "nvcc",
+                "kernel.cu",
+                "kernel.cubin",
+                NvccCommandOptions(gpuArch = "sm_86", preset = NvccBuildPreset.PROFILE, ptxasVerbose = true)
+            )
+        )
+    }
+
+    @Test
+    fun `ptx output never invokes ptxas so the verbose flag is omitted`() {
+        val command = NvccCommandBuilder.ptx(
+            "nvcc",
+            "kernel.cu",
+            "kernel.ptx",
+            NvccCommandOptions(gpuArch = "sm_86", ptxasVerbose = true)
+        )
+
+        assertFalse(command.contains("-Xptxas=-v"))
+        assertEquals(listOf("nvcc", "-ptx", "kernel.cu", "-O3", "-arch=sm_86", "-o", "kernel.ptx", "-lineinfo"), command)
+    }
+
+    @Test
+    fun `link never adds the verbose ptxas flag`() {
+        val command = NvccCommandBuilder.link(
+            "nvcc",
+            listOf("/repo/a.cu"),
+            "/repo/app",
+            NvccCommandOptions.fromProfile(ToolchainProfile(gpuArch = "sm_86"))
+        )
+
+        assertFalse(command.contains("-Xptxas=-v"))
+    }
+
+    @Test
+    fun `verbose ptxas flag repeated in extra flags is emitted once`() {
+        val command = NvccCommandBuilder.compile(
+            "nvcc",
+            "kernel.cu",
+            "kernel.o",
+            NvccCommandOptions(extraFlags = "-Xptxas=-v", ptxasVerbose = true)
+        )
+
+        assertEquals(1, command.count { it == "-Xptxas=-v" })
+        assertEquals(listOf("nvcc", "-c", "kernel.cu", "-O3", "-Xptxas=-v", "-o", "kernel.o"), command)
     }
 }

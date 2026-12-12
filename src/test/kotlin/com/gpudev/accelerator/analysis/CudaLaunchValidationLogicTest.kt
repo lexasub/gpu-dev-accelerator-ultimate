@@ -18,6 +18,20 @@ class CudaLaunchValidationLogicTest {
     private fun sharedFindings(text: String, arch: String? = "sm_86") =
         CudaLaunchValidationLogic.sharedMemoryFindings(CudaLaunchFacts.parse(text), cc86, arch)
 
+    private fun measuredFindings(
+        text: String,
+        usages: Map<String, PtxasResourceUsage.KernelUsage>,
+        arch: String? = "sm_86"
+    ) = CudaLaunchValidationLogic.sharedMemoryFindings(CudaLaunchFacts.parse(text), cc86, arch, usages)
+
+    private fun usage(name: String, registers: Int, staticSharedBytes: Long) =
+        PtxasResourceUsage.KernelUsage(
+            functionName = "_Z1${name}Pf",
+            kernelName = name,
+            registersPerThread = registers,
+            staticSharedBytes = staticSharedBytes
+        )
+
     @Test
     fun `block size that is not a warp multiple is a weak warning`() {
         val findings = blockFindings("kernel<<<1, 100>>>();")
@@ -99,5 +113,59 @@ class CudaLaunchValidationLogicTest {
     fun `dynamic shared memory in the launch is not a static declaration finding`() {
         val text = "__global__ void tile(float* a) { a[0] = 1.0f; }\nvoid run() { tile<<<1, 256, 100000>>>(); }"
         assertTrue(sharedFindings(text).isEmpty())
+    }
+
+    @Test
+    fun `measured static shared memory over the limit is reported with the ptxas number`() {
+        val text = """
+            __global__ void tile(float* a) {
+                __shared__ float scratch[1024];
+                a[0] = scratch[0];
+            }
+        """.trimIndent()
+
+        val finding = measuredFindings(text, mapOf("tile" to usage("tile", 24, 65536))).single()
+
+        assertTrue(finding.message.contains("65536 B"))
+        assertTrue(finding.message.contains("(ptxas)"))
+        assertTrue(finding.message.contains("48 KiB static shared-memory limit on sm_86"))
+        assertEquals("__shared__", text.substring(finding.startOffset, finding.endOffset))
+    }
+
+    @Test
+    fun `measured static shared memory under the limit overrides an oversized declaration`() {
+        val text = """
+            __global__ void tile(float* a) {
+                __shared__ float scratch[16384];
+                a[0] = scratch[0];
+            }
+        """.trimIndent()
+
+        // The declaration is 64 KiB, but the compiler actually allocated 32 KiB.
+        assertTrue(measuredFindings(text, mapOf("tile" to usage("tile", 24, 32768))).isEmpty())
+    }
+
+    @Test
+    fun `measured static plus dynamic shared memory is checked against the device limit`() {
+        val text = """
+            __global__ void tile(float* a) { a[0] = 1.0f; }
+            void run() { tile<<<1, 256, 100000>>>(); }
+        """.trimIndent()
+
+        val finding = measuredFindings(text, mapOf("tile" to usage("tile", 24, 4096))).single()
+
+        assertTrue(finding.message.contains("104096 B"))
+        assertTrue(finding.message.contains("limit (101376 B)"))
+        assertEquals("__global__", text.substring(finding.startOffset, finding.endOffset))
+    }
+
+    @Test
+    fun `measured static plus unknown dynamic shared memory is not reported`() {
+        val text = """
+            __global__ void tile(float* a) { a[0] = 1.0f; }
+            void run() { tile<<<1, 256, n>>>(nullptr, n); }
+        """.trimIndent()
+
+        assertTrue(measuredFindings(text, mapOf("tile" to usage("tile", 24, 4096))).isEmpty())
     }
 }

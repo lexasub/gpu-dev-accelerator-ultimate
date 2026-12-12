@@ -6,6 +6,7 @@ package com.gpudev.accelerator.inspections
 
 import com.gpudev.accelerator.analysis.CudaLaunchFacts
 import com.gpudev.accelerator.analysis.CudaLaunchValidationLogic
+import com.gpudev.accelerator.analysis.PtxasUsageCache
 import com.gpudev.accelerator.tools.TargetArchitecture
 import com.intellij.codeInspection.LocalInspectionTool
 import com.intellij.codeInspection.ProblemsHolder
@@ -15,8 +16,10 @@ import com.intellij.psi.PsiFile
 
 /**
  * Flags `__global__` kernels whose static `__shared__` allocations exceed what the target arch
- * allows per block. Statically declared shared memory is capped at 48 KiB on every current
- * architecture; larger tiles must be requested dynamically at launch.
+ * allows per block. When a `ptxas` report is cached for the file its measured static (plus constant
+ * dynamic) footprint is authoritative; otherwise the static declarations are analysed. Statically
+ * declared shared memory is capped at 48 KiB on every current architecture; larger tiles must be
+ * requested dynamically at launch.
  */
 class CudaSharedMemoryInspection : LocalInspectionTool() {
 
@@ -25,7 +28,13 @@ class CudaSharedMemoryInspection : LocalInspectionTool() {
             override fun visitFile(file: PsiFile) {
                 val target = TargetArchitecture.forProject(file.project)
                 val parsed = CudaLaunchFacts.parse(file.text)
-                for (finding in CudaLaunchValidationLogic.sharedMemoryFindings(parsed, target.device, target.arch)) {
+                val measured = file.virtualFile?.let { PtxasUsageCache.lookupFor(file.project, it) }.orEmpty()
+                for (finding in CudaLaunchValidationLogic.sharedMemoryFindings(
+                    parsed,
+                    target.device,
+                    target.arch,
+                    measured
+                )) {
                     holder.registerProblem(
                         file,
                         finding.message,
