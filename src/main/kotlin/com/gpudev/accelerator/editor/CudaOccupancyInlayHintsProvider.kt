@@ -61,7 +61,7 @@ class CudaOccupancyInlayHintsProvider : InlayHintsProvider {
             override fun collectHintsForFile(file: PsiFile, sink: InlayTreeSink) {
                 val target = TargetArchitecture.forProject(file.project)
                 val parsed = CudaLaunchFacts.parse(file.text)
-                val measured = file.virtualFile?.let { PtxasUsageCache.lookupFor(file.project, it) }.orEmpty()
+                val measured = file.virtualFile?.let { PtxasUsageCache.lookupFor(file.project, it, target.cacheArch) }.orEmpty()
                 for (hint in OccupancyInlayLogic.hints(parsed, target.device, measured)) {
                     sink.addPresentation(
                         position = InlineInlayPosition(hint.offset, false, 0),

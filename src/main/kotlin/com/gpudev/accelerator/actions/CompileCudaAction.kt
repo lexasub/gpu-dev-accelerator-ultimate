@@ -58,7 +58,7 @@ class CompileCudaAction : AnAction() {
             val (command, result) = pair
             val console = GpuConsoleService.getInstance(project)
             console.print("nvcc: ${command.joinToString(" ")}", result.combined.ifBlank { "(no output)" }, !result.success)
-            if (result.success) cachePtxasUsage(project, filePath, result.combined, console)
+            if (result.success) cachePtxasUsage(project, filePath, profile.gpuArch, result.combined, console)
             val errors = NvccOutputParser.errorCount(result.combined)
             val warnings = NvccOutputParser.warningCount(result.combined)
             val group = NotificationGroupManager.getInstance().getNotificationGroup("GPU Dev Accelerator")
@@ -80,12 +80,14 @@ class CompileCudaAction : AnAction() {
 
     /**
      * Caches the per-kernel `ptxas` report the compile just produced and echoes it to the console.
-     * The inlay and shared-memory inspection read this cache, so one compile upgrades every open
-     * hint for the file until its next edit.
+     * The report belongs to the `-arch` of the profile that produced it, so the arch is stored
+     * with it; a later profile switch cannot reuse these numbers. The inlay and inspections read
+     * this cache, so one compile upgrades every open hint for the file until its next edit.
      */
     private fun cachePtxasUsage(
         project: Project,
         filePath: String,
+        arch: String,
         output: String,
         console: GpuConsoleService
     ) {
@@ -93,6 +95,7 @@ class CompileCudaAction : AnAction() {
         if (usages.isEmpty()) return
         PtxasUsageCache.getInstance(project).store(
             filePath,
+            arch,
             PtxasUsageStore.Snapshot.of(File(filePath)),
             usages
         )

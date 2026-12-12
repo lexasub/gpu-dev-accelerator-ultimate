@@ -13,19 +13,25 @@ import com.intellij.openapi.project.Project
  *
  * [device] falls back to the first preset (Volta) for a blank or unrecognized `-arch`, exactly
  * like the interactive occupancy dialog; [arch] stays `null` in that case so messages never
- * claim a specific SM the user did not configure.
+ * claim a specific SM the user did not configure. [cacheArch] keeps the configured `-arch`
+ * verbatim: it keys the `ptxas` cache, where store and lookup must feed the same value even for
+ * an architecture that has no label or preset yet.
  */
 object TargetArchitecture {
 
-    data class Target(val device: OccupancyCalculator.DeviceSpec, val arch: String?)
+    data class Target(
+        val device: OccupancyCalculator.DeviceSpec,
+        val arch: String?,
+        val cacheArch: String
+    )
 
     fun forProject(project: Project): Target {
-        val arch = runCatching { GpuToolchain.activeProfile(project).gpuArch }
+        val configuredArch = runCatching { GpuToolchain.activeProfile(project).gpuArch }
             .getOrNull()
             ?.trim()
             .orEmpty()
-        val device = OccupancyCalculator.PRESETS[OccupancyCalculator.presetIndexForArch(arch)]
-        return Target(device, archLabel(arch))
+        val device = OccupancyCalculator.PRESETS[OccupancyCalculator.presetIndexForArch(configuredArch)]
+        return Target(device, archLabel(configuredArch), configuredArch)
     }
 
     /** `sm_86` for `sm_86`, `-arch=sm_86`, `compute_86a`, `8.6`; `null` when unrecognized. */

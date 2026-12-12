@@ -28,7 +28,7 @@ class CudaSharedMemoryInspection : LocalInspectionTool() {
             override fun visitFile(file: PsiFile) {
                 val target = TargetArchitecture.forProject(file.project)
                 val parsed = CudaLaunchFacts.parse(file.text)
-                val measured = file.virtualFile?.let { PtxasUsageCache.lookupFor(file.project, it) }.orEmpty()
+                val measured = file.virtualFile?.let { PtxasUsageCache.lookupFor(file.project, it, target.cacheArch) }.orEmpty()
                 for (finding in CudaLaunchValidationLogic.sharedMemoryFindings(
                     parsed,
                     target.device,
