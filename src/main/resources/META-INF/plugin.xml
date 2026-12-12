@@ -243,6 +243,13 @@ Every feature is backed by a real tool integration or deterministic analysis —
                 <add-to-group group-id="EditorPopupMenu" anchor="last"/>
             </action>
 
+            <action id="GPUDev.RunWithValidation"
+                    class="com.gpudev.vulkan.validation.RunWithValidationAction"
+                    text="Run with Vulkan Validation"
+                    description="Launch a program with VK_LAYER_KHRONOS_validation and summarize validation messages">
+                <add-to-group group-id="ToolsMenu" anchor="last"/>
+            </action>
+
             <group id="GPUDev.Toolchain" class="com.gpudev.toolchain.actions.GpuToolchainActionGroup"
                    text="GPU Toolchain" description="Choose the toolchain profile (remote host) for this project">
                 <add-to-group group-id="ToolsMenu" anchor="first"/>
