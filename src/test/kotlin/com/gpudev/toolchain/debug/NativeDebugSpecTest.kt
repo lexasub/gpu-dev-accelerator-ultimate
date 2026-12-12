@@ -1,0 +1,152 @@
+/*
+ * Copyright (c) 2026 Alex (github.com/lexasub).
+ * Licensed under the Apache License, Version 2.0. See LICENSE for details.
+ */
+package com.gpudev.toolchain.debug
+
+import com.gpudev.toolchain.ResolvedToolchain
+import com.gpudev.toolchain.exec.IdentityPathMapper
+import com.gpudev.toolchain.exec.PrefixPathMapper
+import com.gpudev.toolchain.settings.ToolchainKind
+import com.gpudev.toolchain.settings.ToolchainProfile
+import com.gpudev.toolchain.settings.ToolchainRemoteSettings
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import java.io.File
+
+class NativeDebugSpecTest {
+
+    private fun localToolchain(): ResolvedToolchain =
+        ResolvedToolchain(ToolchainProfile.local(), IdentityPathMapper())
+
+    private fun pluginSshToolchain(
+        host: String = "gpu.example",
+        mapper: com.gpudev.toolchain.exec.PathMapper = IdentityPathMapper()
+    ): ResolvedToolchain = ResolvedToolchain(
+        ToolchainProfile(
+            id = "ssh",
+            name = "SSH GPU",
+            kind = ToolchainKind.PLUGIN_SSH_SHARED_FS,
+            remote = ToolchainRemoteSettings(host = host, user = "alice")
+        ),
+        mapper
+    )
+
+    private fun ready(resolution: NativeDebugSpec.Resolution): NativeDebugSpec.Resolution.Ready =
+        assertInstanceOf(NativeDebugSpec.Resolution.Ready::class.java, resolution)
+
+    private fun failure(resolution: NativeDebugSpec.Resolution): NativeDebugSpec.Resolution.Failure =
+        assertInstanceOf(NativeDebugSpec.Resolution.Failure::class.java, resolution)
+
+    @Test
+    fun `local gdb launch builds cpu-side debug command`() {
+        val spec = NativeDebugSpec(
+            kind = NativeDebuggerKind.GDB,
+            debuggerPath = "/usr/bin/gdb",
+            extraArguments = "-q",
+            executable = "/repo/build/vulkan_app",
+            programArguments = listOf("--frames", "10"),
+            workingDirectory = "/repo/build"
+        )
+
+        val result = ready(spec.resolve(localToolchain()))
+
+        assertEquals(
+            listOf("/usr/bin/gdb", "-q", "--args", "/repo/build/vulkan_app", "--frames", "10"),
+            result.request.command
+        )
+        assertEquals(File("/repo/build"), result.request.workDirectory)
+        assertEquals("gdb: vulkan_app", result.request.title)
+        assertNull(result.request.mapper)
+    }
+
+    @Test
+    fun `local lldb launch uses lldb separator`() {
+        val spec = NativeDebugSpec(
+            kind = NativeDebuggerKind.LLDB,
+            debuggerPath = "/usr/bin/lldb",
+            executable = "/repo/build/vulkan_app",
+            programArguments = listOf("--gpu", "amd")
+        )
+
+        val result = ready(spec.resolve(localToolchain()))
+
+        assertEquals(
+            listOf("/usr/bin/lldb", "--", "/repo/build/vulkan_app", "--gpu", "amd"),
+            result.request.command
+        )
+        assertEquals("lldb: vulkan_app", result.request.title)
+    }
+
+    @Test
+    fun `missing executable is rejected`() {
+        val spec = NativeDebugSpec(kind = NativeDebuggerKind.GDB, debuggerPath = "gdb")
+
+        val result = failure(spec.resolve(localToolchain()))
+
+        assertTrue(result.message.contains("executable", ignoreCase = true))
+    }
+
+    @Test
+    fun `clion ssh remote is refused for interactive debug`() {
+        val toolchain = ResolvedToolchain(
+            ToolchainProfile(id = "clion", name = "CLion", kind = ToolchainKind.CLION_SSH_DEFAULT),
+            IdentityPathMapper()
+        )
+        val spec = NativeDebugSpec(executable = "/repo/app", debuggerPath = "gdb")
+
+        val result = failure(spec.resolve(toolchain))
+
+        assertEquals(NativeDebugSpec.CLION_REMOTE_REFUSAL, result.message)
+    }
+
+    @Test
+    fun `plugin ssh shared fs maps paths and wraps with ssh`() {
+        val toolchain = pluginSshToolchain(
+            mapper = PrefixPathMapper("/local", "/remote")
+        )
+        val spec = NativeDebugSpec(
+            kind = NativeDebuggerKind.GDB,
+            debuggerPath = "gdb",
+            executable = "/local/build/vulkan_app",
+            programArguments = listOf("--scene", "/local/assets/scene.gltf", "--flag"),
+            workingDirectory = "/local/build"
+        )
+
+        val result = ready(spec.resolve(toolchain))
+
+        assertEquals("gdb: vulkan_app @ gpu.example", result.request.title)
+        assertTrue(result.request.header!!.contains("Plugin SSH backend"))
+        // command is ssh -tt ... target '<remote command>'
+        assertEquals("ssh", result.request.command.first())
+        assertTrue(result.request.command.contains("-tt"))
+        val remoteCommand = result.request.command.last()
+        assertTrue(remoteCommand.contains("cd /remote/build"))
+        assertTrue(remoteCommand.contains("gdb --args /remote/build/vulkan_app --scene /remote/assets/scene.gltf --flag"))
+        assertTrue(result.commandDisplay.contains("/remote/build/vulkan_app"))
+    }
+
+    @Test
+    fun `plugin ssh missing host is rejected`() {
+        val toolchain = pluginSshToolchain(host = "")
+        val spec = NativeDebugSpec(executable = "/repo/app", debuggerPath = "gdb")
+
+        val result = failure(spec.resolve(toolchain))
+
+        assertTrue(result.message.contains("host", ignoreCase = true))
+    }
+
+    @Test
+    fun `unmapped absolute executable is rejected for plugin ssh`() {
+        val toolchain = pluginSshToolchain(mapper = PrefixPathMapper("/local", "/remote"))
+        val spec = NativeDebugSpec(executable = "/elsewhere/app", debuggerPath = "gdb")
+
+        val result = failure(spec.resolve(toolchain))
+
+        assertTrue(result.message.contains("No shared-filesystem path mapping"))
+        assertTrue(result.message.contains("/elsewhere/app"))
+    }
+}
