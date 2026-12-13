@@ -1,0 +1,26 @@
+{
+  "id": "example",
+  "name": "Example project plugin",
+  "apiVersion": 1,
+  "requiresGpuDev": ">=2026.10",
+  "provides": [
+    "kernels",
+    "presets",
+    "transport"
+  ],
+  "commands": {
+    "hello": {
+      "argv": [
+        "python3",
+        "{plugin}/scripts/example.py",
+        "--hello"
+      ],
+      "workdir": ".",
+      "timeoutMs": 5000,
+      "outputs": []
+    }
+  },
+  "kernels": "data/kernels.json",
+  "presets": "data/presets.json",
+  "transport": "data/transport.json"
+}

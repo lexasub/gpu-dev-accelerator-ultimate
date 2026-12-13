@@ -21,6 +21,7 @@ import javax.swing.JPanel
 import javax.swing.JTabbedPane
 import com.gpudev.profiler.nav.MappedAssemblyNavigator
 import com.gpudev.profiler.session.ProfileInIdeAction
+import com.gpudev.transport.ui.TransportTab
 import java.awt.FlowLayout
 import javax.swing.JButton
 
@@ -61,6 +62,7 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
             addTab("Overview", empty)
             addTab("Nsight Compute", ncu)
             addTab("Nsight Systems", nsys)
+            addTab("KV Transport", TransportTab.create(project))
         }
         val toolbar = createToolbar(project)
         val listener: () -> Unit = {

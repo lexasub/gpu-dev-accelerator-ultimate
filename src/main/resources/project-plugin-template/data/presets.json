@@ -1,0 +1,23 @@
+{
+  "runs": [
+    {
+      "id": "run-once",
+      "program": "build/bin/example-runner",
+      "args": ["--once", "--max-tokens", "8"]
+    }
+  ],
+  "profilers": [
+    {
+      "id": "ncu-run-once",
+      "tool": "ncu",
+      "target": "run-once",
+      "ncuSet": "detailed"
+    },
+    {
+      "id": "nsys-run-once",
+      "tool": "nsys",
+      "target": "run-once",
+      "nsysTrace": "cuda,osrt"
+    }
+  ]
+}

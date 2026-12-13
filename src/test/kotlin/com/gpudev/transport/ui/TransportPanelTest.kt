@@ -1,0 +1,187 @@
+/*
+ * Copyright (c) 2026 Alex (github.com/lexasub).
+ * Licensed under the Apache License, Version 2.0. See LICENSE for details.
+ */
+package com.gpudev.transport.ui
+
+import com.gpudev.transport.model.BudgetSlice
+import com.gpudev.transport.model.TimestampMode
+import com.gpudev.transport.model.TransportRequest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+
+/**
+ * Contract tests for the pure helpers behind [TransportPanel].
+ *
+ * The panel itself is Swing, but every string it renders comes from a helper in the same file, so
+ * these tests pin the formatting rules without constructing a single widget: missing values are
+ * [DASH] and never `0`, bars clamp to `0.0..1.0`, and a zero/negative maximum draws nothing.
+ */
+class TransportPanelTest {
+    @Test
+    fun `formatBytes renders unknown and negative byte counts as a dash`() {
+        assertEquals(DASH, formatBytes(null))
+        assertEquals(DASH, formatBytes(-1L))
+        assertEquals(DASH, formatBytes(-1024L))
+    }
+
+    @Test
+    fun `formatBytes renders zero bytes as a real zero`() {
+        assertEquals("0 B", formatBytes(0L))
+    }
+
+    @Test
+    fun `formatBytes steps to binary units at exact powers`() {
+        assertEquals("1 KiB", formatBytes(1024L))
+        assertEquals("1 MiB", formatBytes(1024L * 1024))
+        assertEquals("8 MiB", formatBytes(8L * 1024 * 1024))
+        assertEquals("1 GiB", formatBytes(1024L * 1024 * 1024))
+    }
+
+    @Test
+    fun `formatBytes keeps one fractional digit for inexact powers`() {
+        assertEquals("1.5 KiB", formatBytes(1536L))
+        assertEquals("2.5 MiB", formatBytes(5L * 1024 * 1024 / 2))
+    }
+
+    @Test
+    fun `barFraction draws nothing for unknown or non-positive input`() {
+        assertEquals(0.0, barFraction(null, 100L), EPSILON)
+        assertEquals(0.0, barFraction(100L, null), EPSILON)
+        assertEquals(0.0, barFraction(10L, 0L), EPSILON)
+        assertEquals(0.0, barFraction(0L, 100L), EPSILON)
+        assertEquals(0.0, barFraction(-10L, 100L), EPSILON)
+        assertEquals(0.0, barFraction(10L, -100L), EPSILON)
+    }
+
+    @Test
+    fun `barFraction maps value over max and clamps to the unit interval`() {
+        assertEquals(0.5, barFraction(50L, 100L), EPSILON)
+        assertEquals(1.0, barFraction(100L, 100L), EPSILON)
+        assertEquals(1.0, barFraction(250L, 100L), EPSILON)
+        assertEquals(0.25, barFraction(1L, 4L), EPSILON)
+    }
+
+    @Test
+    fun `rowValues maps a complete request without changing any value`() {
+        val request = TransportRequest(
+            id = "1",
+            kvBytes = 8_388_608L,
+            credits = 4,
+            importedTokens = 32,
+            retransmits = 0,
+            retransmittedChunks = emptyList(),
+            chunksTotal = 1,
+            importMs = 26L,
+            logLine = 129
+        )
+
+        assertEquals(listOf("1", "8 MiB", "1", "0", "26", "4", "129"), rowValues(request).cells())
+    }
+
+    @Test
+    fun `rowValues renders missing values as a dash but keeps a real zero`() {
+        val request = TransportRequest(
+            id = "7",
+            kvBytes = null,
+            credits = null,
+            importedTokens = null,
+            retransmits = 0,
+            retransmittedChunks = emptyList(),
+            chunksTotal = null,
+            importMs = null,
+            logLine = null
+        )
+
+        assertEquals(listOf("7", DASH, DASH, "0", DASH, DASH, DASH), rowValues(request).cells())
+    }
+
+    @Test
+    fun `rowValues renders a blank request id as a dash`() {
+        val request = TransportRequest(
+            id = "  ",
+            kvBytes = 1024L,
+            credits = 1,
+            importedTokens = 2,
+            retransmits = 1,
+            retransmittedChunks = listOf(3),
+            chunksTotal = 2,
+            importMs = 5L,
+            logLine = 4
+        )
+
+        assertEquals(DASH, rowValues(request).request)
+        assertEquals("1 KiB", rowValues(request).kvBytes)
+    }
+
+    @Test
+    fun `budgetLegend prints name, milliseconds and percent and stays honest when empty`() {
+        val slices = listOf(BudgetSlice("prefill", 1240L, 98.0), BudgetSlice("import", 26L, 2.0))
+
+        assertEquals("prefill 1240 ms (98.0%) · import 26 ms (2.0%)", budgetLegend(slices))
+        assertEquals("no phase budget recorded", budgetLegend(emptyList()))
+    }
+
+    @Test
+    fun `percentText rounds to one digit and clamps out-of-range input`() {
+        assertEquals("0.0", percentText(0.0))
+        assertEquals("33.3", percentText(33.333))
+        assertEquals("66.7", percentText(66.66))
+        assertEquals("100.0", percentText(100.0))
+        assertEquals("100.0", percentText(250.0))
+        assertEquals("0.0", percentText(-7.0))
+        assertEquals("0.0", percentText(Double.NaN))
+    }
+
+    @Test
+    fun `warningsSummary lists every warning and says so when there are none`() {
+        assertEquals("Warnings: none", warningsSummary(emptyList()))
+        assertEquals("Warnings (2): a · b", warningsSummary(listOf("a", "b")))
+    }
+
+    @Test
+    fun `maxImportMs ignores requests without an import time`() {
+        val requests = listOf(
+            request(importMs = null),
+            request(importMs = 26L),
+            request(importMs = 40L)
+        )
+
+        assertNull(maxImportMs(emptyList()))
+        assertEquals(40L, maxImportMs(requests))
+    }
+
+    @Test
+    fun `timestampModeLabel names every mode the parser can report`() {
+        assertEquals("none", timestampModeLabel(TimestampMode.NONE))
+        assertEquals("ISO 8601", timestampModeLabel(TimestampMode.ISO))
+        assertEquals("monotonic", timestampModeLabel(TimestampMode.MONOTONIC))
+        assertEquals("epoch ms", timestampModeLabel(TimestampMode.EPOCH_MS))
+    }
+
+    @Test
+    fun `table columns match the row helper one to one`() {
+        assertEquals(
+            listOf("Request", "KV bytes", "Chunks", "Retx", "Import (ms)", "Credits", "Log line"),
+            TransportTableColumns.names
+        )
+        assertEquals(TransportTableColumns.names.size, rowValues(request()).cells().size)
+    }
+
+    private companion object {
+        const val EPSILON = 1e-9
+
+        fun request(importMs: Long? = 26L): TransportRequest = TransportRequest(
+            id = "1",
+            kvBytes = 8_388_608L,
+            credits = 4,
+            importedTokens = 32,
+            retransmits = 0,
+            retransmittedChunks = emptyList(),
+            chunksTotal = 1,
+            importMs = importMs,
+            logLine = 129
+        )
+    }
+}

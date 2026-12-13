@@ -1,0 +1,8 @@
+# Pointer file for a gpu-dev project plugin.
+#
+# Copy this file into the project as a git-ignored file (for example `.gpu-dev-plugin`, added to
+# .gitignore), then replace the line below with the absolute path of the plugin directory.
+# Everything after '#' on a line is a comment; the first non-empty, non-comment line is the path.
+# Do not commit the filled-in file: the path is machine-local, and two pointers for one project are
+# a configuration error, not a merge.
+<absolute path to the plugin directory>

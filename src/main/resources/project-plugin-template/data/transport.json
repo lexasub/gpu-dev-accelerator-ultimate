@@ -1,0 +1,22 @@
+{
+  "roles": [
+    {
+      "id": "prefill",
+      "host": "prefill.example",
+      "profile": "plugin-ssh"
+    },
+    {
+      "id": "decode",
+      "host": "decode.example",
+      "profile": "plugin-ssh"
+    }
+  ],
+  "budget": {
+    "admitted": "admitted: request=(?<request>\\d+) kv=(?<kv>\\d+)B",
+    "credits": "credits: granted (?<credits>\\d+) initial KV chunk credit",
+    "imported": "imported: kv for (?<tokens>\\d+) prompt tokens",
+    "retransmit": "retransmit: request=(?<request>\\d+) chunk=(?<chunk>\\d+)/(?<total>\\d+)"
+  },
+  "dataPathCidr": "198.51.100.0/24",
+  "managementCidr": "203.0.113.0/24"
+}

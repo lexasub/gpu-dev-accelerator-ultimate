@@ -1,0 +1,19 @@
+{
+  "sources": [
+    "kernels/**/*.cu",
+    "kernels/**/*.cuh"
+  ],
+  "artifacts": [
+    "build/bin/example-runner"
+  ],
+  "patterns": [
+    {
+      "regex": "gemm_f16_tiled_kernel|q4k_matvec_kernel",
+      "source": "kernels/common"
+    },
+    {
+      "regex": "attention_.*_sm(80|90)",
+      "source": "kernels/attention"
+    }
+  ]
+}
