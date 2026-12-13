@@ -203,6 +203,10 @@ Notes:
 - `verified` is returned per breakpoint. Breakpoints requested before the executable is loaded are
   pending; once `configurationDone` loads symbols the adapter emits a DAP `breakpoint` event
   (`reason: "changed"`) with the resolved state.
+- Breakpoints may also arrive **before** `launch`/`attach`. Those requests are kept by the adapter and
+  inserted when gdb starts, so a client that restores breakpoints before starting the session gets
+  them on the first run. When gdb exits its breakpoint ids are dropped and the same requests are
+  replayed on the next launch in the same adapter process.
 
 ## Variables, memory and disassembly
 

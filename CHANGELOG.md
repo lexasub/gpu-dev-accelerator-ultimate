@@ -22,6 +22,9 @@
 - CI builds and verifies on Java 21 and resolves the platform from the IntelliJ Maven archive instead of installer coordinates. Offline builds opt in explicitly with `-PlocalPlatformPath` / `-PlocalLsp4ijPath`.
 - Release archives are only signed when `CERTIFICATE_CHAIN`, `PRIVATE_KEY` and `PRIVATE_KEY_PASSWORD` are set; check the signature before publishing.
 
+### Fixed
+- **cuda-gdb DAP breakpoints set before `launch`/`attach` were silently dropped.** `launch` replaced the arguments that held the pending requests, so the client got `verified=false` and the breakpoint was never inserted or hit. Pending requests now live on the adapter, and gdb-side ids are reset when gdb exits so a relaunch replays them. Verified end to end over `ssh -T` on a real host.
+
 ## [2026.9.2] - 2026-12-12
 
 ### Added

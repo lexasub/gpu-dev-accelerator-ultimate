@@ -339,6 +339,9 @@ class CudaGdbDapAdapter:
         self._pending: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
         self._breakpoints: Dict[str, List[str]] = {}  # source path -> [gdb bp ids]
+        # Requested line breakpoints by source. Kept across launches so a client that sends
+        # setBreakpoints before launch/attach still gets them inserted once gdb exists.
+        self._pending_bps: Dict[str, List[Dict[str, Any]]] = {}
         self._func_breakpoints: List[str] = []
         self._launch_args: Dict[str, Any] = {}
         self._attach_args: Dict[str, Any] = {}
@@ -469,6 +472,12 @@ class CudaGdbDapAdapter:
         if self._exit_sent:
             return
         self._exit_sent = True
+        # gdb ids die with the process; the requested breakpoints survive so a relaunch replays them.
+        self._breakpoints.clear()
+        self._bp_meta.clear()
+        self._bp_verified.clear()
+        self._func_breakpoints.clear()
+        self._catchpoints.clear()
         self.send_event("exited", {"exitCode": code})
         self.send_event("terminated", {})
 
@@ -743,9 +752,9 @@ class CudaGdbDapAdapter:
                 dap_bps.append({"verified": False, "line": line, "source": {"path": source}})
         if source:
             self._breakpoints[source] = new_ids
-            # stash requested breakpoints for configurationDone replay
-            self._launch_args.setdefault("_pending_bps", {})[source] = bps
-            self._attach_args.setdefault("_pending_bps", {})[source] = bps
+            # Remember the request itself: with no gdb yet there are no ids to replay, and a
+            # later launch/attach inserts these before the inferior starts.
+            self._pending_bps[source] = bps
         self.send_response(req, True, {"breakpoints": dap_bps})
 
     def _insert_line_breakpoint(self, source: str, bp: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
@@ -940,7 +949,7 @@ class CudaGdbDapAdapter:
         self._apply_exception_filters()
 
         # re-apply breakpoints (in case setBreakpoints happened before gdb ready / or to be safe)
-        self._reapply_breakpoints(args)
+        self._reapply_breakpoints()
         # pending breakpoints can resolve once symbols are loaded
         self._notify_breakpoint_updates()
 
@@ -957,7 +966,7 @@ class CudaGdbDapAdapter:
         args = self._attach_args or {}
         pid = args.get("processId") if args.get("processId") is not None else args.get("pid")
         self._apply_exception_filters()
-        self._reapply_breakpoints(args)
+        self._reapply_breakpoints()
         if pid is None or str(pid).strip() == "":
             # Should have been rejected at request time; keep defensive.
             self.send_event("output", {"category": "stderr", "output": "attach failed: missing processId/pid\n"})
@@ -975,12 +984,9 @@ class CudaGdbDapAdapter:
             return
         self.mi(f"-target-attach {pid_int}")
 
-    def _reapply_breakpoints(self, args: Dict[str, Any]) -> None:
-        pending = args.get("_pending_bps") or {}
-        if not isinstance(pending, dict):
-            return
-        # only reapply if we have pending and no gdb ids yet (avoid duplicates)
-        for source, bps in pending.items():
+    def _reapply_breakpoints(self) -> None:
+        """Insert breakpoints requested before gdb existed (ids are per-session)."""
+        for source, bps in self._pending_bps.items():
             if self._breakpoints.get(source):
                 continue  # already inserted
             if not isinstance(bps, list):
@@ -1890,6 +1896,31 @@ def _self_test() -> int:
     adapter._release_varobjs(delete=False)
     check(not adapter._handles and not adapter._varobj_refs, "handles: released on resume")
     check(adapter._alloc_handle({"kind": "frame"}) > 0, "handles: allocator survives release")
+
+    # A client may send setBreakpoints before launch/attach. Those requests must survive the
+    # launch request (they used to live in the launch arguments and were overwritten by it).
+    class _RecordingDap:
+        def __init__(self) -> None:
+            self.messages: List[Dict[str, Any]] = []
+
+        def send(self, msg: Dict[str, Any]) -> None:
+            self.messages.append(msg)
+
+    early = CudaGdbDapAdapter("cuda-gdb", [])
+    early.dap = _RecordingDap()
+    early.req_setBreakpoints({
+        "seq": 1, "type": "request", "command": "setBreakpoints",
+        "arguments": {"source": {"path": "/tmp/pre_launch.cu"}, "breakpoints": [{"line": 7}]},
+    })
+    check(early._pending_bps.get("/tmp/pre_launch.cu") == [{"line": 7}],
+          "breakpoints: request before gdb is kept")
+    inserted: List[str] = []
+    early._insert_line_breakpoint = lambda source, bp: (inserted.append(source)
+                                                       or ({"verified": True}, "1"))
+    early._reapply_breakpoints()
+    check(inserted == ["/tmp/pre_launch.cu"], "breakpoints: replayed once gdb exists")
+    early._reapply_breakpoints()
+    check(inserted == ["/tmp/pre_launch.cu"], "breakpoints: replay does not duplicate")
 
     sent: List[str] = []
     adapter._current_thread_id = 4

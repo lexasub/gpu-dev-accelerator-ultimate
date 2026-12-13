@@ -251,6 +251,66 @@ The real fault stop (same shape the adapter now classifies):
 `--self-test` grew from 33 to **44** checks (all pass): address-space and cv-qualifier stripping,
 qualified device types, user-defined type heuristic, real CUDA signal mapping, thread-selection guard.
 
+## Part 3 — remote transport (`ssh -T`) and remote profilers
+
+Same host, but the adapter is driven **remotely**: the DAP JSON travels over `ssh -T` without a PTY,
+which is the shape the plugin uses for a Plugin SSH (shared filesystem) plan.
+
+| Item | Value |
+|---|---|
+| Adapter command | `ssh -T root@192.168.2.109 python3 /tmp/gpudev-remote/cuda_gdb_dap_adapter.py --cuda-gdb /opt/cuda/bin/cuda-gdb` |
+| Debuggee | `/tmp/gpudev-remote/vec.cu`, `nvcc -g -G -O0`, kernel `add` over `1 << 20` elements |
+| Profilers | `/usr/bin/ncu` 2026.3.1, `/usr/bin/nsys` 2026.3.2 (not in `/opt/cuda/bin`) |
+| Shared mount | **none** between the workstation and the host; all paths are host-absolute |
+
+The host does not see `/mnt/nfs`, so this proves the remote *transport and tool invocation*, not the
+plugin's path-mapping arithmetic (that stays covered by `CudaGdbDapPathsTest`).
+
+### DAP over `ssh -T`
+
+Probe A (breakpoints before launch):
+
+| Check | Result |
+|---|---|
+| `initialize` → `initialized` | ok |
+| `setBreakpoints` on `vec.cu:4` **before** `launch` | ok, `verified=false` (no gdb yet, expected) |
+| `launch` → `stopped` | `reason=breakpoint`, `hitBreakpointIds=[1]` |
+| `stackTrace` | frame `add`, `vec.cu:4` |
+| `scopes` + `variables` | `i=0`, `a=0x7fffca000000`, `b=0x7fffca400000`, `c=0x7fffca800000`, `n=1048576` |
+| `setBreakpoints` with an empty list, `continue` | `exited` `exitCode=0` |
+| `disconnect` | response ok, adapter exits `0`, no `BrokenPipeError` |
+
+Probe B (`stopOnEntry: true`): stops at `main`, then `continue` stops at the device breakpoint in
+`add` — both paths end with a clean exit.
+
+### Bug found and fixed by this pass
+
+Breakpoints sent **before** `launch`/`attach` were silently dropped: `req_launch` assigned
+`self._launch_args = args`, replacing the dict that held the stashed `_pending_bps`. The client got
+`verified=false` and no breakpoint was ever inserted, so a device breakpoint never hit. The stash
+now lives in its own `_pending_bps` attribute, `_reapply_breakpoints()` reads it without arguments,
+and gdb-side ids are cleared on gdb exit so a relaunch replays the requests. Self-test grew from 44
+to 47 checks (`breakpoints: request before gdb is kept`, `… replayed once gdb exists`,
+`… replay does not duplicate`).
+
+### Remote profiler argv
+
+Both commands are the plugin's exact argv shape, run on the host:
+
+```
+/usr/bin/ncu --set basic --target-processes all \
+    --export /tmp/gpudev-remote/run-ncu/profile.ncu-rep --force-overwrite /tmp/gpudev-remote/vec
+# → Report: /tmp/gpudev-remote/run-ncu/profile.ncu-rep (94,690 bytes, 9 passes, kernel add)
+
+/usr/bin/nsys profile --trace=cuda --force-overwrite=true \
+    -o /tmp/gpudev-remote/run-nsys/profile /tmp/gpudev-remote/vec
+# → /tmp/gpudev-remote/run-nsys/profile.nsys-rep (191,564 bytes)
+```
+
+Not covered here: the IDE GUI itself (tool window driven through a real SSH profile), CLion
+deployment transfers, and live streaming for remote runs — remote output is still captured and
+printed when the process finishes.
+
 ## Validation
 
 ```
