@@ -23,3 +23,7 @@ out/
 
 # Local language-server scratch (generated per machine)
 /lsp/
+
+# Python bytecode from the bundled DAP adapter / its smoke tests
+__pycache__/
+*.pyc

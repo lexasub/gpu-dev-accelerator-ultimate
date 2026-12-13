@@ -19,10 +19,21 @@ repositories {
     }
 }
 
+/**
+ * Local IDE installations for offline/air-gapped builds. Opt in explicitly:
+ *   ./gradlew -PlocalPlatformPath=/path/to/ide -PlocalLsp4ijPath=/path/to/lsp4ij ...
+ * CI never sets these, so it always resolves the published 2025.3 platform and the
+ * Marketplace LSP4IJ plugin instead of accidentally picking up a machine-specific /opt copy.
+ */
+fun localInstallProperty(name: String): File? =
+    providers.gradleProperty(name).orNull
+        ?.let { file(it) }
+        ?.takeIf { it.isDirectory }
+
 dependencies {
     intellijPlatform {
-        val localPlatform = file("/opt/openIDE-253.28294.334.8")
-        if (localPlatform.isDirectory) {
+        val localPlatform = localInstallProperty("localPlatformPath")
+        if (localPlatform != null) {
             local(localPlatform)
         } else {
             create(
@@ -31,9 +42,8 @@ dependencies {
             )
         }
         // Optional DAP client integration (OpenIDE/CLion/IDEA) — adapter is ours; UI transport is LSP4IJ.
-        // Prefer marketplace coordinate when resolvable; local fallback for offline/dev envs.
-        val localLsp4ij = file("/opt/openIDE-Pro-253.28294.334.1022/plugins/lsp4ij")
-        if (localLsp4ij.isDirectory) {
+        val localLsp4ij = localInstallProperty("localLsp4ijPath")
+        if (localLsp4ij != null) {
             localPlugin(localLsp4ij)
         } else {
             plugin("com.redhat.devtools.lsp4ij:0.30.3")

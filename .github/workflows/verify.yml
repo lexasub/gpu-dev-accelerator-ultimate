@@ -21,5 +21,9 @@ jobs:
     with:
       gradle-plugin-version: "2.x"
       runner-label: "ubuntu-latest"
-      java-version: "17"
+      # The plugin targets Java 21 (IntelliJ 2025.3 / LSP4IJ baseline). Building on 17
+      # would fail the jvmToolchain(21) lookup, so CI must provide the same JDK.
+      java-version: "21"
       detekt: true
+      # verifyPlugin downloads two full IDEs (IC + CL 2025.3); 60m is too tight.
+      timeout-minutes: 90
