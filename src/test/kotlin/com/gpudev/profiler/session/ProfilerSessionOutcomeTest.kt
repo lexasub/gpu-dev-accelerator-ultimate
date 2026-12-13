@@ -6,6 +6,7 @@ package com.gpudev.profiler.session
 
 import com.gpudev.toolchain.exec.ToolResult
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -39,12 +40,13 @@ class ProfilerSessionOutcomeTest {
 
     @Test
     fun `successful exit without a report is rejected`() {
-        val outcome = ProfilerSessionOutcomes.classify(ncuRequest(), success())
+        val request = ncuRequest()
 
-        assertEquals(
-            ProfilerSessionOutcome.Failed("Nsight Compute (ncu) did not create profile.ncu-rep."),
-            outcome
-        )
+        val outcome = ProfilerSessionOutcomes.classify(request, success())
+
+        val message = (outcome as ProfilerSessionOutcome.Failed).message
+        assertTrue(message.startsWith("Nsight Compute (ncu) exited successfully but did not create profile.ncu-rep"))
+        assertTrue(message.contains(tempDir.absolutePath))
     }
 
     @Test
@@ -52,10 +54,52 @@ class ProfilerSessionOutcomeTest {
         val request = ncuRequest()
         request.reportFile.writeText("")
 
-        assertEquals(
-            ProfilerSessionOutcome.Failed("Nsight Compute (ncu) created an empty profile.ncu-rep."),
-            ProfilerSessionOutcomes.classify(request, success())
-        )
+        val outcome = ProfilerSessionOutcomes.classify(request, success())
+
+        val message = (outcome as ProfilerSessionOutcome.Failed).message
+        assertTrue(message.startsWith("Nsight Compute (ncu) created an empty profile.ncu-rep"))
+        assertTrue(message.contains(tempDir.absolutePath))
+    }
+
+    @Test
+    fun `nsys report is classified by its real nsys-rep name`() {
+        val request = nsysRequest()
+        File(tempDir, "profile").writeText("prefix without the extension is not a report")
+
+        val outcome = ProfilerSessionOutcomes.classify(request, success())
+
+        val message = (outcome as ProfilerSessionOutcome.Failed).message
+        assertTrue(message.contains("profile.nsys-rep"))
+    }
+
+    @Test
+    fun `empty nsys report is rejected`() {
+        val request = nsysRequest()
+        request.reportFile.writeText("")
+
+        val outcome = ProfilerSessionOutcomes.classify(request, success())
+
+        assertTrue((outcome as ProfilerSessionOutcome.Failed).message.contains("empty profile.nsys-rep"))
+    }
+
+    @Test
+    fun `output directory is created when missing`() {
+        val directory = File(tempDir, ".gpudev/profiler/20261213-101500-ncu")
+
+        assertNull(ProfilerSessionOutcomes.ensureOutputDirectory(directory))
+        assertTrue(directory.isDirectory)
+    }
+
+    @Test
+    fun `blocked output directory fails with an actionable message`() {
+        val blocked = File(tempDir, "blocked")
+        blocked.writeText("a file where the run directory should go")
+
+        val message = ProfilerSessionOutcomes.ensureOutputDirectory(blocked)
+
+        assertTrue(message != null)
+        assertTrue(message!!.contains(blocked.absolutePath))
+        assertTrue(message.contains("writable"))
     }
 
     @Test
@@ -72,12 +116,7 @@ class ProfilerSessionOutcomeTest {
 
     @Test
     fun `nsys run maps its report name`() {
-        val request = ProfilerSessionRequest(
-            tool = ProfilerSessionTool.NSYS,
-            executable = "/opt/app",
-            outputDirectory = tempDir,
-            nsysTrace = listOf("cuda")
-        )
+        val request = nsysRequest()
         request.reportFile.writeText("nsys")
 
         assertEquals(
@@ -90,6 +129,13 @@ class ProfilerSessionOutcomeTest {
         tool = ProfilerSessionTool.NCU,
         executable = "/opt/app",
         outputDirectory = tempDir
+    )
+
+    private fun nsysRequest() = ProfilerSessionRequest(
+        tool = ProfilerSessionTool.NSYS,
+        executable = "/opt/app",
+        outputDirectory = tempDir,
+        nsysTrace = listOf("cuda")
     )
 
     private fun success() = ToolResult(0, "profiling done", "", false)

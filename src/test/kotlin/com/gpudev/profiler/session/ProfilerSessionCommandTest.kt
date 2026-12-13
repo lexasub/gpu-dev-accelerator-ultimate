@@ -7,6 +7,7 @@ package com.gpudev.profiler.session
 import com.gpudev.toolchain.exec.ToolArtifactKind
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 
@@ -79,6 +80,63 @@ class ProfilerSessionCommandTest {
     }
 
     @Test
+    fun `nsys invocation maps the output prefix so remote adapters rewrite -o`() {
+        val request = nsysRequest()
+        val invocation = ProfilerSessionCommand.invocation("/usr/bin/nsys", request)
+
+        assertEquals(
+            listOf(ToolArtifactKind.INPUT, ToolArtifactKind.OUTPUT, ToolArtifactKind.PATH_REFERENCE),
+            invocation.artifacts.map { it.kind }
+        )
+        assertEquals(request.nsysOutputPrefix, invocation.artifacts[2].file)
+        assertTrue(invocation.command.contains(request.nsysOutputPrefix.absolutePath))
+    }
+
+    @Test
+    fun `same second runs get distinct output directories`() {
+        val base = ProfilerSessionLayout.outputDirectory(projectRoot, ProfilerSessionTool.NCU, stamp)
+        val taken = mutableSetOf(base)
+
+        val second = ProfilerSessionLayout.uniqueOutputDirectory(base) { it in taken }
+        assertEquals(File(base.parentFile, "${base.name}-2"), second)
+        taken += second
+
+        val third = ProfilerSessionLayout.uniqueOutputDirectory(base) { it in taken }
+        assertEquals(File(base.parentFile, "${base.name}-3"), third)
+    }
+
+    @Test
+    fun `a free output directory keeps its timestamp name`() {
+        val base = ProfilerSessionLayout.outputDirectory(projectRoot, ProfilerSessionTool.NCU, stamp)
+
+        assertEquals(base, ProfilerSessionLayout.uniqueOutputDirectory(base) { false })
+    }
+
+    @Test
+    fun `paths with spaces stay single argv elements`() {
+        val executable = "/home/dev/my project/build/my app"
+        val request = ncuRequest(
+            executable = executable,
+            arguments = listOf("--input", "/tmp/a b.txt")
+        )
+
+        val command = ProfilerSessionCommand.build("/usr/bin/ncu", request)
+
+        assertEquals(executable, command[command.size - 3])
+        assertEquals("/tmp/a b.txt", command.last())
+        assertTrue(command.none { it.startsWith("\"") })
+    }
+
+    @Test
+    fun `fallback display quotes paths with spaces`() {
+        val rendered = ProfilerSessionCommand.renderForDisplay(
+            listOf("/usr/bin/ncu", "--export", "/tmp/my report.ncu-rep")
+        )
+
+        assertTrue(rendered.contains("\"/tmp/my report.ncu-rep\""))
+    }
+
+    @Test
     fun `blank working directory leaves the adapter default`() {
         val invocation = ProfilerSessionCommand.invocation("/usr/bin/ncu", ncuRequest(workingDirectory = "  "))
 
@@ -94,12 +152,13 @@ class ProfilerSessionCommandTest {
     }
 
     private fun ncuRequest(
+        executable: String = "/home/dev/project/build/app",
         arguments: List<String> = listOf("--device", "0"),
         workingDirectory: String? = "/home/dev/project",
         ncuSet: String = NcuSets.BASIC
     ) = ProfilerSessionRequest(
         tool = ProfilerSessionTool.NCU,
-        executable = "/home/dev/project/build/app",
+        executable = executable,
         arguments = arguments,
         workingDirectory = workingDirectory,
         outputDirectory = ProfilerSessionLayout.outputDirectory(projectRoot, ProfilerSessionTool.NCU, stamp),

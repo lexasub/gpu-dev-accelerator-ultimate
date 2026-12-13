@@ -18,6 +18,7 @@ import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VirtualFile
 import java.io.File
 
 /**
@@ -60,17 +61,41 @@ class ProfileInIdeAction : AnAction() {
             return
         }
         val request = requestFromDialog(project) ?: return
-        val toolPath = toolPath(project, request.tool)
+        val runRequest = request.copy(
+            outputDirectory = ProfilerSessionLayout.uniqueOutputDirectory(request.outputDirectory)
+        )
+        val toolPath = toolPath(project, runRequest.tool)
         if (toolPath == null) {
-            notifyMissingTool(project, request.tool)
+            notifyMissingTool(project, runRequest.tool)
             return
         }
-        val invocation = ProfilerSessionCommand.invocation(toolPath, request)
-        val title = "Profiling ${File(request.executable).name} with ${request.tool.label}"
+        val invocation = ProfilerSessionCommand.invocation(toolPath, runRequest)
+        val title = "Profiling ${File(runRequest.executable).name} with ${runRequest.tool.label}"
         GpuToolchain.inBackground(project, title, { _ ->
-            request.outputDirectory.mkdirs()
+            execute(project, runRequest, invocation)
+        }, { run -> finish(project, runRequest, invocation, run) })
+    }
+
+    /**
+     * Directory creation, the tool run and report classification happen on the background task.
+     * Only console output, notifications and the VFS lookup handed to the importer touch the EDT.
+     */
+    private fun execute(
+        project: Project,
+        request: ProfilerSessionRequest,
+        invocation: ToolInvocation
+    ): ProfilerSessionRun {
+        val directoryError = ProfilerSessionOutcomes.ensureOutputDirectory(request.outputDirectory)
+        val result = if (directoryError != null) {
+            ToolResult(-1, "", directoryError, false)
+        } else {
             GpuToolchain.execute(project, invocation, ACTION_ID)
-        }, { result -> finish(project, request, invocation, result) })
+        }
+        val outcome = ProfilerSessionOutcomes.classify(request, result)
+        val reportFile = (outcome as? ProfilerSessionOutcome.Importable)?.let {
+            LocalFileSystem.getInstance().refreshAndFindFileByIoFile(it.report)
+        }
+        return ProfilerSessionRun(result, outcome, reportFile)
     }
 
     private fun requestFromDialog(project: Project): ProfilerSessionRequest? {
@@ -89,14 +114,25 @@ class ProfileInIdeAction : AnAction() {
         project: Project,
         request: ProfilerSessionRequest,
         invocation: ToolInvocation,
-        result: ToolResult
+        run: ProfilerSessionRun
     ) {
-        val outcome = ProfilerSessionOutcomes.classify(request, result)
-        printResult(project, request, invocation, result, outcome)
-        when (outcome) {
+        printResult(project, request, invocation, run.result, run.outcome)
+        when (val outcome = run.outcome) {
             is ProfilerSessionOutcome.Failed ->
                 notify(project, "Profiling failed", outcome.message, NotificationType.ERROR)
-            is ProfilerSessionOutcome.Importable -> importReport(project, request, outcome.report)
+            is ProfilerSessionOutcome.Importable -> {
+                val reportFile = run.reportFile
+                if (reportFile == null) {
+                    notify(
+                        project,
+                        "Profiling finished but the report is not visible",
+                        "${outcome.report.absolutePath} was written but the VFS could not open it.",
+                        NotificationType.WARNING
+                    )
+                } else {
+                    importReport(project, request, reportFile)
+                }
+            }
         }
     }
 
@@ -107,7 +143,8 @@ class ProfileInIdeAction : AnAction() {
         result: ToolResult,
         outcome: ProfilerSessionOutcome
     ) {
-        val commandText = result.executedCommand?.text ?: invocation.command.joinToString(" ")
+        val commandText = result.executedCommand?.text
+            ?: ProfilerSessionCommand.renderForDisplay(invocation.command)
         val body = buildString {
             appendLine("Command: $commandText")
             appendLine("Exit code: ${result.exitCode}" + if (result.timedOut) " (timed out)" else "")
@@ -123,29 +160,25 @@ class ProfileInIdeAction : AnAction() {
         )
     }
 
-    private fun importReport(project: Project, request: ProfilerSessionRequest, report: File) {
-        val reportFile = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(report)
-        if (reportFile == null) {
-            notify(
-                project,
-                "Profiling finished but the report is not visible",
-                "${report.absolutePath} was written but the VFS could not open it.",
-                NotificationType.WARNING
-            )
-            return
-        }
+    private fun importReport(project: Project, request: ProfilerSessionRequest, report: VirtualFile) {
         val service = ProfilerUiService.getInstance(project)
         service.showMessage("Importing ${report.name}…")
+        val onFailure: (String?) -> Unit = { message ->
+            if (message != null) {
+                service.showMessage(message)
+                notify(project, "Report import failed", message, NotificationType.ERROR)
+            }
+        }
         when (request.tool) {
             ProfilerSessionTool.NCU -> service.importNcuAsync(
-                NcuImportRequest(context = null, report = reportFile, openDetails = true),
+                NcuImportRequest(context = null, report = report, openDetails = true),
                 onComplete = {},
-                onFailure = { message -> message?.let(service::showMessage) }
+                onFailure = onFailure
             )
             ProfilerSessionTool.NSYS -> service.importNsysAsync(
-                report = reportFile,
+                report = report,
                 onComplete = {},
-                onFailure = { message -> message?.let(service::showMessage) }
+                onFailure = onFailure
             )
         }
     }
@@ -178,3 +211,10 @@ class ProfileInIdeAction : AnAction() {
         const val ACTION_ID = "profile-in-ide"
     }
 }
+
+/** One finished background run: the raw tool result, the import decision and the VFS handle. */
+internal data class ProfilerSessionRun(
+    val result: ToolResult,
+    val outcome: ProfilerSessionOutcome,
+    val reportFile: VirtualFile?
+)

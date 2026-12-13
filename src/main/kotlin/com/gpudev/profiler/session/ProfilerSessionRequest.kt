@@ -22,14 +22,22 @@ object NcuSets {
 }
 
 /**
- * NSYS `--trace` domains. Only documented domain names are accepted, so a typo fails in the
- * dialog instead of after a multi-minute profiling run.
+ * NSYS `--trace` domains. Only names documented by the Nsight Systems User Guide are accepted, so
+ * a typo fails in the dialog instead of after a multi-minute profiling run.
+ *
+ * `none` is excluded because this action always needs at least one collector. `syscalls` is not a
+ * `--trace` domain any more: current nsys documents `--syscall=<scope>` and ignores the old
+ * `--trace=syscall`. `cudahwc` and `vpi` are likewise not documented domains; the current name for
+ * CUDA hardware tracing is `cuda` (with `cuda-sw` as the software fallback).
  */
 object NsysTrace {
     val supported: Set<String> = setOf(
-        "cuda", "cublas", "cublas-verbose", "cudla", "cudnn", "dx11", "dx12", "gds", "mpi",
-        "nvtx", "openacc", "opengl", "openmp", "osrt", "python-gil", "syscalls", "ucx", "vulkan",
-        "vpi", "wddm"
+        "cublas", "cublas-verbose", "cuda", "cuda-sw", "cudla", "cudla-verbose", "cudnn",
+        "cusolver", "cusolver-verbose", "cusparse-verbose", "dx11", "dx11-annotations", "dx12",
+        "dx12-annotations", "gds", "mpi", "nccl", "nvtx", "nvvideo", "openacc", "opengl",
+        "opengl-annotations", "openmp", "openxr", "openxr-annotations", "oshmem", "osrt",
+        "python-gil", "s3", "s3-verbose", "tegra-accelerators", "ucx", "vulkan",
+        "vulkan-annotations", "wddm"
     )
 
     /** Parses the comma-separated dialog value into canonical, distinct, lower-case tokens. */

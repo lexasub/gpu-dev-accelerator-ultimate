@@ -77,8 +77,9 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
         .addComponent(
             JBLabel(
                 "<html>The report is imported automatically when the program exits.<br>" +
-                    "Supported for local and plugin SSH shared-filesystem profiles; CLion remote " +
-                    "works only when deployment maps <code>.gpudev</code> back to the project.</html>"
+                    "Local and plugin SSH shared-filesystem profiles write straight into the project. " +
+                    "CLion remote needs the deployment to sync <code>.gpudev</code> back to the " +
+                    "project root; creating the run directory on the remote host is not automated.</html>"
             )
         )
         .panel

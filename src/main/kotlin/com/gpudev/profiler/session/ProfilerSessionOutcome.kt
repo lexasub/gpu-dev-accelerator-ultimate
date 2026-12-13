@@ -16,17 +16,37 @@ internal sealed interface ProfilerSessionOutcome {
 /**
  * Maps a [ToolResult] to an import decision. A zero exit code is not enough: the report must
  * exist and be non-empty, otherwise the importer would replace the current report with nothing.
+ *
+ * The report names are the ones the tools really produce: `ncu --export …/x.ncu-rep` and
+ * `nsys profile -o …/x` write `x.ncu-rep` / `x.nsys-rep` respectively (ncu does not double the
+ * suffix when it is already present, and nsys appends it to the bare prefix).
  */
 internal object ProfilerSessionOutcomes {
+
+    /** Creates the run directory, or returns an actionable message instead of failing later. */
+    fun ensureOutputDirectory(directory: File): String? {
+        if (directory.isDirectory) return null
+        if (directory.mkdirs() || directory.isDirectory) return null
+        return "Could not create ${directory.absolutePath}. " +
+            "Check that the project directory is writable, then run the profile again."
+    }
 
     fun classify(request: ProfilerSessionRequest, result: ToolResult): ProfilerSessionOutcome {
         if (!result.success) return ProfilerSessionOutcome.Failed(failureMessage(request, result))
         val report = request.reportFile
         if (!report.isFile) {
-            return ProfilerSessionOutcome.Failed("${request.tool.label} did not create ${report.name}.")
+            return ProfilerSessionOutcome.Failed(
+                "${request.tool.label} exited successfully but did not create ${report.name} " +
+                    "in ${report.parentFile?.absolutePath ?: report.absolutePath}. " +
+                    "The program may not have launched any kernels; see the console output."
+            )
         }
         if (report.length() == 0L) {
-            return ProfilerSessionOutcome.Failed("${request.tool.label} created an empty ${report.name}.")
+            return ProfilerSessionOutcome.Failed(
+                "${request.tool.label} created an empty ${report.name} in " +
+                    "${report.parentFile?.absolutePath ?: report.absolutePath}. " +
+                    "See the console output for the profiler diagnostics."
+            )
         }
         return ProfilerSessionOutcome.Importable(report)
     }
