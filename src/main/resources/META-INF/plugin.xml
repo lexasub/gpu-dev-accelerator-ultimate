@@ -186,6 +186,11 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <toolWindow id="GPU Profiler" anchor="right"
                     factoryClass="com.gpudev.profiler.ui.ProfilerToolWindowFactory"/>
 
+        <!-- Native cuda-gdb MI focus tree (kernel -> block -> warp -> lane) -->
+        <toolWindow id="GPU CUDA Debug" anchor="bottom"
+                    icon="AllIcons.Toolwindows.ToolWindowDebugger"
+                    factoryClass="com.gpudev.toolchain.debug.xdebugger.CudaFocusToolWindowFactory"/>
+
         <!-- Settings -->
         <applicationConfigurable parentId="tools"
                                  instance="com.gpudev.toolchain.settings.GPUDevSettingsConfigurable"
