@@ -12,8 +12,9 @@ package com.gpudev.profiler.core
 internal object ExportText {
 
     fun csvField(value: String): String {
-        val needsQuotes = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
-        return if (needsQuotes) "\"${value.replace("\"", "\"\"")}\"" else value
+        val safeValue = if (value.firstOrNull()?.let { it in "=+-@\t\r\n" } == true) "'$value" else value
+        val needsQuotes = safeValue.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        return if (needsQuotes) "\"${safeValue.replace("\"", "\"\"")}\"" else safeValue
     }
 
     fun markdownField(value: String): String = value

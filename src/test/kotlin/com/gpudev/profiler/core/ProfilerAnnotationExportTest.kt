@@ -83,4 +83,14 @@ class ProfilerAnnotationExportTest {
 
         assertTrue(csv.contains("plain_kernel,metric,12.5,,3,,\n"), csv)
     }
+
+    @Test
+    fun `csv neutralizes spreadsheet formula prefixes`() {
+        val csv = ProfilerAnnotationExport.toCsv(
+            listOf(defaultRow.copy(kernel = "=HYPERLINK(\"https://example.com\")", metric = "+cmd"))
+        )
+
+        assertTrue(csv.contains("'=HYPERLINK"), csv)
+        assertTrue(csv.contains(",'+cmd,"), csv)
+    }
 }

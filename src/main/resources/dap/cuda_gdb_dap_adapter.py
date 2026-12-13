@@ -1689,8 +1689,12 @@ def _mi_quote_plain(s: str) -> str:
 
 
 def _mi_escape_path(path: str) -> str:
-    # for -break-insert file:line spec, escape spaces/backslashes
-    p = path.replace('\\', '\\\\').replace(' ', '\\ ').replace('"', '\\"')
+    # for -break-insert file:line spec, escape spaces/backslashes and line separators
+    p = (path.replace('\\', '\\\\')
+             .replace('\r', '\\r')
+             .replace('\n', '\\n')
+             .replace(' ', '\\ ')
+             .replace('"', '\\"'))
     return p
 
 
