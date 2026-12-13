@@ -27,6 +27,8 @@ vulkaninfo, renderdoccmd) or by deterministic static analysis — no mock data.
 - **Show Assembly** — inspect source-mapped SASS by default; enable PTX as a second pane
 - **Memory Check** (Ctrl+Alt+M) — compute-sanitizer (or cuda-memcheck) on an executable
 - **Profile Executable** (Ctrl+Shift+P) — Nsight Compute (`ncu`) or nvprof report
+- **Profile from IDE** — run `ncu` or `nsys` from a dialog and auto-import the report it writes under
+  `<project>/.gpudev/profiler/`; see [Profiling from the IDE](docs/profiling-from-ide.md)
 - **Profiler reports** — import `.ncu-rep`/`.nsys-rep` files; compare two NCU reports with per-metric A/B
   deltas; annotate source and PTX/SASS lines with mapped metrics and jump to them from the gutter; export
   annotations to CSV or Markdown; NSYS timelines also show Vulkan API and GPU-work activity

@@ -381,6 +381,12 @@ Every feature is backed by a real tool integration or deterministic analysis —
                     <keyboard-shortcut keymap="$default" first-keystroke="ctrl shift P"/>
             </action>
 
+            <action id="GPUDev.ProfileInIde" class="com.gpudev.profiler.session.ProfileInIdeAction"
+                    text="Profile from IDE…"
+                    description="Run Nsight Compute or Nsight Systems and import the produced report">
+                <add-to-group group-id="ToolsMenu" anchor="last"/>
+            </action>
+
             <action id="GPUDev.DebugWithCudaGdb" class="com.gpudev.toolchain.actions.DebugWithCudaGdbAction"
                     text="Debug with cuda-gdb"
                     description="Start an interactive cuda-gdb session for a CUDA executable"/>
