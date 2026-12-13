@@ -100,10 +100,9 @@ intellijPlatform {
     }
 
     signing {
-        // Configure via environment variables:
-        // ORG_GRADLE_PROJECT_signCertificateChain
-        // ORG_GRADLE_PROJECT_signPrivateKey
-        // ORG_GRADLE_PROJECT_signPassword
+        // Defaults come from the Plugin Template environment variables:
+        // CERTIFICATE_CHAIN, PRIVATE_KEY, PRIVATE_KEY_PASSWORD. When they are absent the
+        // archive is built unsigned, so verify the signature before publishing.
     }
 
     publishing {
@@ -114,6 +113,11 @@ intellijPlatform {
 tasks {
     test {
         useJUnitPlatform()
+    }
+
+    processResources {
+        // Local adapter smoke tests create __pycache__ next to the script; never ship it.
+        exclude("dap/__pycache__/**", "**/*.pyc")
     }
 
     wrapper {

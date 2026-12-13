@@ -71,7 +71,7 @@ Documentation improvements are always welcome!
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/gpudev/gpu-dev-accelerator-ultimate.git
+   git clone https://github.com/JirakJ/gpu-dev-accelerator-ultimate.git
    cd gpu-dev-accelerator-ultimate
    ```
 

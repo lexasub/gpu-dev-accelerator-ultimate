@@ -3,7 +3,11 @@
 ## [Unreleased]
 
 ### Added
-- **cuda-gdb debugging over DAP**: an external `cuda-gdb --interpreter=mi2` → DAP adapter ships with the plugin. IntelliJ IDEA/OpenIDE attach to it through the optional LSP4IJ plugin, and CLion 2025.3+ uses its built-in DAP client with the same adapter; launch, attach by PID, breakpoints, stepping, threads, stack, scopes, evaluate and terminate are supported. Shared-filesystem SSH profiles run the adapter and `cuda-gdb` on the remote host with local↔remote path mapping.
+- **cuda-gdb debugging over DAP**: an external `cuda-gdb --interpreter=mi2` → DAP adapter ships with the plugin and is used from IntelliJ IDEA/OpenIDE through the optional LSP4IJ plugin. Launch and attach by PID, line/conditional/hit-count/log breakpoints, stepping, threads, stack, expandable variables with `setVariable`, evaluate, `readMemory`, `disassemble`, CUDA/host exception filters and terminate are supported. Shared-filesystem SSH profiles run the adapter and `cuda-gdb` on the remote host with local↔remote path mapping; CLion SSH without a shared filesystem is rejected with an explicit explanation.
+- **GPU attach process picker**: discovers GPU processes locally and over the plugin SSH backend (`ps`, `nvidia-smi`), lists them GPU-first, fills the attach PID and copies the LSP4IJ `{"pid":N}` attach JSON.
+- **Native CUDA focus tree**: a **GPU CUDA Debug** tool window drives a `cuda-gdb --interpreter=mi2` session and shows kernels → blocks → warps → lanes, switches cuda-gdb focus, and runs step/continue/interrupt on the same process.
+- **CUDA GDB run configuration** with launch/attach modes, startup presets and local or shared-FS remote execution.
+- **Vulkan debugger providers**: a vendor-neutral `vulkanDebuggerProvider` extension point with a RenderDoc adapter, provider availability detection and graceful degradation; the RenderDoc provider captures a frame and opens the `.rdc`.
 - **Vulkan validation settings**: the validation-layer path (`VK_LAYER_PATH`), report flags and a message-id filter are configurable per profile instead of being fixed.
 - **External Vulkan tool registry and CPU-side debug workflow**: Vulkan tools are resolved through one registry and a debug action can launch a workload with the selected tooling.
 - **SPIR-V ISA disassembly extension point**: NVIDIA and AMD vendor slots for SPIR-V → ISA output, with explicit "tool not available" diagnostics instead of fabricated disassembly.
@@ -11,8 +15,9 @@
 - **Tool/artifact capability abstraction** shared by CUDA and Vulkan profiles, and flavor-aware UI gating so CUDA-hardwired actions and wording disappear on Vulkan-only profiles.
 
 ### Changed
-- **Minimum IDE is now IntelliJ Platform 2025.3 (build 253) on Java 21**, including CLion 2025.3+ for the built-in DAP client.
+- **Minimum IDE is now IntelliJ Platform 2025.3 (build 253) on Java 21.** This is a breaking platform jump: users on 2023.2–2025.2 stay on 2026.9.2 and will not receive this update.
 - CI builds and verifies on Java 21 and resolves the platform from the IntelliJ Maven archive instead of installer coordinates. Offline builds opt in explicitly with `-PlocalPlatformPath` / `-PlocalLsp4ijPath`.
+- Release archives are only signed when `CERTIFICATE_CHAIN`, `PRIVATE_KEY` and `PRIVATE_KEY_PASSWORD` are set; check the signature before publishing.
 
 ## [2026.9.2] - 2026-12-12
 
