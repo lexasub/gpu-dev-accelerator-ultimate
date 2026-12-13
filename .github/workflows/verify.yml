@@ -27,3 +27,116 @@ jobs:
       detekt: true
       # verifyPlugin downloads two full IDEs (IC + CL 2025.3); 60m is too tight.
       timeout-minutes: 90
+
+  # The cuda-gdb DAP adapter is a stdlib-only Python script under resources; the Gradle
+  # jobs never execute it. Keep this job separate and cheap: no IDE, no Gradle, no cuda-gdb.
+  dap-adapter:
+    name: DAP adapter (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Byte-compile adapter
+        # Keep the cache out of src/main/resources so the Gradle job never packages .pyc.
+        run: |
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" \
+            python -m py_compile src/main/resources/dap/cuda_gdb_dap_adapter.py
+
+      - name: Adapter self-test
+        run: python src/main/resources/dap/cuda_gdb_dap_adapter.py --self-test
+
+      - name: Disconnect smoke test (needs gdb)
+        # End-to-end check that `disconnect` stops gdb and the adapter exits without the
+        # client closing stdin (regression: adapter lingered + BrokenPipeError on shutdown).
+        # gdb is preinstalled on ubuntu-latest; if it ever disappears, skip instead of failing.
+        run: |
+          if ! command -v gdb >/dev/null 2>&1; then
+            echo "::notice::gdb is not present on this runner; skipping the disconnect smoke test"
+            exit 0
+          fi
+          python - <<'PY'
+          import json
+          import select
+          import subprocess
+          import sys
+          import time
+
+          ADAPTER = "src/main/resources/dap/cuda_gdb_dap_adapter.py"
+
+
+          def frame(msg):
+              body = json.dumps(msg).encode()
+              return b"Content-Length: %d\r\n\r\n" % len(body) + body
+
+
+          def read_frame(stream, timeout):
+              deadline = time.time() + timeout
+              buf = b""
+              while b"\r\n\r\n" not in buf:
+                  if time.time() > deadline:
+                      return None
+                  ready, _, _ = select.select([stream], [], [], 0.2)
+                  if not ready:
+                      continue
+                  chunk = stream.read1(4096)
+                  if not chunk:
+                      return None
+                  buf += chunk
+              head, rest = buf.split(b"\r\n\r\n", 1)
+              length = int([l for l in head.split(b"\r\n")
+                            if l.lower().startswith(b"content-length")][0].split(b":")[1])
+              while len(rest) < length:
+                  rest += stream.read1(4096)
+              return json.loads(rest[:length])
+
+
+          def read_response(stream, seq, timeout=10.0):
+              deadline = time.time() + timeout
+              while time.time() < deadline:
+                  msg = read_frame(stream, deadline - time.time())
+                  if msg is None:
+                      return None
+                  if msg.get("type") == "response" and msg.get("request_seq") == seq:
+                      return msg
+              return None
+
+
+          proc = subprocess.Popen(
+              [sys.executable, ADAPTER, "--cuda-gdb", "gdb"],
+              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+          )
+          requests = [
+              (1, "initialize", {"adapterID": "cuda-gdb"}),
+              (2, "launch", {"program": "/bin/sleep", "args": ["30"], "stopOnEntry": True}),
+              (3, "disconnect", {}),
+          ]
+          responses = {}
+          for seq, command, arguments in requests:
+              proc.stdin.write(frame({"seq": seq, "type": "request",
+                                      "command": command, "arguments": arguments}))
+              proc.stdin.flush()
+              responses[command] = read_response(proc.stdout, seq)
+
+          try:
+              rc = proc.wait(timeout=5)
+              exited = True
+          except subprocess.TimeoutExpired:
+              proc.kill()
+              rc, exited = None, False
+          stderr = proc.stderr.read().decode(errors="replace")
+
+          for command in ("initialize", "launch", "disconnect"):
+              response = responses.get(command)
+              print(f"{command}: {bool(response and response.get('success'))}")
+          print(f"exited_without_stdin_close: {exited} rc={rc}")
+          print(f"broken_pipe_in_stderr: {'BrokenPipeError' in stderr}")
+
+          ok = (all(r and r.get("success") for r in responses.values())
+                and exited and rc == 0 and "BrokenPipeError" not in stderr)
+          sys.exit(0 if ok else 1)
+          PY
