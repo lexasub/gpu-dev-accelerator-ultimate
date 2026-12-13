@@ -94,8 +94,10 @@ intellijPlatform {
 
     pluginVerification {
         ides {
-            ide("IC", "2025.3")
-            ide("CL", "2025.3")
+            // Installer coordinates (idea:ideaIC, idea:ideaIU) are not published for 2025.3,
+            // so the verifier must use the Maven archives from intellij-repository.
+            ide("IC", "2025.3", useInstaller = false)
+            ide("CL", "2025.3", useInstaller = false)
         }
     }
 
