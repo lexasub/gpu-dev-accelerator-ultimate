@@ -1,0 +1,8 @@
+<idea-plugin>
+    <extensions defaultExtensionNs="com.redhat.devtools.lsp4ij">
+        <debugAdapterServer
+            id="gpudev.cuda-gdb-dap"
+            name="CUDA-GDB (DAP)"
+            factoryClass="com.gpudev.toolchain.debug.dap.lsp4ij.CudaGdbDapServerFactory"/>
+    </extensions>
+</idea-plugin>

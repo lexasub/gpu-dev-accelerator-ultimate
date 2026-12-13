@@ -25,6 +25,14 @@ dependencies {
             providers.gradleProperty("platformType"),
             providers.gradleProperty("platformVersion"),
         )
+        // Optional DAP client integration (OpenIDE/CLion/IDEA) — adapter is ours; UI transport is LSP4IJ.
+        // Prefer marketplace coordinate when resolvable; local fallback for offline/dev envs.
+        val localLsp4ij = file("/opt/openIDE-Pro-253.28294.334.1022/plugins/lsp4ij")
+        if (localLsp4ij.isDirectory) {
+            localPlugin(localLsp4ij)
+        } else {
+            plugin("com.redhat.devtools.lsp4ij:0.30.3")
+        }
         pluginVerifier()
         zipSigner()
     }

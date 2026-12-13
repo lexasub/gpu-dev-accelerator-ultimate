@@ -93,6 +93,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
+    <depends optional="true" config-file="lsp4ij-dap.xml">com.redhat.devtools.lsp4ij</depends>
     <depends optional="true" config-file="clion.xml">com.intellij.clion</depends>
 
 
