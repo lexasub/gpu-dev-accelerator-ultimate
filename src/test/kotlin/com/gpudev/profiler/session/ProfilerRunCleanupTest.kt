@@ -144,6 +144,21 @@ class ProfilerRunCleanupTest {
     }
 
     @Test
+    fun `scan refuses a symlinked ancestor of the profiler root`() {
+        val outside = temp.resolve("outside-project")
+        val project = temp.resolve("project")
+        Files.createDirectories(outside.resolve(".gpudev/profiler"))
+        Files.createDirectories(project.parent)
+        Files.createSymbolicLink(project, outside)
+        val linkedRoot = project.resolve(".gpudev/profiler")
+
+        val scan = ProfilerRunCleanup.scan(linkedRoot)
+
+        assertTrue(scan.runs.isEmpty())
+        assertTrue(scan.message!!.contains("symbolic link"))
+    }
+
+    @Test
     fun `a run containing a symlink is listed but refused for deletion`() {
         val outside = temp.resolve("secret.txt")
         Files.writeString(outside, "do not touch")

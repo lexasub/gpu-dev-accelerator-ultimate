@@ -35,7 +35,9 @@ import com.redhat.devtools.lsp4ij.dap.descriptors.DebugAdapterDescriptor
 import com.redhat.devtools.lsp4ij.dap.descriptors.DebugAdapterDescriptorFactory
 import com.redhat.devtools.lsp4ij.dap.descriptors.ServerReadyConfig
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 
 /**
  * LSP4IJ DAP server factory for cuda-gdb.
@@ -233,9 +235,26 @@ private fun optionFile(options: RunConfigurationOptions): String =
 private fun optionWorkingDirectory(options: RunConfigurationOptions): String? =
     (options as? WorkingDirectoryConfigurable)?.workingDirectory?.trim()?.takeIf { it.isNotEmpty() }
 
+private fun validateAdapterDirectory(directory: Path) {
+    val absolute = directory.toAbsolutePath().normalize()
+    var current = absolute.root
+    if (current != null) {
+        if (Files.isSymbolicLink(current) || !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+            error("Unsafe DAP adapter directory: $absolute")
+        }
+    }
+    for (part in absolute) {
+        current = if (current == null) part else current.resolve(part)
+        if (Files.isSymbolicLink(current) || !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)) {
+            error("Unsafe DAP adapter directory component: $current")
+        }
+    }
+}
+
 private fun extractAdapterScriptLocal(): Path {
-    val dir = Path.of(System.getProperty("java.io.tmpdir"), "gpudev-cuda-gdb-dap")
-    Files.createDirectories(dir)
+    val tempBase = Path.of(System.getProperty("java.io.tmpdir")).toAbsolutePath().normalize()
+    validateAdapterDirectory(tempBase)
+    val dir = Files.createTempDirectory(tempBase, "gpudev-cuda-gdb-dap-")
     return writeAdapterScript(dir)
 }
 
@@ -243,6 +262,7 @@ private fun extractAdapterScriptShared(projectBasePath: String?, program: String
     val localBase = pickSharedBaseDir(projectBasePath, program, cwd)
     val dir = localBase.resolve(".gpudev").resolve("dap")
     Files.createDirectories(dir)
+    validateAdapterDirectory(dir)
     return writeAdapterScript(dir)
 }
 
@@ -256,11 +276,26 @@ private fun pickSharedBaseDir(projectBasePath: String?, program: String, cwd: St
 }
 
 private fun writeAdapterScript(dir: Path): Path {
+    validateAdapterDirectory(dir)
     val target = CudaGdbDapRequest.stableAdapterScriptPath(dir)
+    if (Files.isSymbolicLink(target) ||
+        (Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS))
+    ) {
+        error("Refusing to write DAP adapter through a non-regular or symbolic-link target: $target")
+    }
     val resource = CudaGdbDapServerFactory::class.java.getResourceAsStream(ADAPTER_RESOURCE)
         ?: error("Missing $ADAPTER_RESOURCE resource")
     resource.use { input ->
-        Files.newOutputStream(target).use { output -> input.copyTo(output) }
+        Files.newOutputStream(
+            target,
+            StandardOpenOption.CREATE,
+            StandardOpenOption.TRUNCATE_EXISTING,
+            StandardOpenOption.WRITE,
+            LinkOption.NOFOLLOW_LINKS
+        ).use { output -> input.copyTo(output) }
+    }
+    if (Files.isSymbolicLink(target) || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+        error("DAP adapter target is not a regular file: $target")
     }
     target.toFile().setExecutable(true)
     return target

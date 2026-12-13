@@ -93,14 +93,16 @@ object ProfilerRunCleanup {
      */
     fun scan(profilerRoot: Path): ProfilerRunScan {
         val root = profilerRoot.toAbsolutePath().normalize()
-        if (!Files.exists(root, LinkOption.NOFOLLOW_LINKS)) {
-            return ProfilerRunScan(root, emptyList(), "No profiling runs yet: $root does not exist.")
-        }
-        if (Files.isSymbolicLink(root)) {
-            return ProfilerRunScan(root, emptyList(), "Refusing to scan $root: it is a symbolic link.")
-        }
-        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
-            return ProfilerRunScan(root, emptyList(), "$root is not a directory.")
+        val rootMessage = unsafePathComponent(root)?.let { "Refusing to scan $root: $it" }
+            ?: when {
+                !Files.exists(root, LinkOption.NOFOLLOW_LINKS) ->
+                    "No profiling runs yet: $root does not exist."
+                Files.isSymbolicLink(root) -> "Refusing to scan $root: it is a symbolic link."
+                !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) -> "$root is not a directory."
+                else -> null
+            }
+        if (rootMessage != null) {
+            return ProfilerRunScan(root, emptyList(), rootMessage)
         }
         val entries = try {
             Files.newDirectoryStream(root).use { stream -> stream.toList() }
@@ -119,6 +121,11 @@ object ProfilerRunCleanup {
     private fun runAt(entry: Path, notes: MutableList<String>): ProfilerRunDirectory? {
         val name = entry.fileName.toString()
         val parsed = parseName(name) ?: return null
+        val unsafeComponent = unsafePathComponent(entry)
+        if (unsafeComponent != null) {
+            notes += "Skipped $name: $unsafeComponent"
+            return null
+        }
         if (Files.isSymbolicLink(entry)) {
             notes += "Skipped $name: symbolic links are never followed."
             return null
@@ -147,7 +154,7 @@ object ProfilerRunCleanup {
         var files = 0
         var unsafe: String? = null
         try {
-            Files.walkFileTree(run, object : SimpleFileVisitor<Path>() {
+            Files.walkFileTree(run, emptySet(), Int.MAX_VALUE, object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     when {
                         attrs.isSymbolicLink -> unsafe = "contains a symbolic link and is not removed automatically"
@@ -184,51 +191,66 @@ object ProfilerRunCleanup {
         protectedDirectories: Set<Path> = emptySet()
     ): ProfilerCleanupOutcome {
         val root = profilerRoot.toAbsolutePath().normalize()
-        if (selected.isEmpty()) {
-            return ProfilerCleanupOutcome(failure = ProfilerCleanupFailure(root, "No profiling runs were selected."))
-        }
         val protectedNormalized = protectedDirectories.map { it.toAbsolutePath().normalize() }.toSet()
-        selected.forEach { run ->
-            val reason = rejection(root, run, protectedNormalized)
-            if (reason != null) return ProfilerCleanupOutcome(failure = ProfilerCleanupFailure(run.directory, reason))
+        val preflightFailure = if (selected.isEmpty()) {
+            ProfilerCleanupFailure(root, "No profiling runs were selected.")
+        } else {
+            selected.firstNotNullOfOrNull { run ->
+                rejection(root, run, protectedNormalized)?.let { reason ->
+                    ProfilerCleanupFailure(run.directory, reason)
+                }
+            }
+        }
+        if (preflightFailure != null) {
+            return ProfilerCleanupOutcome(failure = preflightFailure)
         }
 
         val deleted = mutableListOf<ProfilerRunDirectory>()
         var reclaimed = 0L
+        var failure: ProfilerCleanupFailure? = null
         for (run in selected) {
             try {
+                val reason = rejection(root, run, protectedNormalized)
+                if (reason != null) {
+                    failure = ProfilerCleanupFailure(run.directory, reason)
+                    break
+                }
                 deleteTree(run.directory)
             } catch (e: IOException) {
-                return ProfilerCleanupOutcome(
-                    deleted = deleted,
-                    reclaimedBytes = reclaimed,
-                    failure = ProfilerCleanupFailure(
-                        run.directory,
-                        "Could not delete it: ${e.localizedMessage ?: e.javaClass.simpleName}. " +
-                            "The remaining selected runs were left intact."
-                    )
+                failure = ProfilerCleanupFailure(
+                    run.directory,
+                    "Could not delete it: ${e.localizedMessage ?: e.javaClass.simpleName}. " +
+                        "The remaining selected runs were left intact."
                 )
+                break
             } catch (e: SecurityException) {
-                return ProfilerCleanupOutcome(
-                    deleted = deleted,
-                    reclaimedBytes = reclaimed,
-                    failure = ProfilerCleanupFailure(
-                        run.directory,
-                        "Permission denied: ${e.localizedMessage ?: "the filesystem refused the delete"}. " +
-                            "The remaining selected runs were left intact."
-                    )
+                failure = ProfilerCleanupFailure(
+                    run.directory,
+                    "Permission denied: ${e.localizedMessage ?: "the filesystem refused the delete"}. " +
+                        "The remaining selected runs were left intact."
                 )
+                break
             }
             deleted += run
             reclaimed += run.sizeBytes
         }
-        return ProfilerCleanupOutcome(deleted, reclaimed)
+        return ProfilerCleanupOutcome(deleted, reclaimed, failure)
     }
 
     /** Re-checks everything at deletion time; a stale scan must not delete a replaced path. */
     private fun rejection(root: Path, run: ProfilerRunDirectory, protectedDirectories: Set<Path>): String? {
         val directory = run.directory.toAbsolutePath().normalize()
         val checks: List<() -> String?> = listOf(
+            {
+                unsafePathComponent(root)?.let {
+                    "$root is unsafe: $it; refusing to delete it."
+                }
+            },
+            {
+                unsafePathComponent(directory)?.let {
+                    "$directory is unsafe: $it; refusing to delete it."
+                }
+            },
             {
                 if (directory.parent != root) {
                     "$directory is outside the profiler root $root; refusing to delete it."
@@ -271,7 +293,7 @@ object ProfilerRunCleanup {
 
     /** Deletes one run tree without following links; a link is removed, never traversed. */
     private fun deleteTree(directory: Path) {
-        Files.walkFileTree(directory, object : SimpleFileVisitor<Path>() {
+        Files.walkFileTree(directory, emptySet(), Int.MAX_VALUE, object : SimpleFileVisitor<Path>() {
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 Files.delete(file)
                 return FileVisitResult.CONTINUE
@@ -290,6 +312,30 @@ object ProfilerRunCleanup {
     private fun unreadable(root: Path, error: IOException): String =
         "Could not read $root: ${error.localizedMessage ?: error.javaClass.simpleName}. " +
             "Check that the directory is readable, then try again."
+
+    private fun unsafePathComponent(path: Path): String? {
+        val absolute = path.toAbsolutePath().normalize()
+        var current = absolute.root
+        if (current != null) {
+            if (Files.isSymbolicLink(current) ||
+                (Files.exists(current, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS))
+            ) {
+                return "$current is symbolic link or is not a directory"
+            }
+        }
+        for (part in absolute) {
+            current = if (current == null) part else current.resolve(part)
+            if (Files.isSymbolicLink(current)) {
+                return "$current is a symbolic link"
+            }
+            if (Files.exists(current, LinkOption.NOFOLLOW_LINKS) &&
+                !Files.isDirectory(current, LinkOption.NOFOLLOW_LINKS)
+            ) {
+                return "$current is not a directory"
+            }
+        }
+        return null
+    }
 
     /** `812 KiB` style size for dialogs and notifications, using binary units. */
     fun humanReadableSize(bytes: Long): String {
