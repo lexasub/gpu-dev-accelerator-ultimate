@@ -36,6 +36,13 @@ class CudaMiSessionTest {
         channel.sink("~\"" + CudaMiText.escape(text) + "\"")
     }
 
+    /** Answers the two console setups and the readiness probe, so the table pipeline starts. */
+    private fun ready(channel: FakeChannel) {
+        channel.sink("^done")
+        channel.sink("^done")
+        channel.sink("^done")
+    }
+
     /** Completes every queued MI command with an empty `^done` until the pipeline is idle. */
     private fun drain(channel: FakeChannel) {
         repeat(64) {
@@ -46,7 +53,7 @@ class CudaMiSessionTest {
     }
 
     @Test
-    fun `startup disables paging and requests all CUDA tables in order`() {
+    fun `startup disables paging, probes the target and then requests all CUDA tables`() {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { }
         session.start()
@@ -55,8 +62,35 @@ class CudaMiSessionTest {
 
         assertTrue(channel.sent[0].contains("set pagination off"))
         assertTrue(channel.sent[1].contains("set confirm off"))
-        assertTrue(channel.sent[2].contains("info cuda devices"))
+        assertTrue(channel.sent[2].contains("-gdb-show language"))
+        // The probe is what protects a `run` startup preset: tables wait for its reply.
         assertEquals(3, channel.sent.size)
+
+        channel.sink("^done")
+
+        assertTrue(channel.sent[3].contains("info cuda devices"))
+        assertEquals(4, channel.sent.size)
+    }
+
+    @Test
+    fun `an inferior started by a preset refreshes at its first stop, not during startup`() {
+        val channel = FakeChannel()
+        val events = mutableListOf<CudaMiEvent>()
+        val session = CudaMiSession(channel) { events += it }
+        session.start()
+        channel.sink("^done")
+        channel.sink("^done")
+
+        // `-ex run`: gdb reports the target as running before the readiness probe is answered.
+        channel.sink("*running,thread-id=\"all\"")
+        channel.sink("^done")
+
+        assertEquals(3, channel.sent.size)
+        assertTrue(events.none { it is CudaMiEvent.Snapshot })
+
+        channel.sink("*stopped,reason=\"breakpoint-hit\"")
+
+        assertTrue(channel.sent[3].contains("info cuda devices"))
     }
 
     @Test
@@ -65,8 +99,7 @@ class CudaMiSessionTest {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { events += it }
         session.start()
-        channel.sink("^done")
-        channel.sink("^done")
+        ready(channel)
 
         console(
             channel,
@@ -79,7 +112,7 @@ class CudaMiSessionTest {
         val snapshot = events.filterIsInstance<CudaMiEvent.Snapshot>().last().snapshot
         assertEquals(1, snapshot.devices.size)
         assertEquals("NVIDIA RTX 3060", snapshot.devices.single().name)
-        assertTrue(channel.sent[3].contains("info cuda kernels"))
+        assertTrue(channel.sent[4].contains("info cuda kernels"))
     }
 
     @Test
@@ -88,8 +121,7 @@ class CudaMiSessionTest {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { events += it }
         session.start()
-        channel.sink("^done")
-        channel.sink("^done")
+        ready(channel)
         drain(channel)
 
         session.stepOver()
@@ -100,7 +132,9 @@ class CudaMiSessionTest {
         assertFalse(channel.sent.last().contains("info cuda"))
 
         session.refresh()
-        assertTrue(events.filterIsInstance<CudaMiEvent.Message>().any { it.text.contains("Interrupt") })
+        // The tables are only valid after the next stop; the session says so instead of queueing
+        // commands that cuda-gdb would reject while the inferior runs.
+        assertTrue(events.filterIsInstance<CudaMiEvent.Message>().any { it.text.contains("next stop") })
     }
 
     @Test
@@ -109,8 +143,7 @@ class CudaMiSessionTest {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { events += it }
         session.start()
-        channel.sink("^done")
-        channel.sink("^done")
+        ready(channel)
         drain(channel)
 
         session.stepInto()
@@ -127,8 +160,7 @@ class CudaMiSessionTest {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { events += it }
         session.start()
-        channel.sink("^done")
-        channel.sink("^done")
+        ready(channel)
         drain(channel)
 
         channel.sink(
@@ -151,15 +183,14 @@ class CudaMiSessionTest {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { events += it }
         session.start()
-        channel.sink("^done")
-        channel.sink("^done")
+        ready(channel)
 
         channel.sink("^error,msg=\"No CUDA devices\"")
         val snapshot = events.filterIsInstance<CudaMiEvent.Snapshot>().last().snapshot
 
         assertEquals(1, snapshot.warnings.size)
         assertTrue(snapshot.warnings.single().contains("No CUDA devices"))
-        assertTrue(channel.sent[3].contains("info cuda kernels"))
+        assertTrue(channel.sent[4].contains("info cuda kernels"))
     }
 
     @Test
@@ -181,8 +212,7 @@ class CudaMiSessionTest {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { events += it }
         session.start()
-        channel.sink("^done")
-        channel.sink("^done")
+        ready(channel)
         drain(channel)
 
         channel.sink("*stopped,reason=\"breakpoint-hit\"")
@@ -218,8 +248,7 @@ class CudaMiSessionTest {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { events += it }
         session.start()
-        channel.sink("^done")
-        channel.sink("^done")
+        ready(channel)
         drain(channel)
         channel.sink("*stopped,reason=\"breakpoint-hit\"")
         repeat(CudaInfoKind.values().size) { channel.sink("^done") }
@@ -250,8 +279,7 @@ class CudaMiSessionTest {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { events += it }
         session.start()
-        channel.sink("^done")
-        channel.sink("^done")
+        ready(channel)
         drain(channel)
         channel.sink("*stopped,reason=\"breakpoint-hit\"")
         repeat(CudaInfoKind.values().size) { channel.sink("^done") }
@@ -287,8 +315,7 @@ class CudaMiSessionTest {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { events += it }
         session.start()
-        channel.sink("^done")
-        channel.sink("^done")
+        ready(channel)
 
         channel.sink("^error,msg=\"Undefined info command: \\\"cuda devices\\\".  Try \\\"help info\\\"\"")
         repeat(CudaInfoKind.values().size - 1) { channel.sink("^done") }

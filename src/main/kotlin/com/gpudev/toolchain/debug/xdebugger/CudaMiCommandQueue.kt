@@ -19,6 +19,9 @@ internal sealed interface CudaMiTask {
 
     data object StackFrames : CudaMiTask
 
+    /** One harmless command whose reply tells whether the target is already executing. */
+    data object Ready : CudaMiTask
+
     data object SelectFrame : CudaMiTask
 
     data class FrameVariables(val level: Int) : CudaMiTask

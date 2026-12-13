@@ -18,6 +18,9 @@ internal enum class CudaInfoKind(val consoleCommand: String) {
 /** Builds the cuda-gdb focus commands and their GDB/MI wrapper. */
 internal object CudaFocusCommands {
 
+    /** Harmless command that reports no error when the target is idle; used as a readiness probe. */
+    const val LANGUAGE_PROBE = "-gdb-show language"
+
     const val STACK_FRAMES = "-stack-list-frames"
     const val FRAME_VARIABLES = "-stack-list-variables --simple-values"
 
@@ -74,5 +77,6 @@ internal object CudaMiExecution {
     const val CONTINUE = "-exec-continue"
     const val STEP_INTO = "-exec-step"
     const val STEP_OVER = "-exec-next"
+    const val FINISH = "-exec-finish"
     const val INTERRUPT = "-exec-interrupt"
 }

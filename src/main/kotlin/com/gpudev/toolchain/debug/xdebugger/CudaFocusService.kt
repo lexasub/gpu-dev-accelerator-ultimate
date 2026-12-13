@@ -125,6 +125,22 @@ internal class CudaFocusService(private val project: Project) : Disposable {
         listeners.forEach { it(next) }
     }
 
+    /**
+     * Hands the selected configuration over to the platform Debug tool window.
+     *
+     * Both frontends drive the same MI protocol, so the tool-window session is stopped first: two
+     * cuda-gdb processes would fight over the same inferior. The Debugger tab then owns the process
+     * and its Stop button, while this panel keeps its state and reports failures.
+     */
+    fun startInDebugger(configuration: CudaGdbRunConfiguration? = null): String? {
+        val target = configuration ?: selectedConfiguration()
+            ?: return "No CUDA GDB configuration yet — click New… in the GPU CUDA Debug tool window"
+        if (synchronized(lock) { session != null }) stop()
+        val error = CudaXDebugLauncher.start(project, target)
+        if (error != null) report(error)
+        return error
+    }
+
     fun refresh() {
         synchronized(lock) { session }?.refresh()
     }
@@ -169,6 +185,8 @@ internal class CudaFocusService(private val project: Project) : Disposable {
                 is CudaMiEvent.Message -> state.copy(connected = true, message = event.text)
                 CudaMiEvent.Running -> state.copy(connected = true, running = true, message = "Running")
                 CudaMiEvent.Stopped -> state.copy(connected = true, running = false, message = "Stopped")
+                // The refresh pipeline finished; the panel already rendered each Snapshot.
+                CudaMiEvent.Refreshed -> state
                 CudaMiEvent.Disconnected -> {
                     session = null
                     state.copy(

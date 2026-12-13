@@ -180,6 +180,9 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <!-- CUDA GDB run configuration (terminal-backed; DAP extension point documented in code) -->
         <configurationType implementation="com.gpudev.toolchain.debug.runconfig.CudaGdbRunConfigurationType"/>
 
+        <!-- Line breakpoints for the native cuda-gdb MI session (Debug tool window) -->
+        <xdebugger.breakpointType implementation="com.gpudev.toolchain.debug.xdebugger.CudaLineBreakpointType"/>
+
         <!-- Active toolchain profile in the status bar -->
         <statusBarWidgetFactory implementation="com.gpudev.ui.statusbar.GpuToolchainStatusBarWidgetFactory"/>
 

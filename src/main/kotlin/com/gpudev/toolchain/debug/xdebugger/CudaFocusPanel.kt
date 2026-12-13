@@ -39,6 +39,7 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     private val configBar = CudaFocusConfigurationBar(project, service)
 
     private lateinit var startButton: JButton
+    private lateinit var debuggerButton: JButton
     private lateinit var refreshButton: JButton
     private lateinit var focusButton: JButton
     private lateinit var stepIntoButton: JButton
@@ -86,6 +87,7 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
 
     private fun createToolbar(): JPanel {
         startButton = button("Start") { startSelected() }
+        debuggerButton = button("Debugger…") { service.startInDebugger(configBar.selectedConfiguration()) }
         refreshButton = button("Refresh") { service.refresh() }
         focusButton = button("Set Focus") { focusSelected() }
         stepIntoButton = button("Step Into") { service.stepInto() }
@@ -94,6 +96,7 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
         interruptButton = button("Interrupt") { service.interrupt() }
         terminateButton = button("Terminate") { service.stop() }
         toolbar.add(startButton)
+        toolbar.add(debuggerButton)
         toolbar.add(refreshButton)
         toolbar.add(focusButton)
         toolbar.add(stepIntoButton)

@@ -15,6 +15,13 @@ internal sealed interface CudaMiEvent {
 
     data object Stopped : CudaMiEvent
 
+    /**
+     * The refresh pipeline finished, so [Snapshot] now holds the complete picture for the stop
+     * (tables, frames and the selected frame's variables). A view that suspends the IDE must wait
+     * for this event instead of the first [Snapshot], which may still be missing frames.
+     */
+    data object Refreshed : CudaMiEvent
+
     data object Disconnected : CudaMiEvent
 }
 
@@ -47,11 +54,23 @@ internal class CudaMiSession(
     private var closed = false
     private var exitNotified = false
 
+    /**
+     * Raw body of a `^done` response to a command sent through [execute] (breakpoint inserts and
+     * deletes), so the XDebugger layer can read `bkpt={number=…}` without owning the MI transport.
+     */
+    var onCommandResult: ((String) -> Unit)? = null
+
+    /** Counterpart of [onCommandResult] for `^error`, so a rejected insert does not shift the queue. */
+    var onCommandError: ((String) -> Unit)? = null
+
     fun start() {
         channel.start(::receiveLine, ::onChannelExit)
         enqueue(CudaMiRequest(CudaFocusCommands.miConsole("set pagination off")))
         enqueue(CudaMiRequest(CudaFocusCommands.miConsole("set confirm off")))
-        refresh()
+        // Probe instead of refreshing blindly: with a `run` startup preset the inferior is already
+        // executing, and the tables would arrive as errors. The probe tells which world we are in;
+        // a running target is refreshed by its first stop instead.
+        enqueue(CudaMiRequest(CudaFocusCommands.LANGUAGE_PROBE, CudaMiTask.Ready))
     }
 
     fun refresh() {
@@ -59,7 +78,8 @@ internal class CudaMiSession(
         synchronized(lock) {
             if (closed) return
             if (running) {
-                events += CudaMiEvent.Message("Interrupt cuda-gdb before refreshing CUDA focus")
+                // The tables are only valid after the next stop, and stopping refreshes them.
+                events += CudaMiEvent.Message("cuda-gdb is running; the CUDA tables refresh at the next stop")
             } else {
                 assembler.reset()
                 requestedExpansions.clear()
@@ -113,6 +133,14 @@ internal class CudaMiSession(
             listener(CudaMiEvent.Message("cuda-gdb is running; interrupt it before sending commands"))
             return
         }
+        enqueue(CudaMiRequest(line))
+    }
+
+    /**
+     * Queues an MI command that stays legal while the inferior runs (breakpoint insert/delete).
+     * [execute] refuses unmanaged commands in that state; breakpoints must not wait for a stop.
+     */
+    fun sendBreakpointCommand(line: String) {
         enqueue(CudaMiRequest(line))
     }
 
@@ -219,7 +247,9 @@ internal class CudaMiSession(
         events: MutableList<CudaMiEvent>
     ) {
         when (val task = request.task) {
-            null -> Unit
+            null -> onCommandResult?.invoke(body)
+            is CudaMiTask.Ready -> handleReadyLocked()
+
             is CudaMiTask.Info -> {
                 assembler.accept(task.kind, collector.text())
                 events += CudaMiEvent.Snapshot(assembler.build())
@@ -235,6 +265,7 @@ internal class CudaMiSession(
             is CudaMiTask.FrameVariables -> {
                 assembler.acceptVariables(task.level, body)
                 events += CudaMiEvent.Snapshot(assembler.build())
+                events += CudaMiEvent.Refreshed
             }
 
             is CudaMiTask.CreateVariable -> {
@@ -260,13 +291,29 @@ internal class CudaMiSession(
         }
     }
 
+    /**
+     * Handles the reply to the startup probe. A target that is already executing is refreshed by
+     * its first stop, so only a stopped target gets the tables queued immediately.
+     */
+    private fun handleReadyLocked() {
+        if (!running) {
+            assembler.reset()
+            requestedExpansions.clear()
+            enqueueRefreshLocked()
+        }
+    }
+
     private fun rejectLocked(
         request: CudaMiRequest,
         message: String,
         events: MutableList<CudaMiEvent>
     ) {
         when (val task = request.task) {
-            null -> events += CudaMiEvent.Message(message)
+            null -> {
+                onCommandError?.invoke(message)
+                events += CudaMiEvent.Message(message)
+            }
+
             is CudaMiTask.Info -> {
                 assembler.reject(task.kind, message)
                 events += CudaMiEvent.Snapshot(assembler.build())
@@ -275,6 +322,7 @@ internal class CudaMiSession(
             is CudaMiTask.StackFrames -> {
                 assembler.acceptFrames("")
                 events += CudaMiEvent.Snapshot(assembler.build())
+                events += CudaMiEvent.Refreshed
                 if (!message.contains("No stack", ignoreCase = true)) {
                     events += CudaMiEvent.Message("Stack unavailable: $message")
                 }
@@ -284,7 +332,10 @@ internal class CudaMiSession(
             is CudaMiTask.FrameVariables -> {
                 assembler.acceptVariables(task.level, "")
                 events += CudaMiEvent.Snapshot(assembler.build())
+                events += CudaMiEvent.Refreshed
             }
+
+            is CudaMiTask.Ready -> events += CudaMiEvent.Message(message)
 
             is CudaMiTask.CreateVariable -> {
                 requestedExpansions.remove("${task.level}:${task.expression}")

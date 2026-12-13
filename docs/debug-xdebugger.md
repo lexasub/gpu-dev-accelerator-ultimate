@@ -13,6 +13,18 @@ focus tree. The DAP adapter remains the generic transport; both are exercised ag
 
 - `GPU CUDA Debug` tool window (`CudaFocusToolWindowFactory`) with a kernel → block → warp → lane
   tree, a focus switch action, and Step Into / Step Over / Continue / Interrupt / Terminate.
+- **Debugger…** in that toolbar hands the selected configuration to the platform Debug tool window:
+  frames with source navigation, line breakpoints, Step Into/Over/Out, Pause/Resume/Stop. Both
+  frontends drive the same MI session, so the tool-window session is stopped first (one cuda-gdb
+  process per inferior); the Debugger tab then owns the process and its Stop button.
+- Breakpoints are `CudaLineBreakpointType` (`.cu`, `.cuh`, `.c`, `.h`, `.cpp`, `.cc`, …). Each one
+  becomes `-break-insert -f "<path>:<line>"` (pending, 1-based line) and a removal becomes
+  `-break-delete <number>`; `CudaBreakpointRegistry` matches the asynchronous `bkpt={number=…}`
+  replies to the inserts in send order, so a rejected insert cannot shift the queue. Under the
+  plugin SSH backend the path is translated to the remote tree before it is sent.
+- Startup probes the target (`-gdb-show language`) before refreshing the tables. A `run` startup
+  preset therefore no longer produces a batch of "target is running" warnings: the tables are
+  refreshed by the first stop instead.
 - The session resolves the selected `CUDA GDB` run configuration through `CudaGdbRunSpec`
   (local launch, local attach, and the plugin SSH shared-filesystem backend) and injects
   `--interpreter=mi2` after the cuda-gdb executable. Command construction is not duplicated.
@@ -54,6 +66,16 @@ focus tree. The DAP adapter remains the generic transport; both are exercised ag
 | `CudaFocusService.kt` | Project service: configuration list/selection, session lifecycle, state |
 | `CudaFocusConfigurationBar.kt` | "Configuration:" row: combo, New… (Run Manager) and Edit… |
 | `CudaFocusPanel.kt` | Swing tree, toolbar and status line; renders snapshots only |
+| `CudaBreakpointCommands.kt` | Pure `-break-insert`/`-break-delete` formatting and number parsing |
+| `CudaBreakpointRegistry.kt` | Correlates asynchronous insert replies with their sites |
+| `CudaLineBreakpointType.kt` | Platform breakpoint type for CUDA/C/C++ source lines |
+| `CudaMiProcessHandler.kt` | One process that is both the platform `ProcessHandler` and the MI channel |
+| `CudaXDebugProcess.kt` | `XDebugProcess`: suspension, stepping, breakpoint handlers, console |
+| `CudaXExecutionStack.kt` | Single cuda-gdb thread and its suspend context |
+| `CudaXStackFrame.kt` | Frame presentation, source position and frame variables |
+| `CudaXValue.kt` | Variable nodes, including aggregate expansion through the session |
+| `CudaXBreakpointHandler.kt` | Bridges platform line breakpoints to MI, with path mapping |
+| `CudaXDebugLauncher.kt` | Opens the same MI session in the Debug tool window |
 
 Everything except the panel, service and process channel is pure JVM code with no IDE fixture,
 covered by `src/test/kotlin/com/gpudev/toolchain/debug/xdebugger/`.
@@ -77,21 +99,17 @@ covered by `src/test/kotlin/com/gpudev/toolchain/debug/xdebugger/`.
 
 ## Deferred / not implemented
 
-- **XDebugger `XDebugSession` integration.** This pass ships a working MI session and a dedicated
-  tool-window UI; it does not register an `XDebugProcess`/`XDebuggerTree` in the platform debug tabs,
-  nor breakpoint mapping there. The debugger tab is the plugin tool window, not the XDebugger
-  frames/variables tabs.
-- **Registers and lane-local views.** Frame variables are expandable; a dedicated per-lane register
-  or lane-local view is not built. DAP `Registers` remains available on the generic path.
-- **Breakpoints.** No CUDA breakpoint mapping in this surface; use the DAP/terminal path.
-- **Source navigation from the tree.** Thread rows carry file/line, but clicking a lane does not open
-  the source editor yet.
+- **Evaluate expression.** The Debug tool window shows an evaluate field (the editors provider is
+  registered), but evaluation is not wired to MI yet: it needs a request/reply channel the focus
+  session does not expose, and a stale cached value would be worse than no field.
+- **Frames/variables parity.** The Debugger tab shows the selected frame's variables and expands
+  aggregates one level at a time through the session; the CUDA-specific focus tree remains the only
+  place with warp/lane focus switching, and there is no per-lane register view.
+- **Breakpoint verification icons.** A breakpoint is sent with `-f` (pending), so the platform does
+  not mark it verified/hit; the gutter shows the plain breakpoint state.
 - **`local`-memory aggregate reads.** cuda-gdb's varobj occasionally returns empty member values for
   an `@local` struct; `-data-evaluate-expression` on the aggregate still works, and the DAP
   `evaluate` request is unaffected. This is a cuda-gdb limitation.
-- **`runOnStart` preset.** If the run configuration has `-ex run`, the initial table refresh races
-  the inferior; the first tables may arrive as warnings until the first stop. Prefer a
-  configuration without `runOnStart` for focus-tree work.
 
 ## Real-host verification
 
