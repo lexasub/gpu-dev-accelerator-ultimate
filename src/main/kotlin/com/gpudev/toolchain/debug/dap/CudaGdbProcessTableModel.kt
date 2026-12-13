@@ -42,12 +42,14 @@ internal class CudaGdbProcessTableModel(private val allProcesses: List<CudaGdbPr
 
     override fun getColumnName(column: Int): String = COLUMNS[column]
 
-    override fun getValueAt(rowIndex: Int, columnIndex: Int): Any {
+    override fun getValueAt(rowIndex: Int, columnIndex: Int): Any? {
         val process = rows[rowIndex]
         return when (columnIndex) {
             COLUMN_PID -> process.pid
             COLUMN_NAME -> process.name.ifBlank { "?" }
-            COLUMN_MEMORY -> process.usedMemory.orEmpty()
+            // Keep null: a process without GPU memory must render as an empty cell, and tests
+            // distinguish "unknown memory" from an empty string.
+            COLUMN_MEMORY -> process.usedMemory
             else -> process.commandLine.orEmpty()
         }
     }

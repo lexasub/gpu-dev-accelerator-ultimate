@@ -52,7 +52,9 @@ class CudaGdbProcessDiscoveryTest {
     fun `missing nvidia-smi degrades to all processes plus a warning`() {
         val snapshot = ready(CudaGdbProcessDiscovery.parse(result(0, psOutput), result(127, stderr = "not found")))
 
-        assertEquals(listOf(4242, 1), snapshot.processes.map { it.pid })
+        // Without GPU rows the merge sorts by PID; the GPU-first order only applies when a
+        // process is actually known to own the GPU.
+        assertEquals(listOf(1, 4242), snapshot.processes.map { it.pid })
         assertTrue(snapshot.processes.none { it.gpu })
         assertEquals(1, snapshot.warnings.size)
         assertTrue(snapshot.warnings.single().contains("not found"))
