@@ -146,6 +146,38 @@ Classification uses the real output names: `profile.ncu-rep` (ncu does not appen
 suffix when the name already ends in `.ncu-rep`) and `profile.nsys-rep` (nsys appends it to the
 bare prefix). A bare `profile` file or a zero-byte report is never imported.
 
+## Cleaning up old runs
+
+**Tools | Clean Up Profiling Runs…** lists every run below `.gpudev/profiler/` and deletes only
+the ones you tick. Each row shows the run directory, the tool, the start time, the total size and
+the file count; rows are sorted newest first and the footer shows how much space the current
+selection would reclaim. The action then asks for confirmation before deleting anything.
+
+Cleanup is explicit and never part of a profiling run. If a run is currently imported or still
+being written, that directory must not be selected; the deletion API accepts a protected set for
+that state, which the current UI does not populate because the profiler service does not expose
+the imported report's path.
+
+Safety rules:
+
+- The profiler root must be a real directory. A symlinked `.gpudev/profiler` is refused.
+- Only direct children whose name matches `<yyyyMMdd-HHmmss>-<ncu|nsys>[-<n>]` are considered.
+  Anything else — notes, logs, hand-made folders — is ignored.
+- Symbolic links are never followed. A symlinked run directory is skipped, and a run that
+  contains a symlink is listed with a lock note and refused for deletion.
+- Every selected path is re-validated at delete time: it must still be a direct child of the
+  profiler root, still match the run pattern, and still be a real directory.
+- Rows that cannot be read or contain links stay visible but cannot be ticked.
+- The whole selection is validated before the first directory is touched, so an invalid
+  selection deletes nothing. Deletion then stops at the first failure, leaving the remaining
+  runs intact and reporting the exact path and reason.
+- Missing or unreadable paths produce a notification with the path and a permissions hint; they
+  never surface as an exception or a stack trace.
+
+Scanning and deletion run on a background task; the list, the confirmation and the final summary
+appear on the EDT. The result reports how many runs were deleted and how many bytes were
+reclaimed, and the VFS is refreshed so the project view stops showing removed directories.
+
 ## Remote hosts
 
 | Profile | Supported | Notes |
@@ -174,8 +206,8 @@ Remote path handling details:
 
 - No live streaming for remote runs: CLion SSH and plugin SSH output is captured and printed when
   the process finishes. The local Run tab and its Stop button are not used there.
-- No automatic report cleanup. Delete old `.gpudev/profiler/` directories when they are no longer
-  useful.
+- No automatic report cleanup. Old `.gpudev/profiler/` directories are removed only through
+  **Clean Up Profiling Runs…**, one confirmed selection at a time.
 - No Nsight Systems CLI attach on 2026.3: the installed CLI has no switch. The gated argv exists
   for a later release; use the GUI in the meantime.
 
