@@ -54,20 +54,20 @@ object NcuComparisonExport {
     fun toCsv(result: NcuComparisonResult): String = buildString {
         appendLine(columns.joinToString(",") { ExportText.csvField(it) })
         rows(result).forEach { row ->
-            appendLine(
-                listOf(
-                    row.kernel,
-                    row.metric,
-                    row.baseline,
-                    row.candidate,
-                    row.delta,
-                    row.deltaPercent,
-                    row.verdict,
-                    row.direction
-                ).joinToString(",") { ExportText.csvField(it) }
-            )
+            row.cells()
+                .mapIndexed { index, value ->
+                    // A, B, Delta and Delta % are numbers the exporter formatted; text columns keep
+                    // the spreadsheet formula guard.
+                    if (index in NUMERIC_COLUMNS) ExportText.csvNumber(value) else ExportText.csvField(value)
+                }
+                .joinTo(this, ",")
+            appendLine()
         }
     }
+
+    private fun NcuComparisonExportRow.cells(): List<String> = listOf(
+        kernel, metric, baseline, candidate, delta, deltaPercent, verdict, direction
+    )
 
     fun toMarkdown(result: NcuComparisonResult): String = buildString {
         appendLine("# NCU A/B comparison")
@@ -137,4 +137,7 @@ object NcuComparisonExport {
     private fun formatPercent(value: Double): String = String.format(Locale.ROOT, "%+.1f%%", value)
 
     private const val PERCENT = 100.0
+
+    /** Positions of [columns] that hold numbers: A, B, Delta, Delta %. */
+    private val NUMERIC_COLUMNS = 2..5
 }

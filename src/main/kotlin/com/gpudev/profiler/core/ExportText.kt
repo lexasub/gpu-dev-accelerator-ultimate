@@ -11,11 +11,17 @@ package com.gpudev.profiler.core
  */
 internal object ExportText {
 
-    fun csvField(value: String): String {
-        val safeValue = if (value.firstOrNull()?.let { it in "=+-@\t\r\n" } == true) "'$value" else value
-        val needsQuotes = safeValue.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
-        return if (needsQuotes) "\"${safeValue.replace("\"", "\"\"")}\"" else safeValue
-    }
+    fun csvField(value: String): String = quote(if (needsFormulaGuard(value)) "'$value" else value)
+
+    /**
+     * Renders a numeric cell without the formula guard.
+     *
+     * Excel/LibreOffice treats a cell starting with `=`, `+`, `-`, `@`, a tab or a line break as a
+     * formula, so free text gets an apostrophe prefix. A column this exporter formatted itself
+     * (`+5.0`, `-12.5%`) is data: prefixing it would turn every metric column into text and break
+     * the CSV for other consumers, so numbers go through [csvNumber] instead.
+     */
+    fun csvNumber(value: String): String = quote(value)
 
     fun markdownField(value: String): String = value
         .replace("\\", "\\\\")
@@ -23,4 +29,12 @@ internal object ExportText {
         .replace("\r\n", "<br>")
         .replace("\n", "<br>")
         .replace("\r", "<br>")
+
+    private fun quote(value: String): String {
+        val needsQuotes = value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }
+        return if (needsQuotes) "\"${value.replace("\"", "\"\"")}\"" else value
+    }
+
+    private fun needsFormulaGuard(value: String): Boolean =
+        value.firstOrNull()?.let { it in "=+-@\t\r\n" } == true
 }
