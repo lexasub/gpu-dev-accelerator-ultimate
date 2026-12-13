@@ -22,26 +22,30 @@ class CudaGdbDapLaunchConfigTest {
             listOf(
                 "python3",
                 "/opt/gpudev/cuda_gdb_dap_adapter.py",
-                "--gdb",
-                "/usr/local/cuda/bin/cuda-gdb",
-                "--interpreter",
-                "mi2"
+                "--cuda-gdb",
+                "/usr/local/cuda/bin/cuda-gdb"
             ),
             config.adapterCommand()
         )
     }
 
     @Test
-    fun `adapter command honors python and interpreter overrides`() {
+    fun `adapter command honors python override and forwards extra gdb args`() {
         val config = CudaGdbDapLaunchConfig(
             adapterScript = "adapter.py",
             gdbPath = "cuda-gdb",
             pythonCommand = "/usr/bin/python3.11",
-            miInterpreter = "mi3"
+            extraGdbArgs = listOf("-q", "", "  ", "-nx")
         )
 
         assertEquals(
-            listOf("/usr/bin/python3.11", "adapter.py", "--gdb", "cuda-gdb", "--interpreter", "mi3"),
+            listOf(
+                "/usr/bin/python3.11",
+                "adapter.py",
+                "--cuda-gdb", "cuda-gdb",
+                "--gdb-arg", "-q",
+                "--gdb-arg", "-nx"
+            ),
             config.adapterCommand()
         )
     }
@@ -102,6 +106,16 @@ class CudaGdbDapLaunchConfigTest {
         val config = CudaGdbDapLaunchConfig(adapterScript = "adapter.py")
 
         assertEquals(mapOf("pid" to 4242), config.attachArguments(4242))
+    }
+
+    @Test
+    fun `attach arguments placeholder is safe when pid missing`() {
+        val config = CudaGdbDapLaunchConfig(adapterScript = "adapter.py")
+
+        assertEquals(mapOf("pid" to 0), config.attachArgumentsOrPlaceholder(null))
+        assertEquals(mapOf("pid" to 0), config.attachArgumentsOrPlaceholder(0))
+        assertEquals(mapOf("pid" to 0), config.attachArgumentsOrPlaceholder(-1))
+        assertEquals(mapOf("pid" to 7), config.attachArgumentsOrPlaceholder(7))
     }
 
     @Test

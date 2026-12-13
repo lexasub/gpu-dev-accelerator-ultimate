@@ -227,6 +227,33 @@ def _int(v: Any, default: int = 0) -> int:
         return default
 
 
+def _as_str_list(v: Any) -> List[str]:
+    if v is None:
+        return []
+    if isinstance(v, list):
+        return [str(x) for x in v]
+    if isinstance(v, tuple):
+        return [str(x) for x in v]
+    if isinstance(v, str):
+        return shlex.split(v)
+    return [str(v)]
+
+
+def _as_env_pairs(v: Any) -> List[Tuple[str, str]]:
+    if not isinstance(v, dict):
+        return []
+    pairs: List[Tuple[str, str]] = []
+    for k, val in v.items():
+        if k is None:
+            continue
+        name = str(k)
+        if not name:
+            continue
+        # DAP may pass null to unset; best-effort stringify.
+        pairs.append((name, "" if val is None else str(val)))
+    return pairs
+
+
 class CudaGdbDapAdapter:
     def __init__(self, cuda_gdb: str, extra_gdb_args: List[str]) -> None:
         self.cuda_gdb = cuda_gdb
@@ -456,35 +483,55 @@ class CudaGdbDapAdapter:
             self.send_response(req, False, message=str(e))
 
     def req_initialize(self, req: Dict[str, Any]) -> None:
+        # Advertise only capabilities this MVP actually supports.
         caps = {
             "supportsConfigurationDoneRequest": True,
             "supportsFunctionBreakpoints": True,
             "supportsTerminateRequest": True,
             "supportsEvaluateForHovers": True,
-            "supportsSetVariable": False,
-            "supportsConditionalBreakpoints": False,
-            "supportsHitConditionalBreakpoints": False,
-            "supportsLogPoints": False,
-            "supportsReadMemoryRequest": False,
-            "supportsDisassembleRequest": False,
         }
         self.send_response(req, True, caps)
         self.send_event("initialized")
 
     def req_launch(self, req: Dict[str, Any]) -> None:
         args = req.get("arguments") or {}
+        program = args.get("program")
+        if not isinstance(program, str) or not program.strip():
+            self.send_response(req, False, message="launch requires 'program' (path to executable)")
+            return
+        gdb = args.get("miDebuggerPath") or args.get("cudaGdbPath") or self.cuda_gdb
+        if not isinstance(gdb, str) or not gdb.strip():
+            self.send_response(req, False, message="launch requires 'miDebuggerPath' or 'cudaGdbPath'")
+            return
         self._mode = "launch"
         self._launch_args = args
-        gdb = args.get("miDebuggerPath") or args.get("cudaGdbPath") or self.cuda_gdb
         self.cuda_gdb = gdb
         self.start_gdb()
         self.send_response(req, True)
 
     def req_attach(self, req: Dict[str, Any]) -> None:
         args = req.get("arguments") or {}
-        self._mode = "attach"
-        self._attach_args = args
+        pid = args.get("processId") if args.get("processId") is not None else args.get("pid")
+        if pid is None or str(pid).strip() == "":
+            self.send_response(req, False, message="attach requires 'processId' or 'pid'")
+            return
+        try:
+            pid_int = int(pid)
+        except Exception:
+            self.send_response(req, False, message=f"attach requires numeric processId/pid, got: {pid!r}")
+            return
+        if pid_int <= 0:
+            self.send_response(req, False, message=f"attach requires processId/pid > 0, got: {pid_int}")
+            return
         gdb = args.get("miDebuggerPath") or args.get("cudaGdbPath") or self.cuda_gdb
+        if not isinstance(gdb, str) or not gdb.strip():
+            self.send_response(req, False, message="attach requires 'miDebuggerPath' or 'cudaGdbPath'")
+            return
+        self._mode = "attach"
+        # normalize so downstream code has a single key
+        args = dict(args)
+        args["processId"] = pid_int
+        self._attach_args = args
         self.cuda_gdb = gdb
         self.start_gdb()
         self.send_response(req, True)
@@ -562,44 +609,74 @@ class CudaGdbDapAdapter:
         self.send_response(req, True)
 
     def _do_launch(self) -> None:
-        args = self._launch_args
-        program = args.get("program") or args.get("miDebuggerServerAddress") or ""
+        args = self._launch_args or {}
+        program = args.get("program")
+        if not isinstance(program, str) or not program.strip():
+            self.send_event("output", {"category": "stderr", "output": "launch failed: missing 'program'\n"})
+            self.send_event("terminated", {})
+            return
         cwd = args.get("cwd") or args.get("workingDirectory") or ""
-        argv = args.get("args") or []
-        if isinstance(argv, str):
-            argv = shlex.split(argv)
-        stop_on_entry = bool(args.get("stopOnEntry"))
+        argv = _as_str_list(args.get("args"))
+        stop_on_entry_raw = args.get("stopOnEntry", False)
+        if isinstance(stop_on_entry_raw, str):
+            stop_on_entry = stop_on_entry_raw.strip().lower() in ("1", "true", "yes", "on")
+        else:
+            stop_on_entry = bool(stop_on_entry_raw)
         setup = args.get("setupCommands") or []
-        if cwd:
+        env_pairs = _as_env_pairs(args.get("env"))
+
+        if isinstance(cwd, str) and cwd.strip():
             self.mi_sync(f"-environment-cd {_mi_quote(cwd)}")
-        if program:
-            self.mi_sync(f"-file-exec-and-symbols {_mi_quote(program)}")
-        # setup commands (list of {text/description})
-        for sc in setup:
-            text = sc.get("text") if isinstance(sc, dict) else str(sc)
-            if text:
-                # send as CLI command via interpreter-exec
-                self.mi(f'-interpreter-exec console {_mi_quote(text)}')
+
+        self.mi_sync(f"-file-exec-and-symbols {_mi_quote(program)}")
+
+        # Apply environment for the inferior before run.
+        for name, value in env_pairs:
+            # Use console command; it handles quoting in a predictable way for gdb.
+            self.mi_sync(f"-interpreter-exec console {_mi_quote(f'set environment {name}={value}')}")
+
+        # setup commands (list of {text/description} or plain strings)
+        if isinstance(setup, list):
+            for sc in setup:
+                if isinstance(sc, dict):
+                    text = sc.get("text")
+                else:
+                    text = str(sc)
+                if isinstance(text, str) and text.strip():
+                    self.mi_sync(f"-interpreter-exec console {_mi_quote(text)}")
+
         # re-apply breakpoints (in case setBreakpoints happened before gdb ready / or to be safe)
         self._reapply_breakpoints(args)
+
         if argv:
             arg_str = " ".join(_mi_quote_plain(a) for a in argv)
             self.mi_sync(f"-exec-arguments {arg_str}")
+
         if stop_on_entry:
             # insert temp breakpoint at main and run
             self.mi_sync("-break-insert -t main")
-            self.mi("-exec-run")
-        else:
-            self.mi("-exec-run")
+        self.mi("-exec-run")
 
     def _do_attach(self) -> None:
-        args = self._attach_args
-        pid = args.get("processId") or args.get("pid")
+        args = self._attach_args or {}
+        pid = args.get("processId") if args.get("processId") is not None else args.get("pid")
         self._reapply_breakpoints(args)
-        if pid is None:
-            self.send_event("output", {"category": "stderr", "output": "attach: missing processId\n"})
+        if pid is None or str(pid).strip() == "":
+            # Should have been rejected at request time; keep defensive.
+            self.send_event("output", {"category": "stderr", "output": "attach failed: missing processId/pid\n"})
+            self.send_event("terminated", {})
             return
-        self.mi(f"-target-attach {pid}")
+        try:
+            pid_int = int(pid)
+        except Exception:
+            self.send_event("output", {"category": "stderr", "output": f"attach failed: invalid processId/pid: {pid!r}\n"})
+            self.send_event("terminated", {})
+            return
+        if pid_int <= 0:
+            self.send_event("output", {"category": "stderr", "output": f"attach failed: processId/pid must be > 0: {pid_int}\n"})
+            self.send_event("terminated", {})
+            return
+        self.mi(f"-target-attach {pid_int}")
 
     def _reapply_breakpoints(self, args: Dict[str, Any]) -> None:
         pending = args.get("_pending_bps") or {}

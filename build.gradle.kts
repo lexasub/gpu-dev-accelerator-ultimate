@@ -21,10 +21,15 @@ repositories {
 
 dependencies {
     intellijPlatform {
-        create(
-            providers.gradleProperty("platformType"),
-            providers.gradleProperty("platformVersion"),
-        )
+        val localPlatform = file("/opt/openIDE-253.28294.334.8")
+        if (localPlatform.isDirectory) {
+            local(localPlatform)
+        } else {
+            create(
+                providers.gradleProperty("platformType"),
+                providers.gradleProperty("platformVersion"),
+            )
+        }
         // Optional DAP client integration (OpenIDE/CLion/IDEA) — adapter is ours; UI transport is LSP4IJ.
         // Prefer marketplace coordinate when resolvable; local fallback for offline/dev envs.
         val localLsp4ij = file("/opt/openIDE-Pro-253.28294.334.1022/plugins/lsp4ij")
