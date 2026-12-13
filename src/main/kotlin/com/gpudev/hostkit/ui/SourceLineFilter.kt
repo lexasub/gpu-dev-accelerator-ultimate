@@ -22,9 +22,15 @@ class SourceLineFilter(
     private val localPath: (String) -> String?
 ) : Filter {
 
+    private val sourceExtensions = "cu|cuh|metal|cl|c|cpp|cc|h|hpp|vert|frag|comp|geom|tesc|tese|glsl|hlsl"
+
+    /**
+     * Both shapes start at a token boundary: the lookbehind stops a relative path such as
+     * `kernels/add.cu` from being matched from its last slash and reported as `/add.cu`.
+     */
     private val patterns = listOf(
-        Regex("""(/[^\s():]+\.(?:cu|cuh|metal|cl|c|cpp|cc|h|hpp|vert|frag|comp|geom|tesc|tese|glsl|hlsl))\((\d+)\)"""),
-        Regex("""(/[^\s():]+\.(?:cu|cuh|metal|cl|c|cpp|cc|h|hpp|vert|frag|comp|geom|tesc|tese|glsl|hlsl)):(\d+)""")
+        Regex("""(?<![\w./-])(/[^\s():]+\.(?:$sourceExtensions))\((\d+)\)"""),
+        Regex("""(?<![\w./-])(/[^\s():]+\.(?:$sourceExtensions)):(\d+)""")
     )
 
     override fun applyFilter(line: String, entireLength: Int): Filter.Result? {
