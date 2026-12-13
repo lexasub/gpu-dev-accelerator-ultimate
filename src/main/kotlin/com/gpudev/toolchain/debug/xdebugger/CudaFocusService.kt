@@ -28,7 +28,7 @@ internal class CudaFocusService(private val project: Project) : Disposable {
         val connected: Boolean = false,
         val running: Boolean = false,
         val snapshot: CudaFocusSnapshot = CudaFocusSnapshot(),
-        val message: String = "Create or select a CUDA GDB run configuration, then press Start"
+        val message: String = "Choose a CUDA GDB configuration (or click New…) and press Start"
     )
 
     private val listeners = CopyOnWriteArrayList<(State) -> Unit>()
@@ -47,11 +47,36 @@ internal class CudaFocusService(private val project: Project) : Disposable {
 
     fun currentState(): State = synchronized(lock) { state }
 
-    /** Starts the selected `CUDA GDB` configuration as an MI session; returns an error message. */
-    fun start(): String? {
+    /** All `CUDA GDB` configurations in this project, in Run Manager order. */
+    fun configurations(): List<CudaGdbRunConfiguration> =
+        RunManager.getInstance(project).allConfigurationsList.filterIsInstance<CudaGdbRunConfiguration>()
+
+    /** The configuration the Run Manager currently points at, or the first CUDA GDB one. */
+    fun selectedConfiguration(): CudaGdbRunConfiguration? {
+        val manager = RunManager.getInstance(project)
+        val selected = manager.selectedConfiguration?.configuration as? CudaGdbRunConfiguration
+        return selected ?: configurations().firstOrNull()
+    }
+
+    /** Makes [configuration] the Run Manager selection so the rest of the IDE agrees with the panel. */
+    fun select(configuration: CudaGdbRunConfiguration?) {
+        if (configuration == null) return
+        val manager = RunManager.getInstance(project)
+        val settings = manager.findSettings(configuration) ?: return
+        manager.selectedConfiguration = settings
+    }
+
+    /** Shows [message] in the panel status line (used for actionable Start errors). */
+    fun report(message: String) {
+        val next = synchronized(lock) { state.copy(message = message).also { state = it } }
+        listeners.forEach { it(next) }
+    }
+
+    /** Starts [configuration] (or the selected one) as an MI session; returns an error message. */
+    fun start(configuration: CudaGdbRunConfiguration? = null): String? {
         if (synchronized(lock) { session != null }) return "A cuda-gdb MI session is already running"
-        val configuration = selectedConfiguration()
-            ?: return "Create a CUDA GDB run configuration first"
+        val configuration = configuration ?: selectedConfiguration()
+            ?: return "No CUDA GDB configuration yet — click New… in the GPU CUDA Debug tool window"
         val plan = CudaMiSessionStarter.plan(project, configuration.toSpec())
         val ready = when (plan) {
             is CudaMiLaunchPlan.Failure -> return plan.message
@@ -135,13 +160,6 @@ internal class CudaFocusService(private val project: Project) : Disposable {
 
     override fun dispose() {
         stop()
-    }
-
-    private fun selectedConfiguration(): CudaGdbRunConfiguration? {
-        val manager = RunManager.getInstance(project)
-        val selected = manager.selectedConfiguration?.configuration as? CudaGdbRunConfiguration
-        return selected ?: manager.allConfigurationsList.filterIsInstance<CudaGdbRunConfiguration>()
-            .firstOrNull()
     }
 
     private fun onEvent(event: CudaMiEvent) {

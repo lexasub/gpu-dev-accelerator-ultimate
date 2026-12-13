@@ -36,6 +36,7 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     private val treeModel = DefaultTreeModel(DefaultMutableTreeNode("No CUDA focus data"))
     private val status = JBLabel()
     private val toolbar = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0))
+    private val configBar = CudaFocusConfigurationBar(project, service)
 
     private lateinit var startButton: JButton
     private lateinit var refreshButton: JButton
@@ -55,7 +56,7 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
 
     init {
         border = JBUI.Borders.empty(6)
-        add(createToolbar(), BorderLayout.NORTH)
+        add(createHeader(), BorderLayout.NORTH)
         tree.model = treeModel
         tree.showsRootHandles = true
         tree.isRootVisible = false
@@ -75,8 +76,16 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
         render(service.currentState())
     }
 
+    private fun createHeader(): JPanel {
+        createToolbar()
+        return JPanel(BorderLayout(0, 4)).apply {
+            add(configBar, BorderLayout.NORTH)
+            add(toolbar, BorderLayout.SOUTH)
+        }
+    }
+
     private fun createToolbar(): JPanel {
-        startButton = button("Start") { service.start() }
+        startButton = button("Start") { startSelected() }
         refreshButton = button("Refresh") { service.refresh() }
         focusButton = button("Set Focus") { focusSelected() }
         stepIntoButton = button("Step Into") { service.stepInto() }
@@ -98,6 +107,20 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     private fun button(text: String, action: () -> Unit): JButton = JButton(text).apply {
         margin = JBUI.insets(2, 8)
         addActionListener { action() }
+    }
+
+    private fun startSelected() {
+        val configuration = configBar.selectedConfiguration()
+        if (configuration == null) {
+            service.report(
+                "No CUDA GDB configuration yet — click New…, choose the executable or attach PID, " +
+                    "save it, then press Start."
+            )
+            configBar.createConfiguration()
+            return
+        }
+        service.select(configuration)
+        service.start(configuration)?.let(service::report)
     }
 
     private fun selectedNode(): CudaFocusNode? {
@@ -127,6 +150,10 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     }
 
     private fun render(state: CudaFocusService.State) {
+        if (!state.connected && configBar.isEmpty()) {
+            // A configuration may have been added through Run | Edit Configurations while this tab was open.
+            configBar.ensureLoaded()
+        }
         startButton.isEnabled = !state.connected
         refreshButton.isEnabled = state.connected
         focusButton.isEnabled = state.connected && selectedNode()?.let { !it.focus.isEmpty } == true
@@ -146,8 +173,15 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
         val focus = state.snapshot.focus.describe()
         val frame = state.snapshot.frames.firstOrNull { it.level == state.snapshot.selectedFrame }
         val warning = state.snapshot.warnings.firstOrNull()
+        val noConfiguration = !state.connected && service.configurations().isEmpty()
+        val message = if (noConfiguration) {
+            "No CUDA GDB configuration yet — click New…, choose the executable or attach PID, " +
+                "save it, then press Start."
+        } else {
+            state.message
+        }
         val parts = buildList {
-            add(state.message)
+            add(message)
             if (frame != null) add("frame #${frame.level} ${frame.function} ${frame.location}".trim())
             if (focus != null) add("focus: $focus")
             if (warning != null) add("warning: $warning")

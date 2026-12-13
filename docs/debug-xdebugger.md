@@ -51,7 +51,8 @@ focus tree. The DAP adapter remains the generic transport; both are exercised ag
 | `CudaMiProcessChannel.kt` | Plain-pipe `cuda-gdb` process (MI is line oriented, no PTY) |
 | `CudaMiSessionStarter.kt` | Resolves `CudaGdbRunSpec` into a launch plan |
 | `CudaFocusTree.kt` | Pure tree builder (also covers the lane fallback) |
-| `CudaFocusService.kt` | Project service: selected run configuration, session lifecycle, state |
+| `CudaFocusService.kt` | Project service: configuration list/selection, session lifecycle, state |
+| `CudaFocusConfigurationBar.kt` | "Configuration:" row: combo, New… (Run Manager) and Edit… |
 | `CudaFocusPanel.kt` | Swing tree, toolbar and status line; renders snapshots only |
 
 Everything except the panel, service and process channel is pure JVM code with no IDE fixture,
@@ -59,12 +60,20 @@ covered by `src/test/kotlin/com/gpudev/toolchain/debug/xdebugger/`.
 
 ## Usage
 
-1. Create or select a `CUDA GDB` run configuration (launch or attach; local or plugin SSH).
-2. Open **GPU CUDA Debug** in the bottom tool window and press **Start**.
-3. Press **Continue** (first press runs the inferior), wait for a stop, then select a node and press
+1. Open **GPU CUDA Debug** (bottom tool window). Its **Configuration:** row lists every `CUDA GDB`
+   run configuration in the project.
+2. If the list is empty, or you want another configuration, click **New…**. This opens
+   **Run | Edit Configurations** on a fresh `CUDA GDB` configuration; the same dialog is reachable
+   from **Run | Edit Configurations… → + → CUDA GDB**. Choose **Launch** (executable, arguments,
+   working directory) or **Attach** (PID), set the cuda-gdb path if it is not on `PATH`, and press
+   **OK**.
+3. Pick the configuration in the combo. The panel also makes it the Run Manager selection, so the
+   standard Run menu agrees. Press **Start**. If no configuration exists, **Start** offers the same
+   creation dialog instead of silently doing nothing.
+4. Press **Continue** (first press runs the inferior), wait for a stop, then select a node and press
    **Set Focus**. Refresh happens automatically on every stop; **Refresh** re-reads the tables while
    stopped.
-4. Step Into/Step Over drive the same MI process; the tree refreshes on the next stop.
+5. Step Into/Step Over drive the same MI process; the tree refreshes on the next stop.
 
 ## Deferred / not implemented
 

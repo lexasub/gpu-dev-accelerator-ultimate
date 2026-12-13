@@ -40,7 +40,8 @@ vulkaninfo, renderdoccmd) or by deterministic static analysis — no mock data.
   remote host; CLion SSH without a shared filesystem is not supported yet. The adapter is exposed through
   LSP4IJ only — CLion's built-in DAP client has not been verified
 - **GPU CUDA Debug** — native cuda-gdb MI tool window with the kernel → block → warp → lane tree, focus
-  switching and step/continue/interrupt on the same session
+  switching and step/continue/interrupt on the same session. Pick a `CUDA GDB` run configuration in the
+  tool window (or click **New…** / use **Run | Edit Configurations… → + → CUDA GDB**), then press **Start**
 - **GPU Information** — nvidia-smi device query + Apple GPUs via system_profiler
 - **Multi-GPU Topology** (Ctrl+Alt+G) — real link matrix from `nvidia-smi topo -m` with live utilization
 - **Two remote backends** — CLion's default SSH toolchain (CLion deployment maps local↔remote paths) or the
