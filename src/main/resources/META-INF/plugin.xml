@@ -31,8 +31,9 @@ Every feature is backed by a real tool integration or deterministic analysis —
 <h3>Debugging</h3>
 <ul>
   <li>CUDA source-level debugging with cuda-gdb over DAP: launch or attach by PID, breakpoints, stepping, threads, stack, scopes, evaluate and terminate</li>
-  <li>CLion 2025.3+ uses its built-in DAP client; IntelliJ IDEA and OpenIDE use the optional LSP4IJ plugin</li>
+  <li>IntelliJ IDEA and OpenIDE use the optional LSP4IJ plugin; the adapter is exposed through LSP4IJ only (CLion's built-in DAP client is not verified)</li>
   <li>Shared-filesystem SSH profiles run the adapter and cuda-gdb on the remote host with local-to-remote path mapping</li>
+  <li>Native GPU CUDA Debug tool window: kernel to block to warp to lane tree, focus switching and step/continue/interrupt on a cuda-gdb MI session</li>
 </ul>
 
 <h3>Toolchain Integration</h3>
@@ -41,7 +42,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
       errors clickable in the GPU Dev console</li>
   <li>Show CUDA SASS beside its source, with optional PTX comparison and source-line mapping</li>
   <li>Memory checking via compute-sanitizer (or cuda-memcheck)</li>
-  <li>Kernel profiling via Nsight Compute (ncu) or nvprof</li>
+  <li>Kernel profiling via Nsight Compute (ncu) or Nsight Systems (nsys), report import and A/B comparison; Profile from IDE runs the profiler and imports the produced report</li>
   <li>GPU inventory from nvidia-smi and system_profiler (Apple GPUs)</li>
   <li>Live multi-GPU topology from nvidia-smi topo (NVLink/PIX/PHB/SYS links, utilization, memory)</li>
   <li>Two remote backends: CLion's SSH toolchain, or the plugin-owned SSH backend for shared/NFS mounts (no sync, no transfers)</li>
@@ -60,7 +61,7 @@ Every feature is backed by a real tool integration or deterministic analysis —
 <h3>Requirements</h3>
 <ul>
   <li>Any IntelliJ-based IDE 2025.3 or newer (build 253), running on Java 21</li>
-  <li>CUDA debugging in IntelliJ IDEA/OpenIDE needs the optional LSP4IJ plugin; CLion 2025.3+ includes a DAP client</li>
+  <li>CUDA debugging in IntelliJ IDEA/OpenIDE needs the optional LSP4IJ plugin</li>
   <li>NVIDIA CUDA Toolkit for CUDA compile/profile/sanitize/debug features (cuda-gdb for debugging)</li>
   <li>Vulkan SDK and tools (glslc, spirv-val, spirv-dis, vulkaninfo, renderdoccmd) are optional and only needed for Vulkan features</li>
   <li>macOS for Apple GPU detection</li>

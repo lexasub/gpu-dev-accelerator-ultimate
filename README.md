@@ -35,9 +35,12 @@ vulkaninfo, renderdoccmd) or by deterministic static analysis — no mock data.
 - **Build CUDA Debug Executable** — link selected `.cu` files into an executable for cuda-gdb, honoring
   `-g` (host debug info) and `-G` (device debug info, forces `-O0` for device code)
 - **Debug with cuda-gdb** — interactive cuda-gdb session in a Run tab, plus source-level DAP debugging in
-  CLion 2025.3+ or in IntelliJ IDEA/OpenIDE with the optional LSP4IJ plugin: launch or attach by PID,
-  breakpoints, stepping, threads, stack, scopes and evaluate. Shared-filesystem SSH profiles run the adapter
-  and `cuda-gdb` on the remote host; CLion SSH without a shared filesystem is not supported yet
+  IntelliJ IDEA/OpenIDE through the optional LSP4IJ plugin: launch or attach by PID, breakpoints, stepping,
+  threads, stack, scopes and evaluate. Shared-filesystem SSH profiles run the adapter and `cuda-gdb` on the
+  remote host; CLion SSH without a shared filesystem is not supported yet. The adapter is exposed through
+  LSP4IJ only — CLion's built-in DAP client has not been verified
+- **GPU CUDA Debug** — native cuda-gdb MI tool window with the kernel → block → warp → lane tree, focus
+  switching and step/continue/interrupt on the same session
 - **GPU Information** — nvidia-smi device query + Apple GPUs via system_profiler
 - **Multi-GPU Topology** (Ctrl+Alt+G) — real link matrix from `nvidia-smi topo -m` with live utilization
 - **Two remote backends** — CLion's default SSH toolchain (CLion deployment maps local↔remote paths) or the
@@ -69,8 +72,8 @@ vulkaninfo, renderdoccmd) or by deterministic static analysis — no mock data.
 - Any IntelliJ-based IDE 2025.3 or newer (build 253+) running on Java 21
 - Remote execution through a CLion SSH toolchain (CLion 2025.3+) or the plugin's own SSH backend in any
   supported IDE (system `ssh` client with non-interactive key/agent auth); without either, tools run locally
-- CUDA source-level debugging through `cuda-gdb` and a DAP client: CLion 2025.3+ has one built in, while
-  IntelliJ IDEA and OpenIDE use the optional [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij) plugin
+- CUDA source-level debugging through `cuda-gdb` and the optional
+  [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij) DAP client in IntelliJ IDEA/OpenIDE
 - NVIDIA CUDA Toolkit for compile/profile/sanitize/debug features (`nvcc`, `compute-sanitizer`, `ncu`,
   `cuda-gdb` on PATH, or set paths per toolchain profile in **Settings | Tools | GPU Dev Accelerator**)
 - Vulkan SDK/tools (`glslc`, `spirv-val`, `spirv-dis`, `vulkaninfo`, `renderdoccmd`) are optional and only
