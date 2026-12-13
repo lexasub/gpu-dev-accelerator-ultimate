@@ -17,6 +17,7 @@
 
 ### Changed
 - **GPU CUDA Debug** now has a **Configuration:** picker with **New…** and **Edit…** actions, so a `CUDA GDB` run configuration can be created from the tool window (or via Run | Edit Configurations). Start errors are shown in the status line instead of being dropped, and the empty state explains the exact next step.
+- **GPU Profiler** now has **Profile from IDE… / Import NCU… / Import NSYS…** buttons in the tool window, and the profile dialog states that **Executable** is the program to profile (not `ncu`/`nsys`). The report is still imported automatically when the run finishes.
 - **Minimum IDE is now IntelliJ Platform 2025.3 (build 253) on Java 21.** This is a breaking platform jump: users on 2023.2–2025.2 stay on 2026.9.2 and will not receive this update.
 - CI builds and verifies on Java 21 and resolves the platform from the IntelliJ Maven archive instead of installer coordinates. Offline builds opt in explicitly with `-PlocalPlatformPath` / `-PlocalLsp4ijPath`.
 - Release archives are only signed when `CERTIFICATE_CHAIN`, `PRIVATE_KEY` and `PRIVATE_KEY_PASSWORD` are set; check the signature before publishing.

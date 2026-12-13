@@ -1,9 +1,24 @@
 # Profiling from the IDE
 
-**GPU Dev | Profile from IDE…** (also in **Tools**) runs Nsight Compute (`ncu`) or Nsight
-Systems (`nsys`) on a program and opens the report in the **GPU Profiler** tool window. It is
-the session workflow that complements the one-shot **Profile Executable (Nsight Compute)**
-action, which prints `ncu --print-summary` to the console only.
+**Profile from IDE…** runs Nsight Compute (`ncu`) or Nsight Systems (`nsys`) on a program and
+opens the report in the **GPU Profiler** tool window. It is the session workflow that complements
+the one-shot **Profile Executable (Nsight Compute)** action, which prints `ncu --print-summary` to
+the console only.
+
+## Quick start
+
+1. Open the **GPU Profiler** tool window (bottom) and click **Profile from IDE…**. The same action
+   is in **Tools | Profile from IDE…**.
+2. Pick **Nsight Compute** or **Nsight Systems**.
+3. Set **Executable** to the program you want to profile — not `ncu`/`nsys` itself. Arguments and
+   working directory are optional.
+4. Press **OK**. A Run tab streams the profiler; when it exits, the report under
+   `<project>/.gpudev/profiler/<timestamp>-<tool>/` is imported into the Profiler tool window
+   automatically.
+
+To profile a process that is already running, tick **Attach to an already running process** and
+enter the PID. Nsight Compute needs the target to have been started with `ncu --mode=launch`;
+Nsight Systems 2026.3 has no CLI attach and says so before running. Details are below.
 
 ## What runs
 

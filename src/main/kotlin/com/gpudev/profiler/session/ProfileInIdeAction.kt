@@ -48,7 +48,8 @@ class ProfileInIdeAction : AnAction() {
         profile(project)
     }
 
-    private fun profile(project: Project) {
+    /** Entry point shared by the Tools action and the Profiler tool-window button. */
+    internal fun profile(project: Project) {
         val flavorReason = GpuActionPresentation.cudaToolUnavailableReason(
             GpuToolchain.activeProfile(project).flavor
         )

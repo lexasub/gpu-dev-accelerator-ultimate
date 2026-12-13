@@ -84,26 +84,38 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
         return ValidationInfo(error, offendingField(error))
     }
 
-    override fun createCenterPanel(): JComponent = form.addFields(FormBuilder.createFormBuilder())
-        .addLabeledComponent("Profiler:", toolBox)
-        .addLabeledComponent("NCU set:", ncuSetBox)
-        .addLabeledComponent("NSYS trace domains:", traceField)
-        .addComponent(attachBox)
-        .addLabeledComponent("Attach PID:", pidField)
-        .addComponent(attachHint)
-        .addLabeledComponent("Output directory:", outputLabel)
-        .addVerticalGap(6)
-        .addComponent(
-            JBLabel(
-                "<html>Output streams live into a Run tab; use its Stop button to cancel, and a " +
-                    "stopped run is never imported. The report is imported automatically when the " +
-                    "program exits.<br>Local and plugin SSH shared-filesystem profiles write straight " +
-                    "into the project. CLion remote needs the deployment to sync <code>.gpudev</code> " +
-                    "back to the project root; creating the run directory on the remote host is not " +
-                    "automated.</html>"
+    override fun createCenterPanel(): JComponent {
+        val builder = FormBuilder.createFormBuilder()
+            .addComponent(
+                JBLabel(
+                    "<html><b>Profile a program with Nsight Compute or Nsight Systems.</b><br>" +
+                        "Choose the profiler and the program to launch (not " +
+                        "<code>ncu</code>/<code>nsys</code>), then press OK. The profiler runs in a " +
+                        "Run tab and the report is imported automatically.</html>"
+                )
             )
-        )
-        .panel
+            .addVerticalGap(6)
+        return form.addFields(builder)
+            .addLabeledComponent("Profiler:", toolBox)
+            .addLabeledComponent("NCU set:", ncuSetBox)
+            .addLabeledComponent("NSYS trace domains:", traceField)
+            .addComponent(attachBox)
+            .addLabeledComponent("Attach PID:", pidField)
+            .addComponent(attachHint)
+            .addLabeledComponent("Output directory:", outputLabel)
+            .addVerticalGap(6)
+            .addComponent(
+                JBLabel(
+                    "<html>Output streams live into a Run tab; use its Stop button to cancel, and a " +
+                        "stopped run is never imported. The report is imported automatically when the " +
+                        "program exits.<br>Local and plugin SSH shared-filesystem profiles write straight " +
+                        "into the project. CLion remote needs the deployment to sync <code>.gpudev</code> " +
+                        "back to the project root; creating the run directory on the remote host is not " +
+                        "automated.</html>"
+                )
+            )
+            .panel
+    }
 
     override fun doOKAction() {
         form.save()

@@ -20,6 +20,9 @@ import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JTabbedPane
 import com.gpudev.profiler.nav.MappedAssemblyNavigator
+import com.gpudev.profiler.session.ProfileInIdeAction
+import java.awt.FlowLayout
+import javax.swing.JButton
 
 class ProfilerToolWindowFactory : ToolWindowFactory {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
@@ -52,27 +55,50 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
             onRecentSelected = openRecent
         ).apply { showReport(service.currentNsys()) }
         val empty = JPanel(BorderLayout()).apply {
-            add(JLabel("Import an NCU or NSYS report from the GPU Dev > Profiler menu.", JLabel.CENTER))
+            add(JLabel(NO_REPORT_TEXT, JLabel.CENTER))
         }
         val tabs = JTabbedPane().apply {
             addTab("Overview", empty)
             addTab("Nsight Compute", ncu)
             addTab("Nsight Systems", nsys)
         }
+        val toolbar = createToolbar(project)
         val listener: () -> Unit = {
             ncu.showReport(service.currentNcu(), service.currentMappedNcuMetrics())
             ncu.showComparison(service.currentNcuComparison())
             nsys.showReport(service.currentNsys())
             empty.removeAll()
-            empty.add(JLabel(
-                service.lastMessage() ?: "Import an NCU or NSYS report from the GPU Dev > Profiler menu.",
-                JLabel.CENTER
-            ))
+            empty.add(JLabel(service.lastMessage() ?: NO_REPORT_TEXT, JLabel.CENTER))
             empty.revalidate()
             empty.repaint()
         }
         service.addListener(listener)
         Disposer.register(project, Disposable { service.removeListener(listener) })
-        toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(tabs, "Profiler", false))
+        val root = JPanel(BorderLayout()).apply {
+            add(toolbar, BorderLayout.NORTH)
+            add(tabs, BorderLayout.CENTER)
+        }
+        toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(root, "Profiler", false))
+    }
+
+    private fun createToolbar(project: Project): JPanel = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
+        add(JButton("Profile from IDE…").apply {
+            toolTipText = "Run Nsight Compute or Nsight Systems on a program and import the report"
+            addActionListener { ProfileInIdeAction().profile(project) }
+        })
+        add(JButton("Import NCU…").apply {
+            toolTipText = "Import an existing .ncu-rep report"
+            addActionListener { importNcuReport(project) }
+        })
+        add(JButton("Import NSYS…").apply {
+            toolTipText = "Import an existing .nsys-rep report"
+            addActionListener { importNsysReport(project) }
+        })
+    }
+
+    private companion object {
+        const val NO_REPORT_TEXT =
+            "No report loaded. Click Profile from IDE… to run a profiler, or Import NCU…/Import NSYS… " +
+                "for an existing report."
     }
 }
