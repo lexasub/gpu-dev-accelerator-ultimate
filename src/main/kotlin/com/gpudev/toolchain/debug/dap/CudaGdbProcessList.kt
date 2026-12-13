@@ -126,16 +126,17 @@ internal object CudaGdbProcessList {
         processes: List<CudaGdbProcess>,
         query: String,
         gpuOnly: Boolean = false
-    ): List<CudaGdbProcess> {
+    ): List<CudaGdbProcess> = processes.filter { matches(it, query, gpuOnly) }
+
+    /** Single-process form of [filter], so a table model can decide one row at a time. */
+    fun matches(process: CudaGdbProcess, query: String, gpuOnly: Boolean = false): Boolean {
         val needle = query.trim().lowercase()
-        return processes.filter { process ->
-            val matchesQuery = needle.isEmpty() ||
-                process.pid.toString().contains(needle) ||
-                process.name.lowercase().contains(needle) ||
-                process.commandLine.orEmpty().lowercase().contains(needle)
-            val matchesKind = !gpuOnly || process.gpu
-            matchesQuery && matchesKind
-        }
+        val matchesQuery = needle.isEmpty() ||
+            process.pid.toString().contains(needle) ||
+            process.name.lowercase().contains(needle) ||
+            process.commandLine.orEmpty().lowercase().contains(needle)
+        val matchesKind = !gpuOnly || process.gpu
+        return matchesQuery && matchesKind
     }
 
     /**

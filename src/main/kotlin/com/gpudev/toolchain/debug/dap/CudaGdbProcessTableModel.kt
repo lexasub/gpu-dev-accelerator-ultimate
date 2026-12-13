@@ -4,29 +4,28 @@
  */
 package com.gpudev.toolchain.debug.dap
 
-import javax.swing.table.AbstractTableModel
+import com.gpudev.hostkit.ui.FilterableTableModel
 
 /**
  * Swing table model for the attach process picker.
  *
- * Holds the full snapshot and applies [CudaGdbProcessList.filter] for the search field and the
+ * Holds the full snapshot and applies [CudaGdbProcessList.matches] for the search field and the
  * "GPU processes only" toggle, so the visible rows and the selection mapping stay trivial.
+ * Row bookkeeping itself lives in [FilterableTableModel].
  */
 internal class CudaGdbProcessTableModel(private val allProcesses: List<CudaGdbProcess>) :
-    AbstractTableModel() {
+    FilterableTableModel<CudaGdbProcess>(allProcesses) {
 
-    private var query: String = ""
     private var gpuOnly: Boolean = allProcesses.any { it.gpu }
-    private var rows: List<CudaGdbProcess> = filteredRows()
+
+    init {
+        // The toggle starts checked when the snapshot has GPU processes, so the first render must
+        // already be filtered.
+        refresh()
+    }
 
     val isGpuOnly: Boolean get() = gpuOnly
     val hasGpuProcesses: Boolean get() = allProcesses.any { it.gpu }
-
-    fun setQuery(value: String) {
-        if (value == query) return
-        query = value
-        refresh()
-    }
 
     fun setGpuOnly(value: Boolean) {
         if (value == gpuOnly) return
@@ -34,16 +33,15 @@ internal class CudaGdbProcessTableModel(private val allProcesses: List<CudaGdbPr
         refresh()
     }
 
-    fun processAt(row: Int): CudaGdbProcess? = rows.getOrNull(row)
-
-    override fun getRowCount(): Int = rows.size
+    override fun matches(item: CudaGdbProcess, query: String): Boolean =
+        CudaGdbProcessList.matches(item, query, gpuOnly)
 
     override fun getColumnCount(): Int = COLUMNS.size
 
     override fun getColumnName(column: Int): String = COLUMNS[column]
 
     override fun getValueAt(rowIndex: Int, columnIndex: Int): Any? {
-        val process = rows[rowIndex]
+        val process = visibleRows[rowIndex]
         return when (columnIndex) {
             COLUMN_PID -> process.pid
             COLUMN_NAME -> process.name.ifBlank { "?" }
@@ -53,14 +51,6 @@ internal class CudaGdbProcessTableModel(private val allProcesses: List<CudaGdbPr
             else -> process.commandLine.orEmpty()
         }
     }
-
-    private fun refresh() {
-        rows = filteredRows()
-        fireTableDataChanged()
-    }
-
-    private fun filteredRows(): List<CudaGdbProcess> =
-        CudaGdbProcessList.filter(allProcesses, query, gpuOnly)
 
     private companion object {
         val COLUMNS = listOf("PID", "Process", "GPU memory", "Command line")

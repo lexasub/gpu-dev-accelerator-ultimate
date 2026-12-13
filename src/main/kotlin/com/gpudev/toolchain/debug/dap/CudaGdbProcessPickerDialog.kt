@@ -129,7 +129,7 @@ internal class CudaGdbProcessPickerDialog(
 
     private fun currentSelection(): CudaGdbProcess? {
         val row = table.selectedRow
-        return if (row < 0) null else model.processAt(row)
+        return if (row < 0) null else model.itemAt(row)
     }
 
     private fun selectFirstRow() {

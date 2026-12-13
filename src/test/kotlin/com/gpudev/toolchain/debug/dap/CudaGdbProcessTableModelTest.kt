@@ -24,7 +24,7 @@ class CudaGdbProcessTableModelTest {
         assertTrue(model.isGpuOnly)
         assertTrue(model.hasGpuProcesses)
         assertEquals(1, model.rowCount)
-        assertEquals(42, model.processAt(0)?.pid)
+        assertEquals(42, model.itemAt(0)?.pid)
         assertEquals(42, model.getValueAt(0, 0))
         assertEquals("python3", model.getValueAt(0, 1))
         assertEquals("512 MiB", model.getValueAt(0, 2))
@@ -38,7 +38,7 @@ class CudaGdbProcessTableModelTest {
         model.setGpuOnly(false)
 
         assertEquals(2, model.rowCount)
-        assertEquals(listOf(42, 7), (0 until model.rowCount).map { model.processAt(it)?.pid })
+        assertEquals(listOf(42, 7), (0 until model.rowCount).map { model.itemAt(it)?.pid })
         assertNull(model.getValueAt(1, 2))
     }
 
@@ -50,12 +50,12 @@ class CudaGdbProcessTableModelTest {
         model.setQuery("init")
 
         assertEquals(1, model.rowCount)
-        assertEquals(7, model.processAt(0)?.pid)
+        assertEquals(7, model.itemAt(0)?.pid)
 
         model.setQuery("42")
 
         assertEquals(1, model.rowCount)
-        assertEquals(42, model.processAt(0)?.pid)
+        assertEquals(42, model.itemAt(0)?.pid)
     }
 
     @Test
