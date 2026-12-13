@@ -1,0 +1,73 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Google Shaderc over Glslang; 11
+; Bound: 44
+; Schema: 0
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main" %gl_GlobalInvocationID
+               OpExecutionMode %4 LocalSize 64 1 1
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpDecorate %_struct_18 BufferBlock
+               OpMemberDecorate %_struct_18 0 NonReadable
+               OpMemberDecorate %_struct_18 0 Offset 0
+               OpDecorate %20 NonReadable
+               OpDecorate %20 Binding 2
+               OpDecorate %20 DescriptorSet 0
+               OpDecorate %_runtimearr_float_0 ArrayStride 4
+               OpDecorate %_struct_25 BufferBlock
+               OpMemberDecorate %_struct_25 0 NonWritable
+               OpMemberDecorate %_struct_25 0 Offset 0
+               OpDecorate %27 NonWritable
+               OpDecorate %27 Binding 0
+               OpDecorate %27 DescriptorSet 0
+               OpDecorate %_runtimearr_float_1 ArrayStride 4
+               OpDecorate %_struct_33 BufferBlock
+               OpMemberDecorate %_struct_33 0 NonWritable
+               OpMemberDecorate %_struct_33 0 Offset 0
+               OpDecorate %35 NonWritable
+               OpDecorate %35 Binding 1
+               OpDecorate %35 DescriptorSet 0
+               OpDecorate %gl_WorkGroupSize BuiltIn WorkgroupSize
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_0 = OpConstant %uint 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+      %float = OpTypeFloat 32
+%_runtimearr_float = OpTypeRuntimeArray %float
+ %_struct_18 = OpTypeStruct %_runtimearr_float
+%_ptr_Uniform__struct_18 = OpTypePointer Uniform %_struct_18
+         %20 = OpVariable %_ptr_Uniform__struct_18 Uniform
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_runtimearr_float_0 = OpTypeRuntimeArray %float
+ %_struct_25 = OpTypeStruct %_runtimearr_float_0
+%_ptr_Uniform__struct_25 = OpTypePointer Uniform %_struct_25
+         %27 = OpVariable %_ptr_Uniform__struct_25 Uniform
+%_ptr_Uniform_float = OpTypePointer Uniform %float
+%_runtimearr_float_1 = OpTypeRuntimeArray %float
+ %_struct_33 = OpTypeStruct %_runtimearr_float_1
+%_ptr_Uniform__struct_33 = OpTypePointer Uniform %_struct_33
+         %35 = OpVariable %_ptr_Uniform__struct_33 Uniform
+    %uint_64 = OpConstant %uint 64
+     %uint_1 = OpConstant %uint 1
+%gl_WorkGroupSize = OpConstantComposite %v3uint %uint_64 %uint_1 %uint_1
+          %4 = OpFunction %void None %3
+          %5 = OpLabel
+         %14 = OpAccessChain %_ptr_Input_uint %gl_GlobalInvocationID %uint_0
+         %15 = OpLoad %uint %14
+         %30 = OpAccessChain %_ptr_Uniform_float %27 %int_0 %15
+         %31 = OpLoad %float %30
+         %37 = OpAccessChain %_ptr_Uniform_float %35 %int_0 %15
+         %38 = OpLoad %float %37
+         %39 = OpFAdd %float %31 %38
+         %40 = OpAccessChain %_ptr_Uniform_float %20 %int_0 %15
+               OpStore %40 %39
+               OpReturn
+               OpFunctionEnd
