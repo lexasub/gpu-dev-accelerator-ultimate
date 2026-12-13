@@ -22,22 +22,27 @@ object NcuSets {
 }
 
 /**
- * NSYS `--trace` domains. Only names documented by the Nsight Systems User Guide are accepted, so
- * a typo fails in the dialog instead of after a multi-minute profiling run.
+ * NSYS `--trace` domains accepted by the dialog.
  *
- * `none` is excluded because this action always needs at least one collector. `syscalls` is not a
- * `--trace` domain any more: current nsys documents `--syscall=<scope>` and ignores the old
- * `--trace=syscall`. `cudahwc` and `vpi` are likewise not documented domains; the current name for
- * CUDA hardware tracing is `cuda` (with `cuda-sw` as the software fallback).
+ * Nsight Systems moves domains between releases (for example `syscall` is a valid `--trace` value
+ * in 2025.1, while 2026.x documents a separate `--syscall=<scope>` switch), so this is a superset
+ * of the domains documented by the 2022.4-2026.x guides. Keeping the superset lets users of older
+ * and newer toolkits pick their domain; an unknown domain still fails immediately when nsys
+ * validates its own argv, not after a long profiling run. `none` is excluded because this action
+ * always needs at least one collector.
+ *
+ * `syscalls` (plural) and `vpi` were never `--trace` domains: the former only appears as the
+ * Linux seccomp/syscall-table name and the latter in no guide from 2022.4 onwards. `cudahwc` is
+ * also not a domain; CUDA hardware tracing is selected with `cuda` (`cuda-sw` forces software).
  */
 object NsysTrace {
     val supported: Set<String> = setOf(
         "cublas", "cublas-verbose", "cuda", "cuda-sw", "cudla", "cudla-verbose", "cudnn",
-        "cusolver", "cusolver-verbose", "cusparse-verbose", "dx11", "dx11-annotations", "dx12",
-        "dx12-annotations", "gds", "mpi", "nccl", "nvtx", "nvvideo", "openacc", "opengl",
-        "opengl-annotations", "openmp", "openxr", "openxr-annotations", "oshmem", "osrt",
-        "python-gil", "s3", "s3-verbose", "tegra-accelerators", "ucx", "vulkan",
-        "vulkan-annotations", "wddm"
+        "cusolver", "cusolver-verbose", "cusparse", "cusparse-verbose", "dx11",
+        "dx11-annotations", "dx12", "dx12-annotations", "gds", "mpi", "nccl", "nvmedia", "nvtx",
+        "nvvideo", "openacc", "opengl", "opengl-annotations", "openmp", "openxr",
+        "openxr-annotations", "oshmem", "osrt", "python-gil", "s3", "s3-verbose", "syscall",
+        "tegra-accelerators", "ucx", "vulkan", "vulkan-annotations", "wddm"
     )
 
     /** Parses the comma-separated dialog value into canonical, distinct, lower-case tokens. */

@@ -55,16 +55,24 @@ class ProfilerSessionValidationTest {
 
     @Test
     fun `documented nsys trace domains are accepted`() {
-        val trace = listOf("cuda", "cuda-sw", "osrt", "vulkan", "nvtx", "nccl", "python-gil")
+        val trace = listOf(
+            "cuda", "cuda-sw", "osrt", "vulkan", "nvtx", "nccl", "python-gil",
+            // 2025.1 domain and older-release domains kept in the superset
+            "syscall", "cusparse", "nvmedia", "dx12", "openxr", "tegra-accelerators"
+        )
 
         assertTrue(nsysRequest(trace = trace).validationErrors().isEmpty())
     }
 
     @Test
     fun `removed trace aliases are rejected`() {
-        val error = nsysRequest(trace = listOf("cuda", "syscalls")).validationErrors().single()
+        val error = nsysRequest(trace = listOf("cuda", "syscalls", "vpi", "cudahwc"))
+            .validationErrors()
+            .single()
 
         assertTrue(error.contains("syscalls"))
+        assertTrue(error.contains("vpi"))
+        assertTrue(error.contains("cudahwc"))
         assertTrue(error.contains("supported") || error.contains("Supported"))
     }
 
