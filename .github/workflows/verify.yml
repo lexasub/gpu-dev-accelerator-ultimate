@@ -50,10 +50,17 @@ jobs:
       - name: Adapter self-test
         run: python src/main/resources/dap/cuda_gdb_dap_adapter.py --self-test
 
+      - name: Install gdb
+        # ubuntu-latest no longer ships gdb, and the disconnect smoke test needs a real MI
+        # debugger. Keep the install failure non-fatal so the step below can skip explicitly.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gdb || echo "::warning::gdb install failed"
+
       - name: Disconnect smoke test (needs gdb)
         # End-to-end check that `disconnect` stops gdb and the adapter exits without the
         # client closing stdin (regression: adapter lingered + BrokenPipeError on shutdown).
-        # gdb is preinstalled on ubuntu-latest; if it ever disappears, skip instead of failing.
+        # Skip with a notice if the install above failed, instead of failing the gate.
         run: |
           if ! command -v gdb >/dev/null 2>&1; then
             echo "::notice::gdb is not present on this runner; skipping the disconnect smoke test"
