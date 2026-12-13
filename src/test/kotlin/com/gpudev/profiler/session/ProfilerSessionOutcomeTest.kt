@@ -142,6 +142,69 @@ class ProfilerSessionOutcomeTest {
     }
 
     @Test
+    fun `the same non-zero result is canceled only when the run was canceled`() {
+        val canceledRequest = ncuRequest()
+        val failedRequest = ncuRequest()
+        val killed = ToolResult(143, "", "killed by signal 15", false)
+
+        val canceled = ProfilerSessionOutcomes.classify(canceledRequest, killed, canceled = true)
+        val failed = ProfilerSessionOutcomes.classify(failedRequest, killed, canceled = false)
+
+        assertTrue(canceled is ProfilerSessionOutcome.Canceled)
+        assertEquals(ProfilerSessionOutcome.Failed("killed by signal 15"), failed)
+        val canceledMessage = (canceled as ProfilerSessionOutcome.Canceled).message
+        assertTrue(canceledMessage.contains("stopped"))
+        assertTrue(canceledMessage.contains("Nsight Compute (ncu)"))
+    }
+
+    @Test
+    fun `non-zero exit is failed even when the tool wrote a non-empty report`() {
+        val request = ncuRequest()
+        request.reportFile.writeText("report written before the failure")
+
+        val outcome = ProfilerSessionOutcomes.classify(
+            request,
+            ToolResult(1, "report written to ${request.reportFile.name}", "", false)
+        )
+
+        assertEquals(
+            ProfilerSessionOutcome.Failed("report written to profile.ncu-rep"),
+            outcome
+        )
+        assertTrue(request.reportFile.isFile)
+    }
+
+    @Test
+    fun `output directory that cannot be created names the missing path`() {
+        val notADirectory = File(tempDir, "regular-file")
+        notADirectory.writeText("a file where a parent directory should go")
+        val directory = File(notADirectory, "20261213-101500-ncu")
+
+        val message = ProfilerSessionOutcomes.ensureOutputDirectory(directory)
+
+        assertEquals(
+            "Could not create ${directory.absolutePath}. " +
+                "Check that the project directory is writable, then run the profile again.",
+            message
+        )
+        assertTrue(!directory.exists())
+    }
+
+    @Test
+    fun `non-zero exit without any output falls back to the exit code message`() {
+        val request = ncuRequest()
+
+        assertEquals(
+            ProfilerSessionOutcome.Failed("Nsight Compute (ncu) exited with code 1."),
+            ProfilerSessionOutcomes.classify(request, ToolResult(1, "", "", false))
+        )
+        assertEquals(
+            ProfilerSessionOutcome.Failed("Nsight Compute (ncu) exited with code 2."),
+            ProfilerSessionOutcomes.classify(request, ToolResult(2, " \n", "\t ", false))
+        )
+    }
+
+    @Test
     fun `nsys run maps its report name`() {
         val request = nsysRequest()
         request.reportFile.writeText("nsys")

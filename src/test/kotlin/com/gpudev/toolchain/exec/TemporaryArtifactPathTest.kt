@@ -8,6 +8,7 @@ import com.gpudev.hostkit.remote.IdentityPathMapper
 import com.gpudev.hostkit.remote.PrefixPathMapper
 import com.gpudev.hostkit.remote.TemporaryArtifactPath
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -84,5 +85,53 @@ class TemporaryArtifactPathTest {
     @Test
     fun `no root yields no shared directory so callers can fall back to system temp`() {
         assertEquals(null, TemporaryArtifactPath.directoryFor(IdentityPathMapper(), null))
+    }
+
+    @Test
+    fun `empty or blank project base path yields no shared directory`() {
+        val mapper = IdentityPathMapper()
+
+        assertEquals(null, TemporaryArtifactPath.directoryFor(mapper, ""))
+        assertEquals(null, TemporaryArtifactPath.directoryFor(mapper, "   "))
+    }
+
+    @Test
+    fun `identity mapping flattens separators in the project base path`() {
+        val mapper = IdentityPathMapper()
+
+        val directory = TemporaryArtifactPath.directoryFor(mapper, "C:\\Users\\alice\\\\project\\")
+
+        assertEquals("C:/Users/alice/project/.gpudev/tmp", directory!!.toString())
+        assertEquals(directory.toString(), mapper.toRemote(directory.toString()))
+    }
+
+    @Test
+    fun `suffix keeps several dots or no dot in the created file name`() {
+        val localRoot = Files.createTempDirectory("gpudev-suffix-").toFile()
+        val mapper = PrefixPathMapper(localRoot.absolutePath, "/mnt/nfs/project")
+        try {
+            val severalDots = TemporaryArtifactPath.create(mapper, null, suffix = ".tar.gz")
+            val noDot = TemporaryArtifactPath.create(mapper, null, suffix = "raw")
+
+            assertNotNull(severalDots)
+            assertNotNull(noDot)
+            assertTrue(severalDots!!.name.endsWith(".tar.gz"))
+            assertTrue(noDot!!.name.endsWith("raw"))
+            assertFalse(noDot.name.contains('.'))
+            assertEquals(severalDots.parentFile, noDot.parentFile)
+        } finally {
+            localRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `the same root yields the same directory on every call`() {
+        val mapper = PrefixPathMapper("/home/alice/project", "/mnt/nfs/project")
+
+        val first = TemporaryArtifactPath.directoryFor(mapper, projectBasePath = null)
+        val second = TemporaryArtifactPath.directoryFor(mapper, projectBasePath = "/ignored/base")
+
+        assertNotNull(first)
+        assertEquals(first!!.toString(), second!!.toString())
     }
 }

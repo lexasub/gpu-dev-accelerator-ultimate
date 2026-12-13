@@ -129,4 +129,68 @@ class PluginSshTransportTest {
         assertFalse(result.success)
         assertTrue(result.stderr.contains("no host configured"))
     }
+
+    @Test
+    fun `quotes arguments with embedded single quotes and newlines`() {
+        assertEquals("'line1\nline2'", SshCommandLine.quote("line1\nline2"))
+        assertEquals("'trailing\n'", SshCommandLine.quote("trailing\n"))
+        assertEquals("'it'\\''s\nok'", SshCommandLine.quote("it's\nok"))
+        assertEquals(
+            "printf 'first\nsecond' 'it'\\''s'",
+            SshCommandLine.remoteCommand(listOf("printf", "first\nsecond", "it's"), null)
+        )
+    }
+
+    @Test
+    fun `splits extra ssh options with mixed quotes and quoted whitespace`() {
+        assertEquals(
+            listOf(
+                "-o", "ProxyCommand=ssh jump nc %h %p",
+                "-o", "StrictHostKeyChecking=yes",
+                "-J", "jump host",
+                "-v"
+            ),
+            SshCommandLine.splitOptions(
+                "-o 'ProxyCommand=ssh jump nc %h %p'   -o \"StrictHostKeyChecking=yes\" -J 'jump host'\t-v"
+            )
+        )
+        assertEquals(listOf("-oKey=a b", "plain"), SshCommandLine.splitOptions("-oKey=\"a b\" plain"))
+        assertEquals(listOf(""), SshCommandLine.splitOptions("''"))
+        assertEquals(emptyList<String>(), SshCommandLine.splitOptions("  \t\n "))
+    }
+
+    @Test
+    fun `keeps the environment prefix attached to the executed command after cd`() {
+        assertEquals(
+            "cd '/opt/build dir' && CUDA_VISIBLE_DEVICES=0,1 MODEL_DIR='/opt/my models' exec nvcc '/tmp/a b.cu'",
+            SshCommandLine.remoteCommand(
+                listOf("nvcc", "/tmp/a b.cu"),
+                "/opt/build dir",
+                listOf("CUDA_VISIBLE_DEVICES=0,1", "MODEL_DIR=/opt/my models")
+            )
+        )
+        assertEquals(
+            "GREETING='hello world' nvcc",
+            SshCommandLine.remoteCommand(listOf("nvcc"), null, listOf("GREETING=hello world"))
+        )
+    }
+
+    @Test
+    fun `rejects every port outside the valid range`() {
+        for (port in listOf(-22, 65536, Int.MAX_VALUE)) {
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                SshCommandLine.connectionArgs(
+                    ToolchainRemoteSettings(host = "h", port = port).asRemoteTarget(),
+                    "ssh"
+                )
+            }
+            assertTrue(error.message.orEmpty().contains("Invalid SSH port: $port"))
+        }
+
+        val edge = SshCommandLine.connectionArgs(
+            ToolchainRemoteSettings(host = "h", port = 65535).asRemoteTarget(),
+            "ssh"
+        )
+        assertEquals("65535", edge[edge.indexOf("-p") + 1])
+    }
 }

@@ -66,4 +66,51 @@ class CudaGdbProcessTableModelTest {
         assertFalse(model.hasGpuProcesses)
         assertEquals(1, model.rowCount)
     }
+
+    @Test
+    fun `matches agrees with filter for the same query and GPU-only flag`() {
+        val queries = listOf("", "python", "PYTHON", "  init ", "42", "999", "train.py")
+        for (gpuOnly in listOf(false, true)) {
+            for (query in queries) {
+                val expected = CudaGdbProcessList.filter(processes, query, gpuOnly)
+                val perRow = processes.filter { CudaGdbProcessList.matches(it, query, gpuOnly) }
+                assertEquals(expected, perRow, "query='$query' gpuOnly=$gpuOnly")
+            }
+        }
+    }
+
+    @Test
+    fun `query is trimmed and case-insensitive`() {
+        val model = CudaGdbProcessTableModel(processes)
+        model.setGpuOnly(false)
+
+        model.setQuery("  PYTHON3  ")
+
+        assertEquals(1, model.rowCount)
+        assertEquals(42, model.itemAt(0)?.pid)
+    }
+
+    @Test
+    fun `empty snapshot has no rows but keeps its columns`() {
+        val model = CudaGdbProcessTableModel(emptyList())
+
+        assertFalse(model.isGpuOnly)
+        assertFalse(model.hasGpuProcesses)
+        assertEquals(0, model.rowCount)
+        assertEquals(4, model.columnCount)
+        assertEquals(
+            listOf("PID", "Process", "GPU memory", "Command line"),
+            (0 until model.columnCount).map { model.getColumnName(it) }
+        )
+    }
+
+    @Test
+    fun `query matching CPU-memory text does not match a process`() {
+        val process = CudaGdbProcess(100, "worker", "512 MiB", "./worker --iters 10")
+
+        assertFalse(CudaGdbProcessList.matches(process, "512"))
+        assertFalse(CudaGdbProcessList.matches(process, "512 MiB"))
+        assertFalse(CudaGdbProcessList.matches(process, "  mib  "))
+        assertTrue(CudaGdbProcessList.matches(process, "WORKER"))
+    }
 }

@@ -191,6 +191,70 @@ class ExecutedCommandTest {
         assertTrue(history.snapshot().isEmpty())
     }
 
+    @Test
+    fun `empty argv is rejected everywhere while a single empty argument is quoted empty`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ShellCommandLine.join(emptyList(), CommandShell.WINDOWS)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ShellCommandLine.line(emptyList(), null, CommandShell.POSIX)
+        }
+        assertEquals("''", ShellCommandLine.join(listOf(""), CommandShell.POSIX))
+        assertEquals("\"\"", ShellCommandLine.join(listOf(""), CommandShell.WINDOWS))
+        assertEquals(
+            "cd '/tmp/my proj' && ''",
+            ShellCommandLine.line(listOf(""), "/tmp/my proj", CommandShell.POSIX)
+        )
+    }
+
+    @Test
+    fun `single quote and newline in one argument are quoted together`() {
+        val tricky = "it's\nhere"
+        assertEquals("'it'\\''s\nhere'", ShellCommandLine.quote(tricky, CommandShell.POSIX))
+        assertEquals(
+            "cd /tmp && nvcc 'it'\\''s\nhere'",
+            ShellCommandLine.line(listOf("nvcc", tricky), "/tmp", CommandShell.POSIX)
+        )
+        assertEquals("\"say \"\"hi\"\"\"", ShellCommandLine.quote("say \"hi\"", CommandShell.WINDOWS))
+        assertEquals("\"a\nb\"", ShellCommandLine.quote("a\nb", CommandShell.WINDOWS))
+    }
+
+    @Test
+    fun `a secret flag in the middle of an option list masks only the value after it`() {
+        assertEquals(
+            listOf("ncu", "--set", "full", "--auth-token", "***", "--target-processes", "all", "a.out"),
+            CommandRedaction.redactAll(
+                listOf("ncu", "--set", "full", "--auth-token", "abc123", "--target-processes", "all", "a.out")
+            )
+        )
+        assertEquals(listOf("ncu", "--password"), CommandRedaction.redactAll(listOf("ncu", "--password")))
+        assertEquals("--token=***", CommandRedaction.redactArgument("--token="))
+        assertEquals("=hunter2", CommandRedaction.redactArgument("=hunter2"))
+        assertEquals("PASSWORD", CommandRedaction.redactArgument("PASSWORD"))
+    }
+
+    @Test
+    fun `origin decides the console label and stays with the recorded line`() {
+        assertEquals("local", CommandOrigin.LOCAL.label)
+        assertEquals("CLion SSH remote", CommandOrigin.CLION_SSH.label)
+        assertEquals("plugin SSH remote", CommandOrigin.PLUGIN_SSH.label)
+
+        val remote = ExecutedCommand(
+            toolName = "profile-executable",
+            commandLine = ExecutedCommandLine("cd /ws && exec nvcc a.cu", CommandOrigin.CLION_SSH, "/ws"),
+            exitCode = 0,
+            timestampMs = 7L
+        )
+
+        assertEquals(CommandOrigin.CLION_SSH, remote.origin)
+        assertEquals("Command (CLion SSH remote): ", remote.consoleLabel())
+        assertEquals(
+            "Command: ",
+            remote.copy(commandLine = remote.commandLine.copy(origin = CommandOrigin.LOCAL)).consoleLabel()
+        )
+        assertNull(ExecutedCommandLine("nvcc a.cu", CommandOrigin.LOCAL).workDir)
+    }
+
     private fun command(name: String, timestamp: Long): ExecutedCommand = ExecutedCommand(
         toolName = name,
         commandLine = ExecutedCommandLine("nvcc $name", CommandOrigin.LOCAL),

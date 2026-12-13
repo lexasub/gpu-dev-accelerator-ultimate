@@ -235,6 +235,91 @@ class ReproducibleScriptTest {
         assertTrue(script.contains("\nssh -p 2222 alice@gpu.example 'cd /ws && exec nvcc -O3 a.cu'\n"))
     }
 
+    @Test
+    fun `environment values are single quoted so spaces quotes and dollars stay literal`() {
+        val script = ReproducibleScript.render(
+            profile = localProfile(
+                environment = listOf(
+                    "PROJECT_DIR=/tmp/it's here",
+                    "NVCC_FLAGS=-O3 -lineinfo",
+                    "LITERAL=\$HOME"
+                )
+            ),
+            commands = emptyList(),
+            generatedAtMs = 0L
+        )
+
+        assertTrue(script.contains("export PROJECT_DIR='/tmp/it'\\''s here'"), script)
+        assertTrue(script.contains("export NVCC_FLAGS='-O3 -lineinfo'"), script)
+        // Quoted, so the replay does not expand the recorded value through the caller's shell.
+        assertTrue(script.contains("export LITERAL='\$HOME'"), script)
+        assertTrue(script.lines().all { isBalanced(it) }, script)
+    }
+
+    @Test
+    fun `empty environment renders no export block while innocent names still export`() {
+        val withoutEnvironment = ReproducibleScript.render(
+            profile = localProfile(environment = emptyList()),
+            commands = listOf(command("nvcc", "nvcc -O3 a.cu", CommandOrigin.LOCAL, 0, 1_000L)),
+            generatedAtMs = 0L
+        )
+        assertFalse(withoutEnvironment.contains("# Profile environment"), withoutEnvironment)
+        assertFalse(withoutEnvironment.lines().any { it.startsWith("export ") }, withoutEnvironment)
+
+        val onlyInvalid = ReproducibleScript.render(
+            profile = localProfile(environment = listOf("", "not an assignment")),
+            commands = emptyList(),
+            generatedAtMs = 0L
+        )
+        assertFalse(onlyInvalid.contains("# Profile environment"), onlyInvalid)
+        assertFalse(onlyInvalid.lines().any { it.startsWith("export ") }, onlyInvalid)
+
+        val mixed = ReproducibleScript.render(
+            profile = localProfile(environment = listOf("TOKENIZER=bert", "GITHUB_TOKEN=s3cr3t")),
+            commands = emptyList(),
+            generatedAtMs = 0L
+        )
+        assertTrue(mixed.contains("export TOKENIZER=bert"), mixed)
+        assertFalse(mixed.contains("s3cr3t"), mixed)
+        assertTrue(mixed.contains("# GITHUB_TOKEN is a credential; not exported."), mixed)
+    }
+
+    @Test
+    fun `clion command with quotes spaces and a newline is folded then quoted`() {
+        val script = ReproducibleScript.render(
+            profile = remoteProfile(kind = ToolchainKind.CLION_SSH_DEFAULT, host = "gpu.example", user = "alice"),
+            commands = listOf(
+                command("nvcc", "nvcc -o 'a b.o'\nnvcc -o it's.cu", CommandOrigin.CLION_SSH, 0, 1_000L)
+            ),
+            generatedAtMs = 0L
+        )
+
+        assertEquals(
+            listOf("ssh alice@gpu.example 'nvcc -o '\\''a b.o'\\'' nvcc -o it'\\''s.cu'"),
+            commandLines(script)
+        )
+    }
+
+    @Test
+    fun `header is deterministic for the same profile and history`() {
+        val profile = localProfile(environment = listOf("CUDA_VISIBLE_DEVICES=0"))
+        val commands = listOf(
+            command("nvcc", "nvcc -O3 a.cu", CommandOrigin.LOCAL, 0, 1_000L),
+            command("ncu", "ncu ./a.out", CommandOrigin.LOCAL, 3, 2_000L)
+        )
+
+        val first = ReproducibleScript.render(profile, commands, 0L)
+        val second = ReproducibleScript.render(profile, commands, 0L)
+
+        assertEquals(first, second)
+        // Only the recorded generation time may change when the clock differs.
+        val later = ReproducibleScript.render(profile, commands, 5_000L)
+        assertEquals(
+            listOf("# Generated: 1970-01-01T00:00:05Z"),
+            first.lines().zip(later.lines()).filter { it.first != it.second }.map { it.second }
+        )
+    }
+
     private fun localProfile(environment: List<String> = emptyList()) = ReproducibleScriptProfile(
         name = "Local",
         kind = ToolchainKind.LOCAL,

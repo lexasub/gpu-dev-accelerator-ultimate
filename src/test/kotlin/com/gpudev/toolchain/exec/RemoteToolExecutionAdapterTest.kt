@@ -6,6 +6,7 @@ package com.gpudev.toolchain.exec
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -302,6 +303,101 @@ class RemoteToolExecutionAdapterTest {
         }
     }
 
+    @Test
+    fun `keeps earlier step output when a later step fails and skips the rest of the chain`() {
+        val source = Files.createTempFile("gpudev-source-", ".cu").toFile()
+        val cubin = Files.createTempFile("gpudev-cubin-", ".cubin").toFile()
+        val transport = RecordingTransport().apply {
+            commandResults.add(ToolResult(0, "cubin created", "", false))
+            commandResults.add(ToolResult(2, "partial disassembly", "nvdisasm failed", false))
+            commandResults.add(ToolResult(0, "must not run", "", false))
+        }
+        try {
+            val invocation = ToolInvocation(
+                command = listOf("nvcc", "-cubin", source.path, "-o", cubin.path),
+                artifacts = listOf(
+                    ToolArtifact(source, ToolArtifactKind.INPUT),
+                    ToolArtifact(cubin, ToolArtifactKind.INTERMEDIATE_OUTPUT)
+                ),
+                followUpCommands = listOf(
+                    listOf("nvdisasm", "--print-line-info", cubin.path),
+                    listOf("nvdisasm", "--print-code", cubin.path)
+                )
+            )
+
+            val result = RemoteToolExecutionAdapter(transport).execute(invocation, 2_000, transferFiles = false)
+
+            assertFalse(result.success)
+            assertEquals(2, transport.commands.size)
+            assertEquals(2, result.steps.size)
+            // The successful step is not lost behind the failing one.
+            assertEquals("cubin created", result.steps[0].stdout)
+            assertEquals("partial disassembly", result.steps[1].stdout)
+            assertEquals("nvdisasm failed", result.steps[1].stderr)
+            assertEquals(2, result.exitCode)
+            assertTrue(transport.downloaded.isEmpty())
+            assertEquals(listOf(transport.remoteTemporaryFile), transport.deleted)
+        } finally {
+            source.delete()
+            cubin.delete()
+        }
+    }
+
+    @Test
+    fun `temporary output is retrieved and cleaned even when project transfers are off`() {
+        val output = Files.createTempFile("gpudev-output-", ".ptx").toFile()
+        val transport = RecordingTransport()
+        try {
+            val invocation = ToolInvocation(
+                listOf("nvcc", "-o", output.path),
+                artifacts = listOf(ToolArtifact(output, ToolArtifactKind.TEMPORARY_OUTPUT))
+            )
+
+            val result = RemoteToolExecutionAdapter(transport).execute(invocation, 2_000, transferFiles = false)
+
+            assertTrue(result.success)
+            assertEquals(listOf(transport.remoteTemporaryFile), transport.downloaded)
+            assertEquals(listOf(transport.remoteTemporaryFile), transport.deleted)
+            assertEquals("downloaded artifact", output.readText())
+        } finally {
+            output.delete()
+        }
+    }
+
+    @Test
+    fun `passes the invocation environment to every remote command`() {
+        val environment = listOf("CUDA_VISIBLE_DEVICES=0", "HF_TOKEN=hf_123")
+        val transport = RecordingTransport().apply {
+            commandResults.add(ToolResult(0, "first step", "", false))
+            commandResults.add(ToolResult(0, "second step", "", false))
+        }
+        val invocation = ToolInvocation(
+            listOf("nvcc", "--version"),
+            followUpCommands = listOf(listOf("nvidia-smi", "-L")),
+            environment = environment
+        )
+
+        val result = RemoteToolExecutionAdapter(transport).execute(invocation, 2_000, transferFiles = false)
+
+        assertTrue(result.success)
+        assertEquals(listOf(environment, environment), transport.environments)
+    }
+
+    @Test
+    fun `reports no executed command line when the transport cannot describe it`() {
+        val transport = RecordingTransport()
+        val command = listOf("nvcc", "--version")
+        val invocation = ToolInvocation(command)
+
+        val result = RemoteToolExecutionAdapter(transport).execute(invocation, 2_000, transferFiles = false)
+
+        // Precondition: this transport keeps the null default instead of rendering a line.
+        assertNull(transport.describe(command, null))
+        assertTrue(result.success)
+        assertNull(result.executedCommand)
+        assertNull(result.steps.single().executedCommand)
+    }
+
     private class RecordingTransport : RemoteToolTransport {
         override var tempArtifactPolicy: TempArtifactPolicy = TempArtifactPolicy.TRANSFER
         var command: List<String> = emptyList()
@@ -309,6 +405,7 @@ class RemoteToolExecutionAdapterTest {
         var workDirectory: String? = null
         var result = ToolResult(0, "", "", false)
         val commandResults = mutableListOf<ToolResult>()
+        val environments = mutableListOf<List<String>>()
         var transferNeeded = true
         val remoteTemporaryFile = "/remote/tmp/gpudev-test.ptx"
         val uploaded = mutableListOf<String>()
@@ -329,6 +426,7 @@ class RemoteToolExecutionAdapterTest {
             this.command = command
             commands.add(command)
             this.workDirectory = workDirectory
+            environments.add(environment)
             return commandResults.getOrNull(commands.lastIndex) ?: result
         }
 

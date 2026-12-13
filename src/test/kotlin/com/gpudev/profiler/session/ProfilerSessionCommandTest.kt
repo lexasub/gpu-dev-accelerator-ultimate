@@ -199,6 +199,61 @@ class ProfilerSessionCommandTest {
         )
     }
 
+    @Test
+    fun `timestamp zero pads single digit fields and drops sub second precision`() {
+        assertEquals(
+            "20260102-030405",
+            ProfilerSessionLayout.timestamp(java.time.LocalDateTime.of(2026, 1, 2, 3, 4, 5))
+        )
+        assertEquals(
+            stamp,
+            ProfilerSessionLayout.timestamp(
+                java.time.LocalDateTime.of(2026, 12, 13, 10, 15, 0, 987_654_321)
+            )
+        )
+    }
+
+    @Test
+    fun `collision chain skips every taken suffix`() {
+        val base = ProfilerSessionLayout.outputDirectory(projectRoot, ProfilerSessionTool.NCU, stamp)
+        val taken = setOf(
+            base,
+            File(base.parentFile, "${base.name}-2"),
+            File(base.parentFile, "${base.name}-3")
+        )
+
+        assertEquals(
+            File(base.parentFile, "${base.name}-4"),
+            ProfilerSessionLayout.uniqueOutputDirectory(base) { it in taken }
+        )
+    }
+
+    @Test
+    fun `output directory name contains the tool id for every profiler`() {
+        ProfilerSessionTool.values().forEach { tool ->
+            val directory = ProfilerSessionLayout.outputDirectory(projectRoot, tool, stamp)
+
+            assertEquals("$stamp-${tool.id}", directory.name)
+            assertTrue(directory.name.endsWith("-${tool.id}"))
+            assertEquals(File(projectRoot, "${ProfilerSessionLayout.RELATIVE_ROOT}/$stamp-${tool.id}"), directory)
+        }
+    }
+
+    @Test
+    fun `each tool keeps its own profiling flags and not the other tool's`() {
+        val ncu = ProfilerSessionCommand.build("/usr/bin/ncu", ncuRequest(ncuSet = NcuSets.DETAILED))
+        val nsys = ProfilerSessionCommand.build("/usr/bin/nsys", nsysRequest(trace = listOf("cuda", "osrt")))
+
+        assertEquals("--set", ncu[1])
+        assertTrue(ncu.containsAll(listOf("--set", NcuSets.DETAILED, "--target-processes", "all")))
+        assertTrue(ncu.none { it == "profile" || it.startsWith("--trace=") })
+        assertTrue(ncu.none { it.startsWith("--force-overwrite=") })
+
+        assertEquals("profile", nsys[1])
+        assertTrue(nsys.containsAll(listOf("--trace=cuda,osrt", "--force-overwrite=true", "-o")))
+        assertTrue(nsys.none { it == "--set" || it == "--target-processes" })
+    }
+
     private fun ncuRequest(
         executable: String = "/home/dev/project/build/app",
         arguments: List<String> = listOf("--device", "0"),

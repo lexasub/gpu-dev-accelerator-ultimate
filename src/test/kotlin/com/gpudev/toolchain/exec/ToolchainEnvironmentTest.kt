@@ -56,6 +56,30 @@ class ToolchainEnvironmentTest {
     }
 
     @Test
+    fun `parse drops entries without an equals sign and blank lines`() {
+        val parsed = EnvironmentVariables.parse(listOf("NO_EQUALS", "A=1", "   ", "B"))
+
+        assertEquals(listOf("A"), parsed.map { it.name })
+        assertEquals(listOf("1"), parsed.map { it.value })
+    }
+
+    @Test
+    fun `duplicate keys keep the first value even when the name is padded`() {
+        val parsed = EnvironmentVariables.parse(listOf("A=first", "A=second", " B =1", "B=2"))
+
+        assertEquals(listOf("A", "B"), parsed.map { it.name })
+        assertEquals(listOf("first", "1"), parsed.map { it.value })
+    }
+
+    @Test
+    fun `whitespace around the name is trimmed while the value stays verbatim`() {
+        val parsed = EnvironmentVariables.parse(listOf("  PATH = /usr/bin: /opt  ", "CFG= x = y "))
+
+        assertEquals(listOf("PATH", "CFG"), parsed.map { it.name })
+        assertEquals(listOf(" /usr/bin: /opt", " x = y"), parsed.map { it.value })
+    }
+
+    @Test
     fun `renders posix assignments with quoting for spaces and quotes`() {
         val line = SshCommandLine.remoteCommand(
             listOf("nvcc", "a.cu"),
@@ -158,5 +182,26 @@ class ToolchainEnvironmentTest {
 
         assertTrue(header.contains("Env       : CUDA_VISIBLE_DEVICES=0, HF_TOKEN=***"))
         assertFalse(header.contains("hf_123"))
+    }
+
+    @Test
+    fun `compact display redacts secret names and omits invalid entries`() {
+        val display = EnvironmentVariables.display(
+            listOf(
+                "CUDA_VISIBLE_DEVICES=0",
+                "HF_TOKEN=hf_123",
+                "AWS_SECRET_ACCESS_KEY=abc123",
+                "=bad",
+                "encoded=QWxhZGRpbjpvcGVuIHNlc2FtZQ=="
+            )
+        )
+
+        assertEquals(
+            "CUDA_VISIBLE_DEVICES=0, HF_TOKEN=***, AWS_SECRET_ACCESS_KEY=***, " +
+                "encoded=QWxhZGRpbjpvcGVuIHNlc2FtZQ==",
+            display
+        )
+        assertFalse(display.contains("hf_123"))
+        assertFalse(display.contains("abc123"))
     }
 }

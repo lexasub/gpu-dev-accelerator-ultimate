@@ -182,4 +182,64 @@ class CudaGdbRunSpecTest {
         assertTrue(failure(launch.resolve(localToolchain(), null)).message.contains("executable"))
         assertTrue(failure(noGdb.resolve(localToolchain(), null)).message.contains("cuda-gdb"))
     }
+
+    @Test
+    fun `clion ssh refusal message is the full actionable text`() {
+        val toolchain = ResolvedToolchain(
+            ToolchainProfile(id = "clion", name = "CLion", kind = ToolchainKind.CLION_SSH_DEFAULT),
+            IdentityPathMapper()
+        )
+        val spec = CudaGdbRunSpec(mode = CudaGdbRunMode.LAUNCH, executable = "/x", gdbPath = "cuda-gdb")
+
+        val result = failure(spec.resolve(toolchain, resolvedGdb = null))
+
+        assertEquals(CudaGdbRunMessages.CLION_REMOTE_REFUSAL, result.message)
+    }
+
+    @Test
+    fun `attach without a pid is rejected before any command is built`() {
+        val spec = CudaGdbRunSpec(mode = CudaGdbRunMode.ATTACH, gdbPath = "cuda-gdb")
+
+        val localResult = failure(spec.resolve(localToolchain(), resolvedGdb = null))
+        val remoteResult = failure(spec.resolve(pluginSshToolchain(), resolvedGdb = null))
+
+        assertEquals("Enter the PID of a running process", localResult.message)
+        assertEquals("Enter the PID of a running process", remoteResult.message)
+    }
+
+    @Test
+    fun `session headers carry backend identity and working directory`() {
+        val remoteLaunch = CudaGdbRunSpec(
+            mode = CudaGdbRunMode.LAUNCH,
+            executable = "/srv/build/app",
+            workingDirectory = "/srv/build",
+            gdbPath = "cuda-gdb"
+        )
+
+        val remote = ready(remoteLaunch.resolve(pluginSshToolchain(), resolvedGdb = null))
+        val remoteHeader = remote.request.header!!
+        assertTrue(remoteHeader.contains("Plugin SSH backend (SSH GPU)"), remoteHeader)
+        assertTrue(remoteHeader.contains("host gpu.example"), remoteHeader)
+        assertTrue(remoteHeader.contains("working directory /srv/build"), remoteHeader)
+        assertNull(remote.request.workDirectory)
+
+        val localAttach = CudaGdbRunSpec(mode = CudaGdbRunMode.ATTACH, pid = "4242", gdbPath = "cuda-gdb")
+
+        val local = ready(localAttach.resolve(localToolchain(), resolvedGdb = null))
+
+        assertEquals("Attach to PID 4242 (local)", local.request.header)
+        assertNull(local.request.workDirectory)
+    }
+
+    @Test
+    fun `local mode missing gdb reports the toolkit fix without a host`() {
+        val spec = CudaGdbRunSpec(mode = CudaGdbRunMode.LAUNCH, executable = "/repo/build/app")
+
+        val result = failure(spec.resolve(localToolchain(), resolvedGdb = null))
+
+        assertEquals(
+            "Install the CUDA Toolkit and add cuda-gdb to PATH, or set its path in the run configuration.",
+            result.message
+        )
+    }
 }

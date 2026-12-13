@@ -69,6 +69,52 @@ class PathMapperTest {
     }
 
     @Test
+    fun `prefix maps a windows drive root and ignores drive letter case when insensitive`() {
+        val sensitive = PrefixPathMapper("C:\\", "/drive")
+        assertEquals("/drive/kernels/k.cu", sensitive.toRemote("C:\\kernels\\k.cu"))
+        assertNull(sensitive.toRemote("c:\\kernels\\k.cu"))
+
+        val insensitive = PrefixPathMapper("C:\\", "/drive", caseSensitive = false)
+        assertEquals("/drive/KERNELS/K.CU", insensitive.toRemote("c:\\KERNELS\\K.CU"))
+    }
+
+    @Test
+    fun `prefix maps the roots themselves in both directions`() {
+        val posix = PrefixPathMapper("/ws", "/remote/ws")
+        assertEquals("/remote/ws", posix.toRemote("/ws"))
+        assertEquals("/remote/ws", posix.toRemote("/ws/"))
+        assertEquals("/ws", posix.toLocal("/remote/ws"))
+
+        val windows = PrefixPathMapper("C:\\", "/drive", caseSensitive = false)
+        assertEquals("/drive", windows.toRemote("c:\\"))
+    }
+
+    @Test
+    fun `prefix rejects siblings that only share the root text`() {
+        val posix = PrefixPathMapper("/ws", "/remote/ws")
+        assertNull(posix.toRemote("/ws2/k.cu"))
+        assertNull(posix.toRemote("/ws-old/k.cu"))
+        assertNull(posix.toRemote("/ws/../ws2/k.cu"))
+        assertNull(posix.toLocal("/remote/ws2/k.cu"))
+
+        val windows = PrefixPathMapper("C:\\work", "/mnt/work", caseSensitive = false)
+        assertNull(windows.toRemote("c:/WORK2/k.cu"))
+    }
+
+    @Test
+    fun `prefix round-trips local paths through remote and back`() {
+        val posix = PrefixPathMapper("/local/ws", "/remote/ws")
+        val remote = posix.toRemote("/local/ws/kernels/../kernels/k.cu")
+        assertEquals("/remote/ws/kernels/k.cu", remote)
+        assertEquals("/local/ws/kernels/k.cu", posix.toLocal(remote!!))
+
+        val windows = PrefixPathMapper("C:\\work\\proj", "/mnt/proj", caseSensitive = false)
+        val windowsRemote = windows.toRemote("c:\\WORK\\proj\\src\\k.cu")
+        assertEquals("/mnt/proj/src/k.cu", windowsRemote)
+        assertEquals("C:/work/proj/src/k.cu", windows.toLocal(windowsRemote!!))
+    }
+
+    @Test
     fun `resolver keeps local profiles on identity mapping`() {
         val local = ToolchainProfile(
             kind = ToolchainKind.LOCAL,

@@ -269,6 +269,64 @@ class ProfilerRunCleanupTest {
         assertTrue(outcome.failure!!.reason.contains("No profiling runs were selected"))
     }
 
+    @Test
+    fun `an emptied selection reports the normalized root and touches nothing`() {
+        val kept = run("20261213-101500-ncu") { dir -> Files.writeString(dir.resolve("r"), "x") }
+        val unnormalizedRoot = profilerRoot.resolve("nested").resolve("..")
+
+        val outcome = ProfilerRunCleanup.delete(unnormalizedRoot, emptyList())
+
+        assertEquals(0L, outcome.reclaimedBytes)
+        assertTrue(outcome.deleted.isEmpty())
+        assertNotNull(outcome.failure)
+        assertEquals(profilerRoot, outcome.failure!!.path)
+        assertTrue(outcome.failure!!.reason.contains("No profiling runs were selected"))
+        assertTrue(Files.exists(kept.resolve("r")))
+        assertEquals(listOf("20261213-101500-ncu"), ProfilerRunCleanup.scan(profilerRoot).runs.map { it.name })
+    }
+
+    @Test
+    fun `an out-of-root run rejects the whole batch before anything is deleted`() {
+        val inside = run("20261213-101500-ncu") { dir -> Files.writeString(dir.resolve("r"), "x") }
+        val elsewhere = temp.resolve("other-project/.gpudev/profiler/20261214-101500-ncu")
+        Files.createDirectories(elsewhere)
+        Files.writeString(elsewhere.resolve("profile.ncu-rep"), "keep")
+        val forged = ProfilerRunDirectory(
+            directory = elsewhere,
+            tool = ProfilerSessionTool.NCU,
+            timestamp = LocalDateTime.of(2026, 12, 14, 10, 15, 0),
+            sizeBytes = 4,
+            fileCount = 1
+        )
+        val scan = ProfilerRunCleanup.scan(profilerRoot)
+
+        val outcome = ProfilerRunCleanup.delete(profilerRoot, scan.runs + forged)
+
+        assertEquals(0L, outcome.reclaimedBytes)
+        assertTrue(outcome.deleted.isEmpty())
+        assertEquals(elsewhere, outcome.failure!!.path.toAbsolutePath().normalize())
+        assertTrue(outcome.failure!!.reason.contains("outside the profiler root"))
+        assertTrue(Files.exists(inside.resolve("r")))
+        assertTrue(Files.exists(elsewhere.resolve("profile.ncu-rep")))
+    }
+
+    @Test
+    fun `a protected run is rejected even when its path is not normalized`() {
+        val idle = run("20261213-101500-ncu") { dir -> Files.writeString(dir.resolve("r"), "1") }
+        val inUse = run("20261214-101500-ncu") { dir -> Files.writeString(dir.resolve("r"), "2") }
+        val scan = ProfilerRunCleanup.scan(profilerRoot)
+        val protectedPath = inUse.resolve("..").resolve(inUse.fileName)
+
+        val outcome = ProfilerRunCleanup.delete(profilerRoot, scan.runs, protectedDirectories = setOf(protectedPath))
+
+        assertEquals(0L, outcome.reclaimedBytes)
+        assertTrue(outcome.deleted.isEmpty())
+        assertEquals(inUse, outcome.failure!!.path.toAbsolutePath().normalize())
+        assertTrue(outcome.failure!!.reason.contains("currently in use"))
+        assertTrue(Files.exists(idle.resolve("r")))
+        assertTrue(Files.exists(inUse.resolve("r")))
+    }
+
     // ---- failure path -------------------------------------------------------------------
 
     @Test
@@ -307,6 +365,30 @@ class ProfilerRunCleanupTest {
         assertFalse(Files.exists(first))
         assertFalse(Files.exists(second))
         assertTrue(Files.exists(kept.resolve("r")))
+    }
+
+    @Test
+    fun `deletion stops at the first rejected run and leaves the later runs on disk`() {
+        val first = run("20261213-101500-ncu") { dir -> Files.writeString(dir.resolve("r"), "1234") }
+        val second = run("20261214-101500-ncu") { dir -> Files.writeString(dir.resolve("r"), "12") }
+        val later = run("20261215-101500-ncu") { dir -> Files.writeString(dir.resolve("r"), "1") }
+        val scan = ProfilerRunCleanup.scan(profilerRoot)
+        val firstRun = scan.runs.first { it.directory == first }
+        val secondRun = scan.runs.first { it.directory == second }
+        val laterRun = scan.runs.first { it.directory == later }
+        // The repeated entry is gone once the batch reaches it again; that rejects it and stops the loop.
+        val selected = listOf(firstRun, secondRun, secondRun, laterRun)
+
+        val outcome = ProfilerRunCleanup.delete(profilerRoot, selected)
+
+        assertEquals(2, outcome.deleted.size)
+        assertEquals(6L, outcome.reclaimedBytes)
+        assertEquals(second, outcome.failure!!.path.toAbsolutePath().normalize())
+        assertTrue(outcome.failure!!.reason.contains("no longer a directory"))
+        assertFalse(Files.exists(first))
+        assertFalse(Files.exists(second))
+        assertTrue(Files.exists(later.resolve("r")))
+        assertTrue(Files.exists(profilerRoot))
     }
 
     // ---- formatting ---------------------------------------------------------------------

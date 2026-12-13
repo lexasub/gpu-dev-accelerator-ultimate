@@ -6,6 +6,7 @@ package com.gpudev.toolchain.debug
 
 import com.gpudev.hostkit.debug.NativeDebugSpec
 import com.gpudev.hostkit.debug.NativeDebuggerKind
+import com.gpudev.hostkit.launch.LaunchTarget
 import com.gpudev.toolchain.ResolvedToolchain
 import com.gpudev.toolchain.exec.CLION_INTERACTIVE_REFUSAL
 import com.gpudev.toolchain.exec.asLaunchTarget
@@ -153,5 +154,75 @@ class NativeDebugSpecTest {
 
         assertTrue(result.message.contains("No shared-filesystem path mapping"))
         assertTrue(result.message.contains("/elsewhere/app"))
+    }
+
+    @Test
+    fun `local target keeps working directory and passes argv through unmapped`() {
+        val spec = NativeDebugSpec(
+            kind = NativeDebuggerKind.GDB,
+            debuggerPath = "/usr/bin/gdb",
+            executable = "/work/app/build/vulkan_app",
+            programArguments = listOf("/mnt/elsewhere/scene.gltf", "--shader", "compute.spv"),
+            workingDirectory = "  /work/app/build  "
+        )
+
+        val result = ready(spec.resolve(LaunchTarget.Local))
+
+        assertEquals(
+            listOf(
+                "/usr/bin/gdb", "--args", "/work/app/build/vulkan_app",
+                "/mnt/elsewhere/scene.gltf", "--shader", "compute.spv"
+            ),
+            result.request.command
+        )
+        assertEquals(File("/work/app/build"), result.request.workDirectory)
+        assertNull(result.request.mapper)
+    }
+
+    @Test
+    fun `unsupported target returns its reason verbatim`() {
+        val reason = "This backend cannot host an interactive native debugger."
+        val spec = NativeDebugSpec(executable = "/repo/build/app", debuggerPath = "gdb")
+
+        val result = failure(spec.resolve(LaunchTarget.Unsupported(reason)))
+
+        assertEquals(reason, result.message)
+    }
+
+    @Test
+    fun `shared fs working directory outside the mapped tree is rejected`() {
+        val toolchain = pluginSshToolchain(mapper = PrefixPathMapper("/local", "/remote"))
+        val spec = NativeDebugSpec(
+            kind = NativeDebuggerKind.GDB,
+            debuggerPath = "gdb",
+            executable = "/local/build/app",
+            workingDirectory = "/elsewhere/build"
+        )
+
+        val result = failure(spec.resolve(toolchain.asLaunchTarget()))
+
+        assertTrue(result.message.contains("No shared-filesystem path mapping"))
+        assertTrue(result.message.contains("/elsewhere/build"))
+        assertTrue(result.message.contains("gpu.example"))
+    }
+
+    @Test
+    fun `blank executable is rejected and empty program arguments add no tokens`() {
+        val blank = NativeDebugSpec(debuggerPath = "gdb", executable = "   ")
+
+        val blankResult = failure(blank.resolve(LaunchTarget.Local))
+
+        assertTrue(blankResult.message.contains("executable", ignoreCase = true))
+
+        val minimal = NativeDebugSpec(
+            kind = NativeDebuggerKind.GDB,
+            debuggerPath = "/usr/bin/gdb",
+            executable = "/repo/build/app"
+        )
+
+        val result = ready(minimal.resolve(LaunchTarget.Local))
+
+        assertEquals(listOf("/usr/bin/gdb", "--args", "/repo/build/app"), result.request.command)
+        assertEquals(File("/repo/build"), result.request.workDirectory)
     }
 }

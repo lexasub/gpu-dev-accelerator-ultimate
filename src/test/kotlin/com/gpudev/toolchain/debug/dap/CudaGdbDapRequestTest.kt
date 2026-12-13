@@ -7,7 +7,9 @@ package com.gpudev.toolchain.debug.dap
 import com.gpudev.hostkit.remote.PrefixPathMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.nio.file.Path
 
 class CudaGdbDapRequestTest {
@@ -162,5 +164,66 @@ class CudaGdbDapRequestTest {
         assertEquals(emptyList<String>(), CudaGdbDapRequest.exceptionFilters(mapOf("exceptionFilters" to 42)))
         val args = CudaGdbDapRequest.launchArguments(program = "/app", cwd = null)
         assertNull(args["exceptionFilters"])
+    }
+
+    @Test
+    fun `json pid only attach renders only pid and processId`() {
+        val options = CudaGdbDapRequest.parseJsonObject(CudaGdbProcessList.attachJson(4242))
+
+        val args = CudaGdbDapRequest.attachArguments(options)
+
+        assertEquals(mapOf("pid" to 4242, "processId" to 4242), args)
+    }
+
+    @Test
+    fun `launch request carries the executable and its arguments`() {
+        val options = CudaGdbDapRequest.parseJsonObject(
+            """{"program": "/opt/app", "args": ["--iterations", "8"], "cwd": "/opt/work"}"""
+        )
+
+        val args = CudaGdbDapRequest.launchArguments(
+            program = "/default/app",
+            cwd = "/default/work",
+            optionArgs = options
+        )
+
+        assertEquals(
+            mapOf(
+                "program" to "/opt/app",
+                "args" to listOf("--iterations", "8"),
+                "cwd" to "/opt/work"
+            ),
+            args
+        )
+    }
+
+    @Test
+    fun `json argument escaping preserves quotes and backslashes`() {
+        val options = CudaGdbDapRequest.parseJsonObject(
+            """{"args": ["--label=\"hello world\"", "C:\\models\\a.bin", "/tmp/back\\slash"]}"""
+        )
+
+        val args = CudaGdbDapRequest.launchArguments(program = "/app", cwd = null, optionArgs = options)
+
+        assertEquals(
+            listOf("--label=\"hello world\"", "C:\\models\\a.bin", "/tmp/back\\slash"),
+            args["args"]
+        )
+    }
+
+    @Test
+    fun `invalid json pid is rejected with the picker hint`() {
+        val zero = CudaGdbDapRequest.parseJsonObject("""{"pid": 0}""")
+        val negative = CudaGdbDapRequest.parseJsonObject("""{"processId": -7}""")
+        val nonNumeric = CudaGdbDapRequest.parseJsonObject("""{"pid": "12abc"}""")
+
+        val error = assertThrows<IllegalStateException> { CudaGdbDapAttach.requirePid(zero) }
+
+        val message = error.message.orEmpty()
+        assertTrue(message.contains("\"pid\""))
+        assertTrue(message.contains("""{"pid":4242}"""))
+        assertThrows<IllegalStateException> { CudaGdbDapAttach.requirePid(negative) }
+        assertThrows<IllegalStateException> { CudaGdbDapAttach.requirePid(nonNumeric) }
+        assertEquals(31, CudaGdbDapAttach.requirePid(CudaGdbDapRequest.parseJsonObject("""{"pid": 31}""")))
     }
 }

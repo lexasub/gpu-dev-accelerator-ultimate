@@ -362,4 +362,55 @@ class CudaGdbRemoteCommandTest {
                 .message.contains("port")
         )
     }
+
+    @Test
+    fun `an absolute cuda-gdb path outside the mapping fails and names the path and the host`() {
+        val result = failure(
+            plan(
+                mapper = PrefixPathMapper("/local/ws", "/mnt/ws"),
+                gdb = "/opt/cuda/bin/cuda-gdb",
+                executable = "/local/ws/build/app",
+                workDirectory = "/local/ws/build"
+            )
+        )
+
+        assertTrue(result.message.contains("/opt/cuda/bin/cuda-gdb"))
+        assertTrue(result.message.contains("gpu.example"))
+        assertTrue(result.message.contains("path mapping"))
+    }
+
+    @Test
+    fun `an ssh port outside 1 to 65535 becomes a failure for launch and attach`() {
+        val tooHigh = failure(plan(remote = ToolchainRemoteSettings(host = "gpu.example", port = 65536)))
+        val negative = failure(
+            attachPlan(remote = ToolchainRemoteSettings(host = "gpu.example", port = -1))
+        )
+
+        assertTrue(tooHigh.message.contains("port"))
+        assertTrue(tooHigh.message.contains("65536"))
+        assertTrue(negative.message.contains("port"))
+        assertTrue(negative.message.contains("-1"))
+    }
+
+    @Test
+    fun `blank inputs are rejected in host, executable then cuda-gdb order`() {
+        val noHost = failure(
+            plan(remote = ToolchainRemoteSettings(host = "   "), executable = "  ", gdb = "  ")
+        )
+        val noExecutable = failure(plan(executable = "  ", gdb = "  "))
+        val noGdb = failure(plan(gdb = "  "))
+
+        assertTrue(noHost.message.contains("no host"))
+        assertTrue(noExecutable.message.contains("executable"))
+        assertTrue(noGdb.message.contains("cuda-gdb was not found"))
+    }
+
+    @Test
+    fun `attach accepts the maximum pid but rejects anything beyond the range`() {
+        val atBoundary = ready(attachPlan(pid = CudaGdbAttachCommand.MAX_PID))
+        val beyond = failure(attachPlan(pid = Long.MAX_VALUE))
+
+        assertEquals("cuda-gdb -p 4194304", atBoundary.remoteCommand)
+        assertTrue(beyond.message.contains("1..${CudaGdbAttachCommand.MAX_PID}"))
+    }
 }

@@ -106,6 +106,108 @@ class ToolStepCaptureTest {
         assertEquals(0, result.exitCode)
     }
 
+    @Test
+    fun `a timed out step stays in the steps list and fails the result despite exit code zero`() {
+        val transport = RecordingTransport().apply {
+            commandResults.add(ToolResult(0, "partial ptxas report", "", true))
+            commandResults.add(ToolResult(0, "should not run", "", false))
+        }
+
+        val result = RemoteToolExecutionAdapter(transport).execute(
+            ToolInvocation(
+                command = listOf("nvcc", "-cubin", "kernel.cu"),
+                followUpCommands = listOf(listOf("nvdisasm", "kernel.cubin"))
+            ),
+            2_000,
+            transferFiles = false
+        )
+
+        assertEquals(1, result.steps.size)
+        assertTrue(result.steps.single().timedOut)
+        assertEquals("partial ptxas report", result.steps.single().stdout)
+        assertEquals(0, result.exitCode)
+        assertTrue(result.timedOut)
+        assertFalse(result.success)
+        assertEquals(1, transport.commands.size)
+    }
+
+    @Test
+    fun `steps preserve command order and each step keeps its own exit code`() {
+        val transport = RecordingTransport().apply {
+            commandResults.add(ToolResult(0, "ptx", "", false))
+            commandResults.add(ToolResult(0, "cubin", "", false))
+            commandResults.add(ToolResult(3, "", "nvdisasm: bad cubin", false))
+        }
+        val commands = listOf(
+            listOf("nvcc", "-ptx"),
+            listOf("ptxas", "-arch=sm_86"),
+            listOf("nvdisasm", "kernel.cubin")
+        )
+
+        val result = RemoteToolExecutionAdapter(transport).execute(
+            ToolInvocation(command = commands[0], followUpCommands = commands.drop(1)),
+            2_000,
+            transferFiles = false
+        )
+
+        assertEquals(commands, transport.commands)
+        assertEquals(commands, result.steps.map { it.command })
+        assertEquals(listOf(0, 0, 3), result.steps.map { it.exitCode })
+        assertEquals(listOf(true, true, false), result.steps.map { it.success })
+        assertEquals(3, result.exitCode)
+    }
+
+    @Test
+    fun `stdout and stderr stay apart in every step and only the last step mirrors to the top level`() {
+        val transport = RecordingTransport().apply {
+            commandResults.add(ToolResult(0, "ptxas info: used 12 registers", "warning: line 4", false))
+            commandResults.add(ToolResult(0, "/* SASS */", "note: debug info", false))
+        }
+        val result = RemoteToolExecutionAdapter(transport).execute(
+            ToolInvocation(
+                command = listOf("nvcc", "-cubin", "kernel.cu"),
+                followUpCommands = listOf(listOf("nvdisasm", "kernel.cubin"))
+            ),
+            2_000,
+            transferFiles = false
+        )
+
+        val first = result.steps[0]
+        assertEquals("ptxas info: used 12 registers", first.stdout)
+        assertEquals("warning: line 4", first.stderr)
+        assertEquals("ptxas info: used 12 registers\nwarning: line 4", first.combined)
+
+        val second = result.steps[1]
+        assertEquals("/* SASS */", second.stdout)
+        assertEquals("note: debug info", second.stderr)
+        assertFalse(second.stdout.contains("registers"))
+        assertFalse(second.stderr.contains("warning"))
+
+        assertEquals(second.stdout, result.stdout)
+        assertEquals(second.stderr, result.stderr)
+    }
+
+    @Test
+    fun `a failed step with diagnostics keeps them visible instead of becoming a silent failure`() {
+        val result = ToolResult.fromSteps(
+            listOf(
+                ToolStepOutput(
+                    listOf("nvcc", "-cubin", "kernel.cu"),
+                    1,
+                    "kernel.cu(4): error: identifier \"x\" is undefined",
+                    "",
+                    false
+                )
+            )
+        )
+
+        assertFalse(result.success)
+        assertFalse(result.steps.single().success)
+        assertEquals(1, result.exitCode)
+        assertEquals("kernel.cu(4): error: identifier \"x\" is undefined", result.stdout)
+        assertTrue(result.combined.isNotBlank())
+    }
+
     private class RecordingTransport : RemoteToolTransport {
         val commands = mutableListOf<List<String>>()
         var result = ToolResult(0, "", "", false)
