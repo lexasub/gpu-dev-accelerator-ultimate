@@ -94,6 +94,12 @@ class CudaGdbDapAdapterTest {
     }
 
     @Test
+    fun `launch arg key for exception filters is stable`() {
+        assertEquals("exceptionFilters", CudaGdbDapAdapter.LaunchArgs.EXCEPTION_FILTERS)
+        assertFalse(CudaGdbDapAdapter.launchArgsTemplate(program = "/repo/app").containsKey("exceptionFilters"))
+    }
+
+    @Test
     fun `attachArgsTemplate contains process id and cuda-gdb path`() {
         val args = CudaGdbDapAdapter.attachArgsTemplate(processId = 4242, cudaGdbPath = "cuda-gdb")
         assertEquals(4242, args[CudaGdbDapAdapter.AttachArgs.PROCESS_ID])

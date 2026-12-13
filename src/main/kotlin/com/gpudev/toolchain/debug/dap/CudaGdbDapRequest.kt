@@ -39,6 +39,7 @@ internal object CudaGdbDapRequest {
         val stopOnEntry = optionArgs["stopOnEntry"] as? Boolean == true
         val miDebuggerPath = (optionArgs["miDebuggerPath"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         val cudaGdbPath = (optionArgs["cudaGdbPath"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        val exceptionFilters = exceptionFilters(optionArgs)
 
         val result = linkedMapOf<String, Any>()
         if (mappedProgram.isNotBlank()) result["program"] = mappedProgram
@@ -48,7 +49,24 @@ internal object CudaGdbDapRequest {
         if (stopOnEntry) result["stopOnEntry"] = true
         if (miDebuggerPath != null) result["miDebuggerPath"] = miDebuggerPath
         if (cudaGdbPath != null) result["cudaGdbPath"] = cudaGdbPath
+        if (exceptionFilters.isNotEmpty()) result["exceptionFilters"] = exceptionFilters
         return result
+    }
+
+    /**
+     * Exception filters requested in the launch configuration (`exceptionFilters`).
+     *
+     * Accepts a JSON array of filter ids or a comma/space separated string. The adapter maps
+     * ids to cuda-gdb CUDA exception settings and gdb catchpoints; unknown ids are ignored by
+     * the adapter, so no filtering happens here beyond trimming/deduplication.
+     */
+    fun exceptionFilters(optionArgs: Map<String, Any?> = emptyMap()): List<String> {
+        val raw = optionArgs["exceptionFilters"] ?: return emptyList()
+        val values = when (raw) {
+            is String -> raw.split(',', ' ', '\t', '\n')
+            else -> stringList(raw)
+        }
+        return values.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
     }
 
     fun attachPid(optionArgs: Map<String, Any?> = emptyMap()): Int? {

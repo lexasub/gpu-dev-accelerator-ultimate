@@ -93,4 +93,35 @@ class CudaGdbDapRequestTest {
         assertEquals(emptyMap<String, Any?>(), CudaGdbDapRequest.parseJsonObject("{"))
         assertEquals(emptyMap<String, Any?>(), CudaGdbDapRequest.parseJsonObject("[1]"))
     }
+
+    @Test
+    fun `launch arguments pass exception filters from json options`() {
+        val options = CudaGdbDapRequest.parseJsonObject(
+            """{"exceptionFilters": ["cuda", " host-signals ", "cuda", ""]}"""
+        )
+
+        val args = CudaGdbDapRequest.launchArguments(program = "/app", cwd = null, optionArgs = options)
+
+        assertEquals(listOf("cuda", "host-signals"), args["exceptionFilters"])
+    }
+
+    @Test
+    fun `exception filters accept comma separated string and dedupe`() {
+        assertEquals(
+            listOf("cuda", "cuda-api", "cpp-throw"),
+            CudaGdbDapRequest.exceptionFilters(mapOf("exceptionFilters" to "cuda, cuda-api cpp-throw,cuda"))
+        )
+        assertEquals(
+            listOf("cuda-memory"),
+            CudaGdbDapRequest.exceptionFilters(mapOf("exceptionFilters" to listOf(" cuda-memory ", " ")))
+        )
+    }
+
+    @Test
+    fun `exception filters are absent when not configured`() {
+        assertEquals(emptyList<String>(), CudaGdbDapRequest.exceptionFilters(emptyMap()))
+        assertEquals(emptyList<String>(), CudaGdbDapRequest.exceptionFilters(mapOf("exceptionFilters" to 42)))
+        val args = CudaGdbDapRequest.launchArguments(program = "/app", cwd = null)
+        assertNull(args["exceptionFilters"])
+    }
 }

@@ -18,7 +18,7 @@ object CudaGdbDapAdapter {
     const val DEFAULT_PYTHON: String = "python3"
     const val DEFAULT_CUDA_GDB: String = "cuda-gdb"
 
-    /** DAP launch/attach argument keys understood by the adapter (MVP). */
+    /** DAP launch/attach argument keys understood by the adapter. */
     object LaunchArgs {
         const val PROGRAM: String = "program"
         const val ARGS: String = "args"
@@ -27,6 +27,7 @@ object CudaGdbDapAdapter {
         const val CUDA_GDB_PATH: String = "cudaGdbPath"
         const val MI_DEBUGGER_PATH: String = "miDebuggerPath" // alias accepted by adapter
         const val SETUP_COMMANDS: String = "setupCommands"
+        const val EXCEPTION_FILTERS: String = "exceptionFilters"
     }
 
     object AttachArgs {
