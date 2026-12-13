@@ -66,6 +66,65 @@ Sketch (LSP4IJ Debug Adapter Server definition / settings):
 
 The LSP4IJ DAP client drives breakpoints/threads/stack/variables; the adapter translates them to cuda-gdb MI commands and MI/`*stopped` events back to DAP responses/events.
 
+## Attaching to a running process (discovery)
+
+Attach no longer requires a manually typed PID:
+
+- **Run configuration** (`cuda-gdb`): choose *Attach to PID* and click **Select process…**. The picker
+  lists CUDA processes first — PID, name, device memory and full command line — followed by the other
+  processes on the host. Rows come from `nvidia-smi --query-compute-apps=pid,process_name,used_memory
+  --format=csv,noheader` merged with `ps -eo pid,comm,args`. The search field matches PID, name and
+  command line, *GPU processes only* narrows the list, and **Copy DAP Attach JSON** copies
+  `{"pid":N}` for the DAP configuration below.
+- **LSP4IJ / CLion DAP profile**: put `{"pid":N}` in the attach configuration (or use
+  `"processId"`); the picker's copy action produces exactly that object.
+
+Discovery starts processes, so it runs in a background task, never on the EDT. Local toolchains run
+both commands locally; plugin SSH toolchains run the same read-only commands over BatchMode SSH. If
+`nvidia-smi` is missing or fails, every process is listed together with a warning ("GPU ownership is
+unknown"); if `ps` fails, the picker reports the host and the error instead of an empty list.
+
+The adapter is not started for an unusable PID. A missing, zero or non-numeric `pid` throws before
+`startServer`, with a message that names the field, shows an example and the `nvidia-smi` discovery
+command. A PID that is syntactically valid is handed to cuda-gdb unchanged: only cuda-gdb can decide
+whether the process is still alive and whether `ptrace` is permitted.
+
+## Toolchains and remote hosts
+
+The DAP plan is selected from the active toolchain profile:
+
+| Toolchain kind | DAP path |
+|---|---|
+| Local | Adapter script from the temp directory, cuda-gdb from the toolchain/PATH. |
+| Plugin SSH (shared filesystem) | Same commands over `ssh -tt`; the adapter script, cuda-gdb, `program`, `cwd` and absolute program arguments are translated with the profile's path mapping. |
+| CLion default SSH | Refused (see below). |
+
+Every path handed to a remote shell must resolve on both machines. A relative path or a bare command
+name (`cuda-gdb`) is left to the remote shell; an absolute path outside the profile's mapping fails
+early with a message naming the path, the host and this document. Attach only needs a PID, so it does
+not map `program`/`cwd` — but the adapter script itself still comes from the shared tree.
+
+### CLion SSH toolchain without a shared filesystem
+
+**Decision: the CLion default SSH toolchain stays unsupported for the DAP path, explicitly.**
+
+Reason: this path runs `cuda_gdb_dap_adapter.py`, which in turn spawns `cuda-gdb`; both must exist on
+the machine that runs the debuggee, and the adapter must keep an interactive stdio session open for
+the whole debug run. CLion's deployment API synchronizes project files only — it does not deploy
+plugin resources (the extracted Python adapter), does not expose a plugin-owned pseudo-terminal, and
+its path remapping cannot be expressed in the stdio adapter command. An upload-based implementation
+would therefore appear to work during configuration and fail mid-session with an opaque error, which
+is worse than an early refusal.
+
+The refusal message (shared verbatim by the DAP factory and process discovery) says this and points to
+the supported alternative: **Plugin SSH (shared filesystem)** with the project mounted at the same
+absolute paths on both machines. Note that a plain *local* session remains fully supported.
+
+Tests: `CudaGdbDapSupportTest` pins the refusal wording (CLion, deployment, adapter + cuda-gdb on the
+remote host, Plugin SSH alternative, docs pointer), `CudaGdbProcessDiscoveryTest` proves the refusal
+happens without contacting a host, and `CudaGdbDapPathsTest` pins the shared-filesystem mapping shape
+for the adapter script, cuda-gdb, `program` and `cwd` on launch and the PID-only attach request.
+
 ## Minimal launch/attach argument schema
 
 The adapter accepts standard DAP `launch`/`attach` arguments (camelCase). Minimal fields:

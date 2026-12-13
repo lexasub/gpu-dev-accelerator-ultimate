@@ -6,7 +6,10 @@ package com.gpudev.toolchain.debug.dap.lsp4ij
 
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.ToolchainResolver
+import com.gpudev.toolchain.debug.dap.CudaGdbDapAttach
 import com.gpudev.toolchain.debug.dap.CudaGdbDapLaunchConfig
+import com.gpudev.toolchain.debug.dap.CudaGdbDapPaths
+import com.gpudev.toolchain.debug.dap.CudaGdbDapRemoteSupport
 import com.gpudev.toolchain.debug.dap.CudaGdbDapRequest
 import com.gpudev.toolchain.exec.PathMapper
 import com.gpudev.toolchain.settings.ToolchainKind
@@ -103,7 +106,7 @@ private class CudaGdbDapDescriptor(
                     remote = profile.remote
                 )
             )
-            ToolchainKind.CLION_SSH_DEFAULT -> error(CLION_REMOTE_REFUSAL)
+            ToolchainKind.CLION_SSH_DEFAULT -> error(CudaGdbDapRemoteSupport.CLION_REFUSAL)
         }
     }
 
@@ -122,14 +125,14 @@ private class CudaGdbDapDescriptor(
 
     private fun remoteSharedFsPlan(input: RemotePlanInput): DapServerPlan {
         if (input.host.isBlank()) {
-            error("Set the host for toolchain \"${input.profileName}\" in Settings | Tools | GPU Dev Accelerator.")
+            error(CudaGdbDapRemoteSupport.missingHost(input.profileName))
         }
 
         val localScript = extractAdapterScriptShared(environment.project.basePath, input.program, input.cwd)
-        val remoteScript = mapAbsolutePath(input.mapper, localScript.toString(), input.host)
-        val remoteGdb = mapAbsolutePath(input.mapper, input.gdb, input.host)
-        val remoteProgramMapper: (String) -> String = { mapAbsolutePath(input.mapper, it, input.host) }
-        val remoteCwdMapper: (String) -> String = { mapAbsolutePath(input.mapper, it, input.host) }
+        val remoteScript = CudaGdbDapPaths.adapterScript(input.mapper, localScript, input.host)
+        val remoteGdb = CudaGdbDapPaths.requireRemote(input.mapper, input.gdb, input.host)
+        val remoteProgramMapper = CudaGdbDapPaths.programMapper(input.mapper, input.host)
+        val remoteCwdMapper = CudaGdbDapPaths.cwdMapper(input.mapper, input.host)
 
         val config = CudaGdbDapLaunchConfig(adapterScript = remoteScript, gdbPath = remoteGdb)
         val remoteCommandTokens = config.adapterCommand()
@@ -175,11 +178,10 @@ private data class DapRequestInput(
 private fun dapParameters(mode: DebugMode, input: DapRequestInput): Map<String, Any> {
     return when (mode) {
         DebugMode.ATTACH -> {
-            val pid = CudaGdbDapRequest.attachPid(input.optionArgs)
+            val pid = CudaGdbDapAttach.requirePid(input.optionArgs)
             val args = CudaGdbDapRequest.attachArguments(input.optionArgs).toMutableMap()
-            val safePid = pid ?: 0
-            args["pid"] = safePid
-            args["processId"] = safePid
+            args["pid"] = pid
+            args["processId"] = pid
             args
         }
         else -> CudaGdbDapRequest.launchArguments(
@@ -251,25 +253,7 @@ private fun writeAdapterScript(dir: Path): Path {
     return target
 }
 
-private fun mapAbsolutePath(mapper: PathMapper, path: String, host: String): String {
-    if (!isAbsolutePath(path)) return path
-    return mapper.toRemote(path) ?: error(unmappedMessage(path, host))
-}
-
-private fun isAbsolutePath(value: String): Boolean {
-    if (value.startsWith("/")) return true
-    return value.length >= 3 && value[1] == ':' && value[0].isLetter() &&
-        (value[2] == '/' || value[2] == '\\')
-}
-
 private fun identityMapper(): (String) -> String = { it }
-
-private fun unmappedMessage(path: String, host: String): String =
-    "No shared-filesystem path mapping for '$path' on '$host'; check this toolchain's " +
-        "local and remote roots in Settings | Tools | GPU Dev Accelerator"
 
 private const val ADAPTER_RESOURCE = "/dap/cuda_gdb_dap_adapter.py"
 private const val INTERACTIVE_TTY = "-tt"
-private const val CLION_REMOTE_REFUSAL =
-    "The active CLion toolchain is remote and CLion's deployment API cannot host an interactive " +
-        "cuda-gdb DAP session. Select a Local or Plugin SSH (shared filesystem) toolchain."

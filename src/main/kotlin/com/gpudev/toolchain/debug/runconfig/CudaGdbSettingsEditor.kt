@@ -4,16 +4,24 @@
  */
 package com.gpudev.toolchain.debug.runconfig
 
+import com.gpudev.toolchain.ToolchainResolver
 import com.gpudev.toolchain.debug.CudaGdbStartupPresets
+import com.gpudev.toolchain.debug.dap.CudaGdbProcessDiscovery
+import com.gpudev.toolchain.debug.dap.CudaGdbProcessPickerDialog
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.options.SettingsEditor
+import com.intellij.openapi.progress.ProgressIndicator
+import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.FormBuilder
+import java.awt.BorderLayout
 import java.awt.CardLayout
+import javax.swing.JButton
 import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JPanel
@@ -31,6 +39,7 @@ internal class CudaGdbSettingsEditor(private val project: Project) : SettingsEdi
     private val programArgumentsField = JBTextField()
     private val workingDirectoryField = TextFieldWithBrowseButton()
     private val pidField = JBTextField()
+    private val selectProcessButton = JButton("Select process…")
     private val gdbField = TextFieldWithBrowseButton()
     private val extraArgumentsField = JBTextField()
     private val quietBox = JBCheckBox("Quiet startup (-q), attach")
@@ -63,8 +72,14 @@ internal class CudaGdbSettingsEditor(private val project: Project) : SettingsEdi
             .addLabeledComponent("Program arguments:", programArgumentsField)
             .addLabeledComponent("Working directory:", workingDirectoryField)
             .panel
+        selectProcessButton.toolTipText = "List CUDA processes on the active toolchain and fill the PID"
+        selectProcessButton.addActionListener { chooseAttachProcess() }
+        val pidPanel = JPanel(BorderLayout(4, 0)).apply {
+            add(pidField, BorderLayout.CENTER)
+            add(selectProcessButton, BorderLayout.EAST)
+        }
         val attachPanel = FormBuilder.createFormBuilder()
-            .addLabeledComponent("PID:", pidField)
+            .addLabeledComponent("PID:", pidPanel)
             .panel
         cardPanel.add(launchPanel, MODE_LAUNCH)
         cardPanel.add(attachPanel, MODE_ATTACH)
@@ -143,6 +158,49 @@ internal class CudaGdbSettingsEditor(private val project: Project) : SettingsEdi
         refreshPreview()
     }
 
+    /**
+     * Discovery starts processes (`ps`, `nvidia-smi`) and may open SSH, so it runs in a background
+     * task; the picker dialog is created back on the EDT in [onSuccess].
+     */
+    private fun chooseAttachProcess() {
+        val resolved = runCatching { ToolchainResolver.resolve(project) }.getOrNull()
+        if (resolved == null) {
+            Messages.showErrorDialog(
+                project,
+                "Select a toolchain in Settings | Tools | GPU Dev Accelerator first.",
+                PICKER_TITLE
+            )
+            return
+        }
+        object : Task.Backgroundable(project, "Listing GPU processes", true) {
+            private var outcome: CudaGdbProcessDiscovery.Result? = null
+
+            override fun run(indicator: ProgressIndicator) {
+                outcome = CudaGdbProcessDiscovery.discover(resolved)
+            }
+
+            override fun onSuccess() {
+                showProcessPicker(outcome ?: return)
+            }
+        }.queue()
+    }
+
+    private fun showProcessPicker(result: CudaGdbProcessDiscovery.Result) {
+        if (project.isDisposed) return
+        when (result) {
+            is CudaGdbProcessDiscovery.Result.Failure ->
+                Messages.showErrorDialog(project, result.message, PICKER_TITLE)
+
+            is CudaGdbProcessDiscovery.Result.Ready -> {
+                val dialog = CudaGdbProcessPickerDialog(project, result.snapshot)
+                if (!dialog.showAndGet()) return
+                val process = dialog.selectedProcess ?: return
+                pidField.text = process.pid.toString()
+                pidField.requestFocusInWindow()
+            }
+        }
+    }
+
     private fun refreshPreview() {
         val presets = CudaGdbStartupPresets(
             breakOnLaunch = breakOnLaunchBox.isSelected,
@@ -162,5 +220,6 @@ internal class CudaGdbSettingsEditor(private val project: Project) : SettingsEdi
     private companion object {
         const val MODE_LAUNCH = "launch"
         const val MODE_ATTACH = "attach"
+        const val PICKER_TITLE = "Select GPU Process"
     }
 }
