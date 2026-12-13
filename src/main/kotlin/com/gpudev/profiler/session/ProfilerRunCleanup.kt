@@ -209,32 +209,44 @@ object ProfilerRunCleanup {
         var reclaimed = 0L
         var failure: ProfilerCleanupFailure? = null
         for (run in selected) {
-            try {
-                val reason = rejection(root, run, protectedNormalized)
-                if (reason != null) {
-                    failure = ProfilerCleanupFailure(run.directory, reason)
-                    break
-                }
-                deleteTree(run.directory)
-            } catch (e: IOException) {
-                failure = ProfilerCleanupFailure(
-                    run.directory,
-                    "Could not delete it: ${e.localizedMessage ?: e.javaClass.simpleName}. " +
-                        "The remaining selected runs were left intact."
-                )
-                break
-            } catch (e: SecurityException) {
-                failure = ProfilerCleanupFailure(
-                    run.directory,
-                    "Permission denied: ${e.localizedMessage ?: "the filesystem refused the delete"}. " +
-                        "The remaining selected runs were left intact."
-                )
-                break
-            }
+            failure = deleteOne(root, run, protectedNormalized)
+            if (failure != null) break
             deleted += run
             reclaimed += run.sizeBytes
         }
         return ProfilerCleanupOutcome(deleted, reclaimed, failure)
+    }
+
+    /**
+     * Deletes one run, or explains why it was kept. Returning the reason instead of throwing keeps
+     * the caller's loop with one exit: the deletion stops at the first run that must not go.
+     */
+    private fun deleteOne(
+        root: Path,
+        run: ProfilerRunDirectory,
+        protectedDirectories: Set<Path>
+    ): ProfilerCleanupFailure? {
+        return try {
+            val reason = rejection(root, run, protectedDirectories)
+            if (reason != null) {
+                ProfilerCleanupFailure(run.directory, reason)
+            } else {
+                deleteTree(run.directory)
+                null
+            }
+        } catch (e: IOException) {
+            ProfilerCleanupFailure(
+                run.directory,
+                "Could not delete it: ${e.localizedMessage ?: e.javaClass.simpleName}. " +
+                    "The remaining selected runs were left intact."
+            )
+        } catch (e: SecurityException) {
+            ProfilerCleanupFailure(
+                run.directory,
+                "Permission denied: ${e.localizedMessage ?: "the filesystem refused the delete"}. " +
+                    "The remaining selected runs were left intact."
+            )
+        }
     }
 
     /** Re-checks everything at deletion time; a stale scan must not delete a replaced path. */
