@@ -270,7 +270,7 @@ condition here) and are ignored.
 
 ## CUDA-specific UI scope
 
-CUDA-specific debugger UI — **warps, lanes, kernel focus / current CUDA focus** — remains a **separate native XDebugger track** in the plugin. The DAP adapter provides standard debugger semantics (breakpoints, threads, stack frames, variables, evaluate, stepping). Rich CUDA state visualization is not modeled as generic DAP UI and should be delivered by native IntelliJ/XDebugger components that query cuda-gdb (or a side channel) for CUDA focus/warp/lane data.
+CUDA-specific debugger UI — **warps, lanes, kernel focus / current CUDA focus** — is delivered by the plugin's own **GPU CUDA Debug** tool window, which drives a separate `cuda-gdb --interpreter=mi2` session (see `docs/debug-xdebugger.md`). It is not modeled as generic DAP UI: the DAP adapter provides standard debugger semantics (breakpoints, threads, stack frames, variables, evaluate, stepping), while the native MI tree adds stack frames, expandable variables and CUDA focus/warp/lane data. The two paths are independent and can run side by side.
 
 ## Platform / availability notes
 
