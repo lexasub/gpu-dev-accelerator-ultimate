@@ -347,3 +347,41 @@ The implementation is present in `2b9faf9` and `axb` carries a completion note, 
 still open, so bd keeps the release blocked. `azx` (manual QA of DAP in OpenIDE 2026.3 + LSP4IJ
 and CLion 2025.3/2026.1) is **not** recorded as a dependency of `1mn`, yet it is a real release
 gate: without it the DAP headline feature ships untested on the target IDE.
+
+---
+
+## 11. Post-audit update (2026-12-13, after wave 3)
+
+This section supersedes the stale status statements above; the audit snapshot itself is left intact.
+
+**Verified CI.** Run `49133455344` on `eedea6e` is green: `buildPlugin`, `detekt` (0 findings), the
+full JVM test suite and `verifyPlugin` against IC 2025.3 + CL 2025.3 all passed, and the separate
+`DAP adapter (Python)` job passed `py_compile`, `--self-test` (33/33) and a real gdb
+`initialize/launch/disconnect` smoke test (`rc=0`, no `BrokenPipeError`). This makes G11 true.
+
+**Gap status after wave 3:**
+
+| Gap | Status | Evidence |
+| --- | --- | --- |
+| G1 `__pycache__` in resources | **closed** | `processResources` excludes `dap/__pycache__/**` and `**/*.pyc`; CI sets `PYTHONPYCACHEPREFIX` |
+| G2 focus-tree changelog bullet | **closed** | `CHANGELOG.md` Added |
+| G3 Vulkan provider bullet | **closed** | `CHANGELOG.md` Added |
+| G4 DAP feature detail | **closed** | `CHANGELOG.md` Added names breakpoints, variables, memory, disassembly, exceptions, picker, CLion refusal |
+| G5 CUDA GDB run configuration | **closed** | `CHANGELOG.md` Added |
+| G6 `<change-notes>` still 2026.9.2 | **open** | release commit only |
+| G7 README/description omit focus tree | **closed** | `README.md:42`, `plugin.xml:36` |
+| G8 DAP doc calls focus UI future work | **closed** | `docs/dap/cuda-gdb-dap.md` points at the landed tool window (`cd5c575`) |
+| G9 2023.2–2025.2 cut-off in release body | **open** | no GitHub release body yet |
+| G10 signing env names | **closed** | comment now matches `CERTIFICATE_CHAIN`/`PRIVATE_KEY`/`PRIVATE_KEY_PASSWORD`; archive stays unsigned until they are set |
+| G11 verifier claim | **closed** | green run `49133455344` |
+| G12 CONTRIBUTING clone URL | **closed** | `CONTRIBUTING.md:74` already points at `JirakJ/…` |
+| G13 Marketplace moderation | **open** | not verifiable from the repo |
+
+**New user-visible work since the audit:** native MI stack frames and expandable variables with
+CUDA warp/lane fallback (`63a4c33`), local profiler streaming with Stop/cancel and a help-gated
+attach mode (`eedea6e`), and the DAP Python CI gate (`4b569e0`, `13841bc`).
+
+**Remaining release gates:** `azx` (manual IDE + real cuda-gdb/GPU + SSH matrix) is still the
+acceptance gate for the DAP/focus features; `j5c` and `mwb` need AMD/Intel hardware; `0du` tracks
+unverified remote streaming/attach. `1mn` was not released: the version stays `2026.9.2` until the
+moderation state of that upload is known. Nothing in this update authorises a tag or upload.
