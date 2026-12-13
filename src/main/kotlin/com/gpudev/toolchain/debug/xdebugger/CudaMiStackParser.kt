@@ -47,16 +47,44 @@ internal object CudaMiStackParser {
     /**
      * Type-based expansion hint mirroring the DAP adapter: MI reports `numchild` only after a
      * var-object exists, so pointers, references, aggregates and arrays are expandable on sight.
+     *
+     * cuda-gdb qualifies every device-side type with an address space (`@local`, `@generic`,
+     * `@register`, `@parameter`); those tokens must be stripped before the shape checks, otherwise
+     * `@generic Point * @local` never looks like a pointer.
      */
     fun canExpand(numChildren: Int, type: String): Boolean {
         if (numChildren > 0) return true
-        val normalized = type.trim()
+        val normalized = stripQualifiers(type)
         if (normalized.isEmpty()) return false
         val reference = normalized.endsWith("*") || normalized.endsWith("&")
         val aggregate = AGGREGATE_PREFIXES.any { normalized.startsWith(it) }
         val array = normalized.contains('[') && normalized.contains(']')
-        return reference || aggregate || array
+        return reference || aggregate || array || isUserDefinedType(normalized)
     }
+
+    /** Strips cuda-gdb address spaces and C/C++ cv-qualifiers before the shape checks. */
+    private fun stripQualifiers(type: String): String {
+        val withoutAddressSpaces = ADDRESS_SPACE.replace(type, " ")
+        val withoutCv = CV_QUALIFIER.replace(withoutAddressSpaces, " ")
+        return WHITESPACE.replace(withoutCv, " ").trim()
+    }
+
+    /** `@local`, `@generic`, `@register`, `@parameter` and future address spaces. */
+    private val ADDRESS_SPACE = Regex("""@[A-Za-z_][A-Za-z0-9_]*""")
+
+    private val CV_QUALIFIER = Regex("""\b(?:const|volatile|restrict|__restrict__)\b""")
+
+    private val WHITESPACE = Regex("""\s+""")
+
+    /**
+     * A bare type that is not a C/CUDA primitive is a user-defined aggregate. cuda-gdb prints
+     * structs without the `struct` keyword in CUDA/C++ sources (`@local Point`), while primitives
+     * and typedefs stay lowercase (`int`, `size_t`, `cudaError_t`).
+     */
+    private fun isUserDefinedType(normalized: String): Boolean =
+        USER_DEFINED_TYPE.matches(normalized)
+
+    private val USER_DEFINED_TYPE = Regex("""[A-Z][A-Za-z0-9_]*(?:<.*>)?(?: \*)?$""")
 
     private fun toFrame(fields: CudaMiValue.Tuple): CudaStackFrame? {
         val level = fields.text("level")?.toIntOrNull() ?: return null

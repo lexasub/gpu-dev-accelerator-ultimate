@@ -45,6 +45,12 @@ internal class CudaSnapshotAssembler {
         focus = explicitFocus ?: deriveFocus()
     }
 
+    /** Applies a focus parsed from the structured `CudaFocus=` field of a `*stopped` record. */
+    fun acceptFocus(path: CudaFocusPath) {
+        explicitFocus = path
+        focus = path
+    }
+
     fun acceptFrames(body: String) {
         frames = CudaMiStackParser.parseFrames(body)
         selectedFrame = when {
@@ -60,7 +66,8 @@ internal class CudaSnapshotAssembler {
         if (frames.any { it.level == level }) selectedFrame = level
     }
 
-    fun selectedLevel(): Int? = selectedFrame
+    val selectedLevel: Int?
+        get() = selectedFrame
 
     fun acceptVariables(level: Int, body: String) {
         variablesByFrame = variablesByFrame + (level to CudaMiStackParser.parseVariables(body))
@@ -88,9 +95,18 @@ internal class CudaSnapshotAssembler {
         return created
     }
 
-    fun acceptVarChildren(varObj: String, body: String) {
-        val parsed = CudaMiStackParser.parseVarChildren(body) ?: return
+    /**
+     * Applies a `-var-list-children --all-values` result.
+     *
+     * Returns the synthetic access-specifier handle (`var1.public`) when gdb wrapped the real
+     * members, so the session can request one more level and the tree can flatten it.
+     */
+    fun acceptVarChildren(varObj: String, body: String): String? {
+        val parsed = CudaMiStackParser.parseVarChildren(body) ?: return null
         expansions = expansions + (varObj to parsed.children)
+        return parsed.children.singleOrNull()
+            ?.takeIf { it.isAccessSpecifier && it.varObj.isNotBlank() && it.expandable }
+            ?.varObj
     }
 
     fun forgetVariables() {
@@ -160,7 +176,11 @@ internal class CudaSnapshotAssembler {
 
     private fun attachExpansions(variable: CudaVariable): CudaVariable {
         val children = expansions[variable.varObj] ?: variable.children
-        return if (children.isEmpty()) variable else variable.copy(children = children.map(::attachExpansions))
+        val flattened = children.flatMap { child ->
+            val nested = expansions[child.varObj]
+            if (child.isAccessSpecifier && nested != null) nested else listOf(child)
+        }
+        return if (flattened.isEmpty()) variable else variable.copy(children = flattened.map(::attachExpansions))
     }
 
     private companion object {

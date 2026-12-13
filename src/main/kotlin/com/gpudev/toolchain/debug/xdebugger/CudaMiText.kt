@@ -105,8 +105,9 @@ internal sealed interface CudaMiRecord {
         val body: String = ""
     ) : CudaMiRecord
 
-    /** `*stopped`, `*running`, `=thread-created`, ... */
-    data class Async(val token: Char, val name: String, val reason: String?) : CudaMiRecord
+    /** `*stopped`, `*running`, `=thread-created`, ... [body] is everything after the name. */
+    data class Async(val token: Char, val name: String, val reason: String?, val body: String = "") :
+        CudaMiRecord
 
     data class Other(val line: String) : CudaMiRecord
 }
@@ -151,7 +152,8 @@ internal object CudaMiRecords {
         return CudaMiRecord.Async(
             token = token,
             name = body.substringBefore(',').trim(),
-            reason = field(body, "reason")
+            reason = field(body, "reason"),
+            body = body.substringAfter(',', "")
         )
     }
 

@@ -29,8 +29,10 @@ internal object CudaMiInfoParser {
 
     private val BLOCK_ROW = Regex("""^\s*(\*)?\s*$DIM3\s+(\S+)\s+(\d+)\s+(\d+)\s*$""")
 
+    // cuda-gdb 12.9 appends `First Active ThreadIdx` to every warp row; older releases stop at
+    // the block index, so the trailing coordinate is optional.
     private val WARP_ROW = Regex(
-        """^\s*(\*)?\s*(\d+)\s+($HEX)\s+($HEX)\s+($HEX)\s+(\d+|-)\s+$DIM3\s*$"""
+        """^\s*(\*)?\s*(\d+)\s+($HEX)\s+($HEX)\s+($HEX)\s+(\d+|-)\s+$DIM3(?:\s+$DIM3)?\s*$"""
     )
 
     private val LANE_ROW = Regex(
@@ -162,6 +164,7 @@ internal object CudaMiInfoParser {
         if (gridDim == null || blockDim == null) return null
         if (index == null || device == null) return null
         if (grid == null) return null
+        val invocation = splitInvocation(match.groupValues[14], match.groupValues[15])
         return CudaKernelInfo(
             index = index,
             parent = match.groupValues[3].toIntOrNull(),
@@ -171,10 +174,46 @@ internal object CudaMiInfoParser {
             smMask = match.groupValues[7],
             gridDim = gridDim,
             blockDim = blockDim,
-            name = match.groupValues[14],
-            args = match.groupValues[15].trim(),
+            name = invocation.first,
+            args = invocation.second,
             focused = match.groupValues[1] == "*"
         )
+    }
+
+    /**
+     * Splits the `Invocation` column into a kernel name and a readable argument list.
+     *
+     * cuda-gdb 12.9 prints `probeKernel(,args=[{name="out",value="0x7fffd1400000"},...])`, so the
+     * name is everything before `(` and the MI-ish `args=` list is decoded into `out=0x...`.
+     * Older releases print `vectorAdd parms=...` (name and args separated by a space), which the
+     * second column already carries.
+     */
+    private fun splitInvocation(token: String, trailing: String): Pair<String, String> {
+        val open = token.indexOf('(')
+        if (open < 0) return token to trailing.trim()
+        val name = token.substring(0, open)
+        val inside = token.substring(open + 1).removeSuffix(")")
+        val raw = if (inside.isBlank()) trailing else inside
+        return name to renderInvocationArguments(raw)
+    }
+
+    private fun renderInvocationArguments(raw: String): String {
+        val text = raw.trim().removePrefix(",").trim()
+        val listStart = text.indexOf("args=")
+        if (listStart >= 0) {
+            val value = CudaMiValueParser.parseValue(text.substring(listStart + "args=".length))
+            if (value is CudaMiValue.Sequence) {
+                return value.values.joinToString(", ") { item ->
+                    val fields = item as? CudaMiValue.Tuple
+                    if (fields == null) {
+                        (item as? CudaMiValue.Text)?.value.orEmpty()
+                    } else {
+                        fields.text("name") + "=" + fields.text("value").orEmpty()
+                    }
+                }
+            }
+        }
+        return text
     }
 
     private fun parseBlockLine(raw: String, kernel: Int?): CudaBlockInfo? {

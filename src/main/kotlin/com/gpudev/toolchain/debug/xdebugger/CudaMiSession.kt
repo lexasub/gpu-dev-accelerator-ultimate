@@ -228,7 +228,7 @@ internal class CudaMiSession(
             is CudaMiTask.StackFrames -> {
                 assembler.acceptFrames(body)
                 events += CudaMiEvent.Snapshot(assembler.build())
-                assembler.selectedLevel()?.let { enqueueFrameVariablesLocked(it) }
+                assembler.selectedLevel?.let { enqueueFrameVariablesLocked(it) }
             }
 
             is CudaMiTask.SelectFrame -> Unit
@@ -246,8 +246,16 @@ internal class CudaMiSession(
             }
 
             is CudaMiTask.VariableChildren -> {
-                assembler.acceptVarChildren(task.varObj, body)
+                val wrapper = assembler.acceptVarChildren(task.varObj, body)
                 events += CudaMiEvent.Snapshot(assembler.build())
+                if (wrapper != null && requestedExpansions.add(wrapper)) {
+                    queue.enqueue(
+                        CudaMiRequest(
+                            CudaFocusCommands.varListChildren(wrapper),
+                            CudaMiTask.VariableChildren(wrapper)
+                        )
+                    )
+                }
             }
         }
     }
@@ -299,6 +307,7 @@ internal class CudaMiSession(
                 started = true
                 events += CudaMiEvent.Stopped
                 assembler.reset()
+                CudaFocusParser.parseStopFocus(record.body)?.let(assembler::acceptFocus)
                 requestedExpansions.clear()
                 enqueueRefreshLocked()
             }

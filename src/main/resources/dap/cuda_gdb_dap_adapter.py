@@ -79,6 +79,10 @@ _FILTER_ALIASES = {
     "cpp-exceptions": "cpp-throw",
 }
 _CUDA_EXCEPTION_RE = re.compile(r"CUDA_EXCEPTION_\d+_([A-Z0-9_]+)")
+# cuda-gdb 12.9 stops with signal-name="CUDA_EXCEPTION_14" and a human signal-meaning
+# ("Warp Illegal Address") instead of the older CUDA_EXCEPTION_14_WARP_ILLEGAL_ADDRESS form.
+_CUDA_SIGNAL_RE = re.compile(r"CUDA_EXCEPTION_(\d+)")
+_ACCESS_SPECIFIERS = ("public", "private", "protected")
 
 
 def _log(msg: str) -> None:
@@ -354,6 +358,9 @@ class CudaGdbDapAdapter:
         self._catchpoints: List[str] = []
         self._last_exception: Optional[Dict[str, Any]] = None
         self._cuda_exception_text: Optional[str] = None
+        # cuda-gdb drops the CUDA focus when the host thread is explicitly selected, even when it
+        # is already current, so remember it and only send -thread-select for a real change.
+        self._current_thread_id = 0
 
     # -- DAP helpers --
     def _next_seq(self) -> int:
@@ -533,6 +540,7 @@ class CudaGdbDapAdapter:
             self._running = False
             reason = res.get("reason", "breakpoint-hit")
             tid = _int(res.get("thread-id"), 1)
+            self._current_thread_id = tid
             body = {"reason": self._map_stop_reason(reason), "threadId": tid, "allThreadsStopped": True}
             if "stopped-threads" in res:
                 body["allThreadsStopped"] = res.get("stopped-threads") == "all"
@@ -577,12 +585,18 @@ class CudaGdbDapAdapter:
         is_signal_stop = str(reason) == "signal-received"
         cuda_match = _CUDA_EXCEPTION_RE.search(signal_name) or _CUDA_EXCEPTION_RE.search(signal_meaning) \
             or _CUDA_EXCEPTION_RE.search(text)
+        cuda_signal = _CUDA_SIGNAL_RE.search(signal_name) or _CUDA_SIGNAL_RE.search(signal_meaning) \
+            or _CUDA_SIGNAL_RE.search(text)
         filters = self._exception_filters
-        if cuda_match or ("CUDA Exception" in text and (is_signal_stop or "cuda" in filters)):
+        if cuda_match or cuda_signal or ("CUDA Exception" in text and (is_signal_stop or "cuda" in filters)):
             if cuda_match:
                 slug = cuda_match.group(1).lower().replace("_", " ")
                 kind = cuda_match.group(0)
                 description = f"CUDA exception: {slug} ({kind})"
+            elif cuda_signal:
+                kind = cuda_signal.group(0)
+                slug = signal_meaning.strip().lower()
+                description = f"CUDA exception: {slug} ({kind})" if slug else f"CUDA exception ({kind})"
             else:
                 description = text.strip() or "CUDA exception"
                 kind = signal_name or "CUDA_EXCEPTION"
@@ -606,7 +620,7 @@ class CudaGdbDapAdapter:
             line = line.strip()
             if not line:
                 continue
-            if "CUDA Exception" in line or "CUDA exception" in line:
+            if "CUDA Exception" in line or "CUDA exception" in line or "CUDA_EXCEPTION_" in line:
                 self._cuda_exception_text = line
             elif "CUDA_ERROR_" in line or "cudaError" in line:
                 self._cuda_exception_text = line
@@ -1000,8 +1014,9 @@ class CudaGdbDapAdapter:
         thread_id = _int(args.get("threadId"), 1)
         levels = _int(args.get("levels"), 0)
         start = _int(args.get("startFrame"), 0)
-        # select thread first (best effort)
-        self.mi_sync(f"-thread-select {thread_id}")
+        # select thread first (best effort), but never re-select the current host thread on a
+        # CUDA stop: that would drop the device focus.
+        self._ensure_thread(thread_id)
         if levels > 0:
             cmd = f"-stack-list-frames {start} {start + levels - 1}"
         else:
@@ -1120,24 +1135,39 @@ class CudaGdbDapAdapter:
     def _has_children(numchild: int, type_str: str) -> bool:
         if numchild > 0:
             return True
-        t = (type_str or "").strip()
+        t = _strip_type_qualifiers(type_str)
         if not t:
             return False
         if t.endswith("*") or t.endswith("&"):
             return True
-        if t.startswith(("struct ", "class ", "union ", "std::")):
+        if t.startswith(("struct ", "class ", "union ", "enum ", "std::")):
             return True
-        return "[" in t and "]" in t
+        if "[" in t and "]" in t:
+            return True
+        return _is_user_defined_type(t)
+
+    def _ensure_thread(self, thread_id: int) -> None:
+        """Select [thread_id] only when it is not already current.
+
+        cuda-gdb keeps the CUDA focus in the absence of a host thread selection; sending
+        `-thread-select <current host thread>` moves the view to the libcuda frames and hides the
+        device locals. On a CUDA stop `*stopped` reports `thread-id="1"`, so a naive select breaks
+        the stack/variables/evaluate right after the first breakpoint hit.
+        """
+        if not thread_id or thread_id == self._current_thread_id:
+            return
+        rec = self.mi_sync(f"-thread-select {thread_id}")
+        new_id = _int((rec.get("results") or {}).get("new-thread-id"), 0)
+        self._current_thread_id = new_id or thread_id
 
     def _select_frame(self, desc: Dict[str, Any]) -> None:
         thread_id = _int(desc.get("thread"), 0)
         level = _int(desc.get("level"), 0)
-        if thread_id:
-            self.mi_sync(f"-thread-select {thread_id}")
+        self._ensure_thread(thread_id)
         self.mi_sync(f"-stack-select-frame {level}")
 
     def _list_children(self, varobj: str, desc: Dict[str, Any], start: int = 0,
-                       count: int = 0) -> List[Dict[str, Any]]:
+                       count: int = 0, depth: int = 0) -> List[Dict[str, Any]]:
         if not self.proc or not varobj:
             return []
         cmd = f"-var-list-children --all-values {varobj}"
@@ -1148,27 +1178,41 @@ class CudaGdbDapAdapter:
             # varobj is stale (target resumed or frame gone); do not crash the loop.
             return []
         children = (rec.get("results") or {}).get("children") or []
-        out: List[Dict[str, Any]] = []
+        raw: List[Dict[str, Any]] = []
         for child in children:
             if isinstance(child, dict) and isinstance(child.get("child"), dict):
                 child = child["child"]
             if not isinstance(child, dict):
                 continue
             cname = str(child.get("name") or "")
-            exp = str(child.get("exp") or cname or "?")
-            type_str = str(child.get("type") or "")
-            numchild = _int(child.get("numchild"), 0)
-            value = child.get("value")
-            if value is None:
-                value = type_str or "<unavailable>"
+            raw.append({
+                "name": str(child.get("exp") or cname or "?"),
+                "cname": cname,
+                "type": str(child.get("type") or ""),
+                "numchild": _int(child.get("numchild"), 0),
+                "value": child.get("value"),
+            })
+        if depth == 0 and len(raw) == 1:
+            # gdb inserts a synthetic access-specifier node for C++ aggregates; flatten it so a
+            # struct/pointer expands straight to its fields (cuda-gdb prints `public` with no type).
+            if raw[0]["name"] in _ACCESS_SPECIFIERS and raw[0]["numchild"] > 0 and raw[0]["cname"]:
+                return self._list_children(raw[0]["cname"], desc, start, count, depth + 1)
+        out: List[Dict[str, Any]] = []
+        for child in raw:
+            cname = child["cname"]
+            type_str = child["type"]
+            numchild = child["numchild"]
             has_children = self._has_children(numchild, type_str)
+            value = child["value"]
+            if value is None or (value == "" and has_children):
+                value = "{...}" if has_children else (type_str or "<unavailable>")
             child_ref = self._varobj_handle(cname) if (has_children and cname) else 0
             if has_children and cname:
                 self._track_varobj(cname)
             if cname:
-                desc.setdefault("children", {})[exp] = cname
+                desc.setdefault("children", {})[child["name"]] = cname
             entry: Dict[str, Any] = {
-                "name": exp,
+                "name": child["name"],
                 "value": str(value),
                 "type": type_str,
                 "variablesReference": child_ref,
@@ -1357,8 +1401,7 @@ class CudaGdbDapAdapter:
             fid = _int(frame_id, 0)
             thread_id = fid >> 16
             level = fid & 0xFFFF
-            if thread_id:
-                self.mi_sync(f"-thread-select {thread_id}")
+            self._ensure_thread(thread_id)
             self.mi_sync(f"-stack-select-frame {level}")
         if self.proc:
             # var objects give us `type` and let the client expand structs/pointers
@@ -1745,6 +1788,24 @@ def _dedupe(values: List[str]) -> List[str]:
     return out
 
 
+_CUDA_ADDRESS_SPACE_RE = re.compile(r"@[A-Za-z_][A-Za-z0-9_]*")
+_CV_QUALIFIER_RE = re.compile(r"\b(?:const|volatile|restrict|__restrict__)\b")
+_WHITESPACE_RE = re.compile(r"\s+")
+_USER_DEFINED_TYPE_RE = re.compile(r"[A-Z][A-Za-z0-9_]*(?:<.*>)?(?: \*)?$")
+
+
+def _strip_type_qualifiers(type_str: str) -> str:
+    """Drop cuda-gdb address spaces and C/C++ cv-qualifiers before the shape checks."""
+    without_address_spaces = _CUDA_ADDRESS_SPACE_RE.sub(" ", type_str or "")
+    without_cv = _CV_QUALIFIER_RE.sub(" ", without_address_spaces)
+    return _WHITESPACE_RE.sub(" ", without_cv).strip()
+
+
+def _is_user_defined_type(normalized: str) -> bool:
+    """True for a bare, capitalised type name such as `Point` (structs lose the `struct` keyword)."""
+    return bool(_USER_DEFINED_TYPE_RE.match(normalized))
+
+
 def _disasm_entry(ins: Dict[str, Any], src_file: str, src_line: int) -> Optional[Dict[str, Any]]:
     address = ins.get("address")
     inst = ins.get("inst")
@@ -1830,6 +1891,18 @@ def _self_test() -> int:
     check(not adapter._handles and not adapter._varobj_refs, "handles: released on resume")
     check(adapter._alloc_handle({"kind": "frame"}) > 0, "handles: allocator survives release")
 
+    sent: List[str] = []
+    adapter._current_thread_id = 4
+    adapter.mi_sync = lambda cmd, timeout=10.0: (sent.append(cmd) or {"class": "done",
+                                                                   "results": {"new-thread-id": "7"}})
+    adapter._ensure_thread(4)
+    check(not sent, "threads: current thread is not re-selected")
+    adapter._ensure_thread(7)
+    check(sent == ["-thread-select 7"] and adapter._current_thread_id == 7,
+          "threads: a real thread change is sent")
+    adapter._ensure_thread(7)
+    check(sent == ["-thread-select 7"], "threads: repeated selection is skipped")
+
     adapter._exception_filters = ["cuda"]
     exc = adapter._classify_exception(
         "signal-received", {"signal-name": "CUDA_EXCEPTION_12_OUT_OF_RANGE_ADDRESS"}
@@ -1842,6 +1915,13 @@ def _self_test() -> int:
     )
     check(bool(exc) and exc["exceptionId"] == "SIGSEGV" and "SIGSEGV" in exc["description"],
           "exception: host signal mapping")
+    adapter._exception_filters = ["cuda-memory"]
+    exc = adapter._classify_exception(
+        "signal-received",
+        {"signal-name": "CUDA_EXCEPTION_14", "signal-meaning": "Warp Illegal Address"}
+    )
+    check(bool(exc) and exc["exceptionId"] == "CUDA_EXCEPTION_14"
+          and "warp illegal address" in exc["description"], "exception: real CUDA signal form")
     adapter._exception_filters = []
     check(adapter._classify_exception("signal-received", {"signal-name": "SIGSEGV"}) is None,
           "exception: host signals ignored without filter")
@@ -1854,6 +1934,18 @@ def _self_test() -> int:
           "variables: aggregates/pointers expand")
     check(not adapter._has_children(0, "int") and not adapter._has_children(0, ""),
           "variables: scalars do not expand")
+    check(_strip_type_qualifiers("@generic Point * @local") == "Point *",
+          "variables: CUDA address spaces stripped")
+    check(_strip_type_qualifiers("@register int") == "int", "variables: register space stripped")
+    check(_strip_type_qualifiers("const Point") == "Point", "variables: cv qualifiers stripped")
+    check(adapter._has_children(0, "@local Point") and adapter._has_children(0, "@generic Point * @parameter"),
+          "variables: qualified device types expand")
+    check(not adapter._has_children(0, "@register int"),
+          "variables: qualified scalars stay scalars")
+    check(adapter._has_children(0, "const Point") and not adapter._has_children(0, "const int"),
+          "variables: cv-qualified aggregates expand, scalars do not")
+    check(_is_user_defined_type("Point") and not _is_user_defined_type("size_t"),
+          "variables: user-defined type heuristic")
 
     rec = {"type": "result", "class": "done", "results": {"asm_insns": [
         {"address": "0x1000", "func-name": "main", "inst": "mov r1, r2"},

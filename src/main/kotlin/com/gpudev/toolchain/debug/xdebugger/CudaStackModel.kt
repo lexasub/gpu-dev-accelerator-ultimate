@@ -39,7 +39,14 @@ internal data class CudaVariable(
     val children: List<CudaVariable> = emptyList()
 ) {
     val displayValue: String
-        get() = value.ifBlank { type.ifBlank { "<unavailable>" } }
+        get() = value.ifBlank { type.ifBlank { if (expandable) "{...}" else "<unavailable>" } }
+
+    /**
+     * gdb prints a synthetic `public`/`private`/`protected` child for C++ aggregates; it carries no
+     * type and only exists to group real members, so the tree flattens it once its children exist.
+     */
+    val isAccessSpecifier: Boolean
+        get() = name in ACCESS_SPECIFIERS && type.isBlank()
 }
 
 /** The `-var-create` result: the generated handle plus the top-level value/type it discovered. */
@@ -62,3 +69,5 @@ internal data class CudaVariableRef(
     val expression: String,
     val varObj: String = ""
 )
+
+private val ACCESS_SPECIFIERS = setOf("public", "private", "protected")

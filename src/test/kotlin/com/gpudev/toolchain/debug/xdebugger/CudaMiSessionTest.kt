@@ -122,6 +122,30 @@ class CudaMiSessionTest {
     }
 
     @Test
+    fun `focus comes from the structured stop field before the tables arrive`() {
+        val events = mutableListOf<CudaMiEvent>()
+        val channel = FakeChannel()
+        val session = CudaMiSession(channel) { events += it }
+        session.start()
+        channel.sink("^done")
+        channel.sink("^done")
+        drain(channel)
+
+        channel.sink(
+            "*stopped,CudaFocus={device=\"1\",sm=\"2\",warp=\"3\",lane=\"4\",kernel=\"0\",grid=\"1\"," +
+                "blockIdx=\"(0,0,0)\",threadIdx=\"(4,0,0)\"},reason=\"breakpoint-hit\""
+        )
+        repeat(CudaInfoKind.values().size) { channel.sink("^done") }
+
+        val focus = events.filterIsInstance<CudaMiEvent.Snapshot>().last().snapshot.focus
+        assertEquals(1, focus.device)
+        assertEquals(2, focus.sm)
+        assertEquals(3, focus.warp)
+        assertEquals(4, focus.lane)
+        assertEquals(CudaDim3(4, 0, 0), focus.thread)
+    }
+
+    @Test
     fun `a rejected table becomes a warning and the pipeline continues`() {
         val events = mutableListOf<CudaMiEvent>()
         val channel = FakeChannel()
@@ -218,6 +242,43 @@ class CudaMiSessionTest {
         assertEquals("var1", variable.varObj)
         assertEquals(listOf("[0]", "[1]"), variable.children.map { it.name })
         assertEquals("2.0", variable.children[1].value)
+    }
+
+    @Test
+    fun `a struct expansion flattens the synthetic access specifier`() {
+        val events = mutableListOf<CudaMiEvent>()
+        val channel = FakeChannel()
+        val session = CudaMiSession(channel) { events += it }
+        session.start()
+        channel.sink("^done")
+        channel.sink("^done")
+        drain(channel)
+        channel.sink("*stopped,reason=\"breakpoint-hit\"")
+        repeat(CudaInfoKind.values().size) { channel.sink("^done") }
+        channel.sink("^done,stack=[frame={level=\"0\",func=\"probeKernel\",line=\"19\"}]")
+        channel.sink("^done")
+        channel.sink("^done,variables=[{name=\"local\",type=\"@local Point\"}]")
+
+        session.expandVariable(CudaVariableRef(level = 0, expression = "local"))
+        channel.sink("^done,name=\"var1\",numchild=\"1\",value=\"{...}\",type=\"@local Point\"")
+        assertTrue(channel.sent.last().contains("-var-list-children --all-values \"var1\""))
+
+        channel.sink(
+            "^done,numchild=\"1\",children=[child={name=\"var1.public\",exp=\"public\",numchild=\"3\"," +
+                "value=\"\"}],has_more=\"0\""
+        )
+        assertTrue(channel.sent.last().contains("-var-list-children --all-values \"var1.public\""))
+
+        channel.sink(
+            "^done,numchild=\"3\",children=[child={name=\"var1.public.x\",exp=\"x\",numchild=\"0\",value=\"0\"," +
+                "type=\"@generic int\"},child={name=\"var1.public.y\",exp=\"y\",numchild=\"0\",value=\"0\"," +
+                "type=\"@generic int\"},child={name=\"var1.public.w\",exp=\"w\",numchild=\"0\",value=\"0\"," +
+                "type=\"@generic float\"}],has_more=\"0\""
+        )
+        val variable = events.filterIsInstance<CudaMiEvent.Snapshot>().last().snapshot.variables.single()
+
+        assertEquals("var1", variable.varObj)
+        assertEquals(listOf("x", "y", "w"), variable.children.map { it.name })
     }
 
     @Test

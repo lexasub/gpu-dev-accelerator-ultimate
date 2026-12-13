@@ -29,6 +29,28 @@ internal object CudaFocusParser {
         return if (path.isEmpty) null else path
     }
 
+    /**
+     * Reads the `CudaFocus={device="0",sm="0",warp="0",lane="0",kernel="0",grid="1",
+     * blockIdx="(0,0,0)",threadIdx="(0,0,0)"}` field of a `*stopped` record.
+     *
+     * This is the only place cuda-gdb reports the focus as structured data; it is authoritative even
+     * when no row in `info cuda ...` carries a `*` marker (the star disappears once the focus moves
+     * outside the coalesced ranges that are displayed).
+     */
+    fun parseStopFocus(body: String): CudaFocusPath? {
+        val focus = CudaMiValueParser.parseFields(body).tuples("CudaFocus").firstOrNull() ?: return null
+        val path = CudaFocusPath(
+            kernel = focus.text("kernel")?.toIntOrNull(),
+            block = focus.text("blockIdx")?.let(CudaDim3::parse),
+            thread = focus.text("threadIdx")?.let(CudaDim3::parse),
+            device = focus.text("device")?.toIntOrNull(),
+            sm = focus.text("sm")?.toIntOrNull(),
+            warp = focus.text("warp")?.toIntOrNull(),
+            lane = focus.text("lane")?.toIntOrNull()
+        )
+        return if (path.isEmpty) null else path
+    }
+
     private fun numberAfter(text: String, label: String): Int? =
         Regex("""\b""" + label + """ (\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()
 

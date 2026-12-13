@@ -74,7 +74,10 @@ class CudaMiStackParserTest {
         assertTrue(CudaMiStackParser.canExpand(0, "std::vector<int>"))
         assertTrue(CudaMiStackParser.canExpand(0, "uint3"))
         assertTrue(CudaMiStackParser.canExpand(0, "float[4]"))
+        assertTrue(CudaMiStackParser.canExpand(0, "const Point"))
+        assertTrue(CudaMiStackParser.canExpand(0, "@local const std::vector<int>"))
         assertFalse(CudaMiStackParser.canExpand(0, "int"))
+        assertFalse(CudaMiStackParser.canExpand(0, "const int"))
         assertFalse(CudaMiStackParser.canExpand(0, ""))
     }
 

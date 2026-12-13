@@ -46,7 +46,7 @@ class CudaMiTextTest {
 
         val stopped = CudaMiRecords.parse("*stopped,reason=\"breakpoint-hit\"")
         assertEquals(
-            CudaMiRecord.Async('*', "stopped", "breakpoint-hit"),
+            CudaMiRecord.Async('*', "stopped", "breakpoint-hit", "reason=\"breakpoint-hit\""),
             stopped
         )
 
