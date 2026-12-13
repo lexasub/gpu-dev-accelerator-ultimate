@@ -32,8 +32,10 @@ vulkaninfo, renderdoccmd) or by deterministic static analysis — no mock data.
   annotations to CSV or Markdown; NSYS timelines also show Vulkan API and GPU-work activity
 - **Build CUDA Debug Executable** — link selected `.cu` files into an executable for cuda-gdb, honoring
   `-g` (host debug info) and `-G` (device debug info, forces `-O0` for device code)
-- **Debug with cuda-gdb** — interactive local cuda-gdb session in a Run tab; remote interactive debugging is
-  not supported yet
+- **Debug with cuda-gdb** — interactive cuda-gdb session in a Run tab, plus source-level DAP debugging in
+  CLion 2025.3+ or in IntelliJ IDEA/OpenIDE with the optional LSP4IJ plugin: launch or attach by PID,
+  breakpoints, stepping, threads, stack, scopes and evaluate. Shared-filesystem SSH profiles run the adapter
+  and `cuda-gdb` on the remote host; CLion SSH without a shared filesystem is not supported yet
 - **GPU Information** — nvidia-smi device query + Apple GPUs via system_profiler
 - **Multi-GPU Topology** (Ctrl+Alt+G) — real link matrix from `nvidia-smi topo -m` with live utilization
 - **Two remote backends** — CLion's default SSH toolchain (CLion deployment maps local↔remote paths) or the
@@ -44,9 +46,11 @@ vulkaninfo, renderdoccmd) or by deterministic static analysis — no mock data.
 - **Per-profile flavor** — CUDA, VULKAN, or BOTH; a Vulkan-only profile treats CUDA tools as `N/A`
 - **SPIR-V** — compile GLSL/HLSL with `glslc` (fallback `glslangValidator`), validate with `spirv-val`,
   disassemble `.spv` with `spirv-dis`
-- **Validation layers** — run with `VK_LAYER_KHRONOS_validation` and read parsed VUID diagnostics
+- **Validation layers** — run with `VK_LAYER_KHRONOS_validation`, read parsed VUID diagnostics, and
+  configure the layer path, report flags and a message-id filter per profile
 - **Device info** — `vulkaninfo --summary` section in GPU Information
-- **RenderDoc** — launch under `renderdoccmd capture` and open or reveal the produced `.rdc`
+- **Graphics debugging** — a vendor-neutral debugger-provider extension point; the bundled RenderDoc provider
+  captures a frame under `renderdoccmd capture` and opens or reveals the produced `.rdc`
 
 ### Static analysis
 - Inspections: GPU memory leaks (cudaMalloc/cudaFree pairing), unchecked CUDA API calls

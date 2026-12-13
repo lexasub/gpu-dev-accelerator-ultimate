@@ -23,9 +23,16 @@ Every feature is backed by a real tool integration or deterministic analysis —
 <ul>
   <li>Per-profile flavor CUDA, VULKAN or BOTH; Vulkan-only profiles treat CUDA tools as N/A</li>
   <li>SPIR-V workflow: compile GLSL/HLSL with glslc or glslangValidator, validate with spirv-val, disassemble .spv with spirv-dis</li>
-  <li>Validation layers: run programs with VK_LAYER_KHRONOS_validation and read parsed VUID diagnostics by severity</li>
+  <li>Validation layers: run programs with VK_LAYER_KHRONOS_validation and read parsed VUID diagnostics by severity; layer path, report flags and a message-id filter are configurable</li>
   <li>Vulkan device info via vulkaninfo --summary, including vendor, device type, driver and Vulkan version</li>
-  <li>RenderDoc capture launch; open or reveal the produced .rdc</li>
+  <li>Graphics debugging through a vendor-neutral debugger-provider extension point; the RenderDoc provider captures a frame and opens or reveals the produced .rdc</li>
+</ul>
+
+<h3>Debugging</h3>
+<ul>
+  <li>CUDA source-level debugging with cuda-gdb over DAP: launch or attach by PID, breakpoints, stepping, threads, stack, scopes, evaluate and terminate</li>
+  <li>CLion 2025.3+ uses its built-in DAP client; IntelliJ IDEA and OpenIDE use the optional LSP4IJ plugin</li>
+  <li>Shared-filesystem SSH profiles run the adapter and cuda-gdb on the remote host with local-to-remote path mapping</li>
 </ul>
 
 <h3>Toolchain Integration</h3>
@@ -52,8 +59,9 @@ Every feature is backed by a real tool integration or deterministic analysis —
 
 <h3>Requirements</h3>
 <ul>
-  <li>Any IntelliJ-based IDE 2023.2 or newer</li>
-  <li>NVIDIA CUDA Toolkit for CUDA compile/profile/sanitize features</li>
+  <li>Any IntelliJ-based IDE 2025.3 or newer (build 253), running on Java 21</li>
+  <li>CUDA debugging in IntelliJ IDEA/OpenIDE needs the optional LSP4IJ plugin; CLion 2025.3+ includes a DAP client</li>
+  <li>NVIDIA CUDA Toolkit for CUDA compile/profile/sanitize/debug features (cuda-gdb for debugging)</li>
   <li>Vulkan SDK and tools (glslc, spirv-val, spirv-dis, vulkaninfo, renderdoccmd) are optional and only needed for Vulkan features</li>
   <li>macOS for Apple GPU detection</li>
 </ul>
@@ -101,10 +109,15 @@ Every feature is backed by a real tool integration or deterministic analysis —
         <extensionPoint name="profilerReportProvider"
                         interface="com.gpudev.profiler.core.ProfilerReportProvider"
                         dynamic="true"/>
+        <!-- Vendor-neutral Vulkan graphics debugger (RenderDoc today; RGP can register later). -->
+        <extensionPoint name="vulkanDebuggerProvider"
+                        interface="com.gpudev.vulkan.debug.VulkanDebuggerProvider"
+                        dynamic="true"/>
     </extensionPoints>
 
     <extensions defaultExtensionNs="com.jakubjirak.gpudev.ultimate">
         <profilerReportProvider implementation="com.gpudev.profiler.nav.CoreDiffReportProvider"/>
+        <vulkanDebuggerProvider implementation="com.gpudev.vulkan.debug.RenderDocDebuggerProvider"/>
     </extensions>
 
     <extensions defaultExtensionNs="com.intellij">
@@ -283,6 +296,20 @@ Every feature is backed by a real tool integration or deterministic analysis —
                     class="com.gpudev.vulkan.debug.VulkanDebugAction"
                     text="Debug Vulkan Application (CPU-side)…"
                     description="Launch a Vulkan application under gdb/lldb for CPU-side debugging (NVIDIA/AMD-neutral; no GPU shader stepping)">
+                <add-to-group group-id="ToolsMenu" anchor="last"/>
+            </action>
+
+            <action id="GPUDev.DebugVulkanFrame"
+                    class="com.gpudev.vulkan.debug.VulkanGraphicsDebugAction"
+                    text="Debug Vulkan Frame (GPU)…"
+                    description="Capture a Vulkan frame with an installed graphics debugger (RenderDoc)">
+                <add-to-group group-id="ToolsMenu" anchor="last"/>
+            </action>
+
+            <action id="GPUDev.OpenVulkanCapture"
+                    class="com.gpudev.vulkan.debug.VulkanOpenCaptureAction"
+                    text="Open Vulkan Capture…"
+                    description="Open an existing RenderDoc .rdc capture in the graphics debugger GUI">
                 <add-to-group group-id="ToolsMenu" anchor="last"/>
             </action>
 
