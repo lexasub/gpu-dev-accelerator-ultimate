@@ -8,6 +8,7 @@ import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import com.gpudev.toolchain.debug.CudaGdbAttachCommand
 import com.gpudev.toolchain.debug.CudaGdbCommandBuilder
 import com.gpudev.toolchain.debug.CudaGdbStartupPresets
+import com.gpudev.hostkit.launch.LaunchPlan
 import com.gpudev.hostkit.remote.PathMapper
 import com.gpudev.hostkit.remote.SshCommandLine
 import com.gpudev.toolchain.exec.asRemoteTarget
@@ -27,9 +28,6 @@ import com.gpudev.toolchain.exec.asRemoteTarget
 internal object CudaGdbRemoteCommand {
 
     private const val DEFAULT_SSH_EXECUTABLE = "ssh"
-
-    /** Requests a remote pseudo-terminal; without it gdb prompts and line editing would not work. */
-    private const val INTERACTIVE_TTY = "-tt"
 
     private const val NO_HOST_MESSAGE =
         "The active plugin SSH toolchain has no host; set it in Settings | Tools | GPU Dev Accelerator"
@@ -136,15 +134,14 @@ internal object CudaGdbRemoteCommand {
         effectiveDirectory: String?,
         remoteExecutable: String?
     ): Plan {
-        val remoteCommand = SshCommandLine.remoteCommand(tokens, effectiveDirectory)
-        val connection = try {
-            SshCommandLine.connectionArgs(remote.asRemoteTarget(), sshExecutable)
+        // The interactive ssh shape lives in LaunchPlan, so a debugger launch and any future
+        // backend cannot drift in option ordering, quoting or the `cd` prefix.
+        val launch = try {
+            LaunchPlan.overSsh(remote.asRemoteTarget(), tokens, effectiveDirectory, sshExecutable)
         } catch (e: IllegalArgumentException) {
             return Plan.Failure(e.message ?: "Invalid SSH settings in the toolchain profile")
         }
-        // Options must precede the destination; `-tt` belongs with them, not with the remote command.
-        val commandLine = connection.take(1) + INTERACTIVE_TTY + connection.drop(1) + remoteCommand
-        return Plan.Ready(commandLine, remoteCommand, remoteExecutable, effectiveDirectory)
+        return Plan.Ready(launch.command, launch.display, remoteExecutable, effectiveDirectory)
     }
 
     /**

@@ -7,19 +7,21 @@ package com.gpudev.hostkit.launch
 import com.gpudev.hostkit.debug.NativeDebugSpec
 import com.gpudev.hostkit.debug.NativeDebuggerKind
 import com.gpudev.hostkit.remote.PrefixPathMapper
-import com.gpudev.toolchain.debug.CudaGdbCommandBuilder
 import com.gpudev.toolchain.exec.asRemoteTarget
-import com.gpudev.toolchain.ssh.CudaGdbRemoteCommand
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 
 /**
- * Proves that the shared launch shape matches the argv the two existing interactive backends already
- * produce. `LaunchPlan` is the component that replaces the duplicated "wrap into `ssh -tt`" code;
- * until the call sites are rewired, these tests pin both builders to the same output.
+ * Pins the shared launch shape.
+ *
+ * `LaunchPlan` owns the "wrap argv into `ssh -tt`" line for every backend, so these tests assert the
+ * produced argv literally: option order, the `-tt` placement before the destination, the single
+ * quoted remote command, and the remote `cd`. The domain call sites (cuda-gdb, native debugger) keep
+ * their own literal assertions, so a change here surfaces there too.
  */
 class LaunchPlanTest {
 
@@ -36,34 +38,50 @@ class LaunchPlanTest {
     private val mapper = PrefixPathMapper("/local", "/remote")
 
     @Test
-    fun `over ssh reproduces the interactive cuda-gdb argv`() {
-        val plan = CudaGdbRemoteCommand.plan(
-            remote = remote,
-            mapper = mapper,
-            gdb = "/local/cuda/bin/cuda-gdb",
-            extraArguments = "-q",
-            executable = "/local/build/app",
-            programArguments = "--scene /local/assets/scene.gltf",
-            workDirectory = "/local/build",
-            sshExecutable = "/usr/bin/ssh"
-        ) as CudaGdbRemoteCommand.Plan.Ready
+    fun `over ssh requests a tty and applies the directory inside the remote command`() {
+        val tokens = listOf("/remote/cuda/bin/cuda-gdb", "-q", "--args", "/remote/build/app")
 
-        val tokens = CudaGdbCommandBuilder.build(
-            gdb = "/remote/cuda/bin/cuda-gdb",
-            extraArguments = "-q",
-            executable = "/remote/build/app",
-            programArguments = listOf("--scene", "/remote/assets/scene.gltf")
-        )
         val launch = LaunchPlan.overSsh(remote.asRemoteTarget(), tokens, "/remote/build", "/usr/bin/ssh")
 
-        assertEquals(plan.commandLine, launch.command)
-        assertEquals(plan.remoteCommand, launch.display)
+        assertEquals(
+            listOf(
+                "/usr/bin/ssh", "-tt",
+                "-o", "BatchMode=yes",
+                "-o", "ConnectTimeout=7",
+                "-p", "2222",
+                "-i", "/home/alice/.ssh/id_ed25519",
+                "-o", "StrictHostKeyChecking=no",
+                "alice@gpu.example",
+                "cd /remote/build && exec /remote/cuda/bin/cuda-gdb -q --args /remote/build/app"
+            ),
+            launch.command
+        )
+        assertEquals(
+            "cd /remote/build && exec /remote/cuda/bin/cuda-gdb -q --args /remote/build/app",
+            launch.display
+        )
+        // The directory travels inside the ssh command; the local process must not chdir into it.
         assertNull(launch.workDirectory)
-        assertEquals("-tt", launch.command[1])
     }
 
     @Test
-    fun `over ssh reproduces the plugin ssh native debug argv`() {
+    fun `over ssh falls back to the profile working root`() {
+        val launch = LaunchPlan.overSsh(remote.asRemoteTarget(), listOf("true"), null)
+
+        assertEquals("ssh", launch.command.first())
+        assertEquals("cd /deploy && exec true", launch.display)
+    }
+
+    @Test
+    fun `over ssh quotes the remote command as one argument`() {
+        val launch = LaunchPlan.overSsh(remote.asRemoteTarget(), listOf("echo", "it's here"), null)
+
+        assertEquals("cd /deploy && exec echo 'it'\\''s here'", launch.command.last())
+        assertEquals(launch.command.last(), launch.display)
+    }
+
+    @Test
+    fun `plugin ssh native debug produces the shared launch shape`() {
         val spec = NativeDebugSpec(
             kind = NativeDebuggerKind.GDB,
             debuggerPath = "/local/bin/gdb",
@@ -93,5 +111,14 @@ class LaunchPlanTest {
         assertEquals(listOf("gdb", "--args", "/ws/app"), plan.command)
         assertEquals(File("/ws"), plan.workDirectory)
         assertEquals("gdb --args /ws/app", plan.display)
+    }
+
+    @Test
+    fun `local plan quotes arguments for display only`() {
+        val plan = LaunchPlan.local(listOf("gdb", "--args", "/ws/my app"), null)
+
+        assertEquals(listOf("gdb", "--args", "/ws/my app"), plan.command)
+        assertEquals("gdb --args '/ws/my app'", plan.display)
+        assertTrue(plan.workDirectory == null)
     }
 }
