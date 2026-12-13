@@ -11,6 +11,8 @@ import com.gpudev.toolchain.debug.dap.CudaGdbDapLaunchConfig
 import com.gpudev.toolchain.debug.dap.CudaGdbDapPaths
 import com.gpudev.toolchain.debug.dap.CudaGdbDapRemoteSupport
 import com.gpudev.toolchain.debug.dap.CudaGdbDapRequest
+import com.gpudev.toolchain.debug.dap.CudaGdbDapSsh
+import com.gpudev.toolchain.debug.dap.DapPathMapping
 import com.gpudev.toolchain.exec.PathMapper
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainPresentation
@@ -119,7 +121,7 @@ private class CudaGdbDapDescriptor(
     ): DapServerPlan {
         val script = extractAdapterScriptLocal()
         val config = CudaGdbDapLaunchConfig(adapterScript = script.toString(), gdbPath = gdb)
-        val dapParameters = dapParameters(mode, DapRequestInput(program, cwd, optionArgs, identityMapper(), identityMapper()))
+        val dapParameters = dapParameters(mode, DapRequestInput(program, cwd, optionArgs, DapPathMapping()))
         return DapServerPlan(config.adapterCommand(), dapParameters, config.adapterCommand().joinToString(" "))
     }
 
@@ -130,9 +132,12 @@ private class CudaGdbDapDescriptor(
 
         val localScript = extractAdapterScriptShared(environment.project.basePath, input.program, input.cwd)
         val remoteScript = CudaGdbDapPaths.adapterScript(input.mapper, localScript, input.host)
-        val remoteGdb = CudaGdbDapPaths.requireRemote(input.mapper, input.gdb, input.host)
+        val remoteGdb = CudaGdbDapPaths.remoteTool(input.mapper, input.gdb, input.host)
         val remoteProgramMapper = CudaGdbDapPaths.programMapper(input.mapper, input.host)
         val remoteCwdMapper = CudaGdbDapPaths.cwdMapper(input.mapper, input.host)
+        // The mapped --cuda-gdb is the single source of truth remotely; a launch JSON tool path
+        // would point at the IDE machine and win over it inside the adapter.
+        val optionArgs = input.optionArgs.filterKeys { it != "cudaGdbPath" && it != "miDebuggerPath" }
 
         val config = CudaGdbDapLaunchConfig(adapterScript = remoteScript, gdbPath = remoteGdb)
         val remoteCommandTokens = config.adapterCommand()
@@ -140,10 +145,19 @@ private class CudaGdbDapDescriptor(
         val effectiveDirectory = SshCommandLine.workDirectory(localCwd?.let(remoteCwdMapper), input.remote.target)
         val remoteCommand = SshCommandLine.remoteCommand(remoteCommandTokens, effectiveDirectory)
         val connection = SshCommandLine.connectionArgs(input.remote, "ssh")
-        val command = connection.take(1) + INTERACTIVE_TTY + connection.drop(1) + remoteCommand
+        val command = CudaGdbDapSsh.stdioConnection(connection, remoteCommand)
         val dapParameters = dapParameters(
             input.mode,
-            DapRequestInput(input.program, localCwd, input.optionArgs, remoteProgramMapper, remoteCwdMapper)
+            DapRequestInput(
+                input.program,
+                localCwd,
+                optionArgs,
+                DapPathMapping(
+                    program = remoteProgramMapper,
+                    cwd = remoteCwdMapper,
+                    argument = CudaGdbDapPaths.argumentMapper(input.mapper)
+                )
+            )
         )
         return DapServerPlan(command, dapParameters, SshCommandLine.line(command))
     }
@@ -171,8 +185,7 @@ private data class DapRequestInput(
     val program: String,
     val cwd: String?,
     val optionArgs: Map<String, Any?>,
-    val programMapper: (String) -> String,
-    val cwdMapper: (String) -> String
+    val pathMapping: DapPathMapping = DapPathMapping()
 )
 
 private fun dapParameters(mode: DebugMode, input: DapRequestInput): Map<String, Any> {
@@ -188,8 +201,7 @@ private fun dapParameters(mode: DebugMode, input: DapRequestInput): Map<String, 
             program = input.program,
             cwd = input.cwd,
             optionArgs = input.optionArgs,
-            programMapper = input.programMapper,
-            cwdMapper = input.cwdMapper
+            pathMapping = input.pathMapping
         )
     }
 }
@@ -253,7 +265,4 @@ private fun writeAdapterScript(dir: Path): Path {
     return target
 }
 
-private fun identityMapper(): (String) -> String = { it }
-
 private const val ADAPTER_RESOURCE = "/dap/cuda_gdb_dap_adapter.py"
-private const val INTERACTIVE_TTY = "-tt"

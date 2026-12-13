@@ -27,3 +27,6 @@ out/
 # Python bytecode from the bundled DAP adapter / its smoke tests
 __pycache__/
 *.pyc
+
+# Shared-filesystem DAP extraction directory (project-local)
+.gpudev/

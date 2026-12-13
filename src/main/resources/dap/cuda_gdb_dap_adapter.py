@@ -129,9 +129,13 @@ class DapIO:
         body = json.dumps(msg, separators=(",", ":")).encode("utf-8")
         header = f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
         with self._lock:
-            self._out.write(header)
-            self._out.write(body)
-            self._out.flush()
+            try:
+                self._out.write(header)
+                self._out.write(body)
+                self._out.flush()
+            except BrokenPipeError:
+                # The client closed the DAP pipe; there is nobody left to answer.
+                pass
 
 
 # -------- MI parsing (minimal) --------
@@ -1609,8 +1613,15 @@ class CudaGdbDapAdapter:
                 break
             if msg.get("type") == "request":
                 self.handle(msg)
-        # stdin closed
+                if _ends_session(msg):
+                    break
+        # stdin closed or the client asked to disconnect
         self._terminate_gdb()
+
+
+def _ends_session(msg: Dict[str, Any]) -> bool:
+    """True when a DAP request closes the adapter session (gdb already stopped)."""
+    return msg.get("type") == "request" and msg.get("command") == "disconnect"
 
 
 def _mi_quote(s: str) -> str:
@@ -1775,6 +1786,28 @@ def _self_test() -> int:
     check(_dedupe(_normalize_filters("cuda, host-signals host-signals")) == ["cuda", "host-signals"],
           "filter string form")
     check(_dedupe(["a", "b", "a"]) == ["a", "b"], "filter dedupe")
+
+    check(_ends_session({"type": "request", "command": "disconnect"}),
+          "session: disconnect ends the loop")
+    check(not _ends_session({"type": "request", "command": "threads"}),
+          "session: other requests keep the loop")
+    check(not _ends_session({"type": "event", "event": "disconnect"}),
+          "session: events never end the loop")
+
+    class BrokenStdout:
+        def write(self, _data: Any) -> int:
+            raise BrokenPipeError()
+
+        def flush(self) -> None:
+            raise BrokenPipeError()
+
+    closed_dap = DapIO(None, BrokenStdout())
+    try:
+        closed_dap.send({"seq": 1, "type": "response"})
+        swallowed = True
+    except BrokenPipeError:
+        swallowed = False
+    check(swallowed, "dap: BrokenPipeError on a closed stdout is swallowed")
 
     check(_numeric_address("0x10", 4) == 20, "address: hex + offset")
     check(_numeric_address("42", 0) == 42, "address: decimal string")

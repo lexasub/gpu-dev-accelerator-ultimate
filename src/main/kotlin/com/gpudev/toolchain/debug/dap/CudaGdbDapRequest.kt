@@ -13,6 +13,18 @@ import com.google.gson.JsonPrimitive
 import java.nio.file.Path
 
 /**
+ * Path translators for one DAP request. The defaults are identity so local plans need no mapper.
+ *
+ * [argument] is applied only to absolute program arguments and must not throw: an unmapped
+ * absolute argument stays unchanged instead of failing the debug session.
+ */
+internal data class DapPathMapping(
+    val program: (String) -> String = { it },
+    val cwd: (String) -> String = { it },
+    val argument: (String) -> String = { it }
+)
+
+/**
  * Pure helpers for building cuda-gdb DAP requests from loosely-typed option sources.
  *
  * LSP4IJ exposes DAP parameters as JSON strings and/or typed option interfaces that differ across
@@ -24,17 +36,18 @@ internal object CudaGdbDapRequest {
         program: String,
         cwd: String?,
         optionArgs: Map<String, Any?> = emptyMap(),
-        programMapper: (String) -> String = { it },
-        cwdMapper: (String) -> String = { it }
+        pathMapping: DapPathMapping = DapPathMapping()
     ): Map<String, Any> {
         val explicitProgram = (optionArgs["program"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         val effectiveProgram = explicitProgram ?: program.trim()
-        val mappedProgram = if (effectiveProgram.isBlank()) "" else programMapper(effectiveProgram)
-        val args = stringList(optionArgs["args"])
+        val mappedProgram = if (effectiveProgram.isBlank()) "" else pathMapping.program(effectiveProgram)
+        val args = stringList(optionArgs["args"]).map { argument ->
+            if (CudaGdbDapPaths.isAbsolutePath(argument)) pathMapping.argument(argument) else argument
+        }
         val explicitCwd = (optionArgs["cwd"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
             ?: (optionArgs["workingDirectory"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
         val effectiveCwd = explicitCwd ?: cwd?.trim()?.takeIf { it.isNotEmpty() }
-        val mappedCwd = effectiveCwd?.let(cwdMapper)
+        val mappedCwd = effectiveCwd?.let(pathMapping.cwd)
         val env = stringMap(optionArgs["env"])
         val stopOnEntry = optionArgs["stopOnEntry"] as? Boolean == true
         val miDebuggerPath = (optionArgs["miDebuggerPath"] as? String)?.trim()?.takeIf { it.isNotEmpty() }

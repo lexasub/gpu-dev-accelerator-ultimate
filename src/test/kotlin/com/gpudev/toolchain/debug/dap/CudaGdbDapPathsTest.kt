@@ -77,4 +77,36 @@ class CudaGdbDapPathsTest {
         assertFalse(args.containsKey("program"))
         assertFalse(args.containsKey("cwd"))
     }
+
+    @Test
+    fun `remote tool keeps a host-resolved path outside the local root`() {
+        assertEquals(
+            "/usr/local/cuda/bin/cuda-gdb",
+            CudaGdbDapPaths.remoteTool(mapper, "/usr/local/cuda/bin/cuda-gdb", host)
+        )
+        assertEquals(
+            "/usr/local/cuda/bin/cuda-gdb",
+            CudaGdbDapPaths.remoteTool(IdentityPathMapper(), "/usr/local/cuda/bin/cuda-gdb", host)
+        )
+        assertEquals("cuda-gdb", CudaGdbDapPaths.remoteTool(mapper, "cuda-gdb", host))
+    }
+
+    @Test
+    fun `remote tool maps a path that is still below the local root`() {
+        assertEquals(
+            "/mnt/ws/tools/cuda-gdb",
+            CudaGdbDapPaths.remoteTool(mapper, "/local/ws/tools/cuda-gdb", host)
+        )
+    }
+
+    @Test
+    fun `argument mapper translates only absolute paths and never throws`() {
+        val map = CudaGdbDapPaths.argumentMapper(mapper)
+
+        assertEquals("/mnt/ws/config.json", map("/local/ws/config.json"))
+        assertEquals("--flag", map("--flag"))
+        assertEquals("-O2", map("-O2"))
+        assertEquals("relative/file", map("relative/file"))
+        assertEquals("/opt/outside/config.json", map("/opt/outside/config.json"))
+    }
 }

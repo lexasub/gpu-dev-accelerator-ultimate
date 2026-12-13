@@ -11,7 +11,7 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Guards the plugin descriptor against stale class references.
+ * Guards the plugin descriptors against stale class references.
  *
  * A package move (for example the `languages.spirv.actions` relocation) otherwise only shows
  * up at IDE start, where the platform drops the extension instead of failing the build.
@@ -20,11 +20,28 @@ import javax.xml.parsers.DocumentBuilderFactory
 class PluginXmlFqnTest {
 
     @Test
-    fun `every com gpudev class reference in plugin xml resolves`() {
-        val descriptor = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-            .parse(File("src/main/resources/META-INF/plugin.xml"))
+    fun `every com gpudev class reference in plugin descriptors resolves`() {
+        val references = DESCRIPTORS.flatMap { referencesIn(it) }.toSet()
 
-        val references = mutableSetOf<String>()
+        assertTrue(references.isNotEmpty(), "no com.gpudev.* class references found in $DESCRIPTORS")
+
+        val unresolved = references
+            .filter { fqn -> runCatching { Class.forName(fqn, false, javaClass.classLoader) }.isFailure }
+            .sorted()
+
+        assertTrue(
+            unresolved.isEmpty(),
+            "plugin descriptors reference classes that no longer resolve (moved or renamed?):\n" +
+                unresolved.joinToString("\n")
+        )
+    }
+
+    /** Returns every `com.gpudev.*` attribute value that is a class/implementation FQN. */
+    private fun referencesIn(file: File): List<String> {
+        assertTrue(file.isFile, "missing plugin descriptor: ${file.path}")
+        val descriptor = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+
+        val references = mutableListOf<String>()
         val elements = descriptor.getElementsByTagName("*")
         for (index in 0 until elements.length) {
             val element = elements.item(index) as Element
@@ -38,17 +55,13 @@ class PluginXmlFqnTest {
                 }
             }
         }
+        return references
+    }
 
-        assertTrue(references.isNotEmpty(), "no com.gpudev.* class references found in plugin.xml")
-
-        val unresolved = references
-            .filter { fqn -> runCatching { Class.forName(fqn, false, javaClass.classLoader) }.isFailure }
-            .sorted()
-
-        assertTrue(
-            unresolved.isEmpty(),
-            "plugin.xml references classes that no longer resolve (moved or renamed?):\n" +
-                unresolved.joinToString("\n")
+    private companion object {
+        private val DESCRIPTORS = listOf(
+            File("src/main/resources/META-INF/plugin.xml"),
+            File("src/main/resources/META-INF/lsp4ij-dap.xml")
         )
     }
 }

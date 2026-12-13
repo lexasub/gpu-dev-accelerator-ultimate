@@ -34,6 +34,39 @@ internal object CudaGdbDapPaths {
     fun adapterScript(mapper: PathMapper, localScript: Path, host: String): String =
         requireRemote(mapper, localScript.toString(), host)
 
+    /**
+     * Remote view of a tool path that the toolchain resolver may already have resolved on the host.
+     *
+     * The Plugin SSH resolver returns either a mapped local path or an absolute path that only
+     * exists on the remote machine (for example the result of `command -v cuda-gdb`). Only
+     * absolute paths below the mapper's local root need translating; an absolute path outside
+     * that root is already a remote path and is kept unchanged.
+     */
+    fun remoteTool(mapper: PathMapper, path: String, host: String): String {
+        if (!isAbsolutePath(path)) return path
+        val localRoot = mapper.localRoot()
+        if (localRoot == null || !isUnderLocalRoot(path, localRoot)) return path
+        return requireRemote(mapper, path, host)
+    }
+
+    /**
+     * Non-throwing mapper for program arguments.
+     *
+     * Only absolute path-like values are translated (so `--flag`, `-O2` and relative paths reach
+     * the remote process unchanged); an absolute argument outside the mapping stays as-is instead
+     * of failing the whole debug session.
+     */
+    fun argumentMapper(mapper: PathMapper): (String) -> String = { argument ->
+        if (isAbsolutePath(argument)) mapper.toRemote(argument) ?: argument else argument
+    }
+
+    private fun isUnderLocalRoot(path: String, localRoot: String): Boolean {
+        val normalizedPath = path.trim().replace('\\', '/').trimEnd('/')
+        val normalizedRoot = localRoot.trim().replace('\\', '/').trimEnd('/')
+        if (normalizedRoot.isEmpty() || normalizedRoot == "/") return normalizedPath.startsWith("/")
+        return normalizedPath == normalizedRoot || normalizedPath.startsWith("$normalizedRoot/")
+    }
+
     /** Mapper for the DAP `program` argument; blank programs are rejected before this is called. */
     fun programMapper(mapper: PathMapper, host: String): (String) -> String =
         { program -> requireRemote(mapper, program, host) }

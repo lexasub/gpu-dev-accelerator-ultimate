@@ -4,6 +4,7 @@
  */
 package com.gpudev.toolchain.debug.dap
 
+import com.gpudev.toolchain.exec.PrefixPathMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -40,8 +41,10 @@ class CudaGdbDapRequestTest {
             program = "/local/app",
             cwd = "/local/work",
             optionArgs = options,
-            programMapper = { "/remote/app" },
-            cwdMapper = { "/remote/work" }
+            pathMapping = DapPathMapping(
+                program = { "/remote/app" },
+                cwd = { "/remote/work" }
+            )
         )
 
         assertEquals("/remote/app", args["program"])
@@ -73,6 +76,42 @@ class CudaGdbDapRequestTest {
         assertNull(CudaGdbDapRequest.attachPid(mapOf("processId" to 0)))
         assertNull(CudaGdbDapRequest.attachPid(mapOf("pid" to "nope")))
         assertNull(CudaGdbDapRequest.attachPid(emptyMap()))
+    }
+
+    @Test
+    fun `launch arguments map only absolute path arguments`() {
+        val options = CudaGdbDapRequest.parseJsonObject(
+            """
+            {
+              "args": ["--flag", "-O2", "rel/input.dat", "/local/ws/in.dat", "/opt/outside.dat"]
+            }
+            """.trimIndent()
+        )
+
+        val args = CudaGdbDapRequest.launchArguments(
+            program = "/local/ws/app",
+            cwd = "/local/ws",
+            optionArgs = options,
+            pathMapping = DapPathMapping(
+                argument = CudaGdbDapPaths.argumentMapper(PrefixPathMapper("/local/ws", "/mnt/ws"))
+            )
+        )
+
+        assertEquals(
+            listOf("--flag", "-O2", "rel/input.dat", "/mnt/ws/in.dat", "/opt/outside.dat"),
+            args["args"]
+        )
+    }
+
+    @Test
+    fun `launch arguments leave args untouched without a remote mapper`() {
+        val args = CudaGdbDapRequest.launchArguments(
+            program = "/local/app",
+            cwd = null,
+            optionArgs = mapOf("args" to listOf("--flag", "/local/data"))
+        )
+
+        assertEquals(listOf("--flag", "/local/data"), args["args"])
     }
 
     @Test

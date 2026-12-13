@@ -2,66 +2,60 @@
 
 ## Goal
 
-Provide one external `cuda-gdb (MI) -> DAP` adapter that both integration points reuse:
+Provide one external `cuda-gdb (MI) -> DAP` adapter with one verified integration point:
 
-- **CLion 2025.3+** built-in DAP run configuration/profile (native IDE DAP client).
-- **OpenIDE / IntelliJ** via **LSP4IJ** debug adapter server integration.
+- **OpenIDE / IntelliJ** via the **LSP4IJ** `debugAdapterServer` extension over **stdio**.
 
 The adapter is the single owner of the MI-to-DAP translation. IDE-specific layers only configure how to launch/connect to it; they do not reimplement cuda-gdb protocol handling.
 
 This is separate from the plugin's existing interactive local/remote cuda-gdb session (terminal/MI-driven Run tab). The DAP path is for IDE-native debugging UX (breakpoints, stack, variables, stepping) through a standard DAP client.
 
-## CLion 2025.3+ built-in DAP profile (sketch)
+## Supported IDE and transport
 
-CLion 2025.3+ exposes a built-in DAP debug profile. Transport: **stdio** (2025.3+); **TCP** is available in **2026.1+** (adapter listens/connects on a port).
+- **LSP4IJ** (verified API: the installed 0.19.4.6 `debugAdapterServer` extension point with
+  `id`/`name`/`factoryClass`). The server is registered in `META-INF/lsp4ij-dap.xml` as
+  `gpudev.cuda-gdb-dap` / `CUDA-GDB (DAP)`.
+- **Transport: stdio only.** The factory starts `python3 <adapter> --cuda-gdb <cuda-gdb>` and speaks
+  DAP over its stdin/stdout. The adapter has no TCP listener/connector.
+- **CLion built-in DAP run configuration: not supported or claimed.** A class scan of the installed
+  CLion 2026.2.1 (`lib/` and `plugins/`) found `DapProgramRunner` only — no DAP run-configuration
+  type. Without that type the adapter cannot be selected in CLion's run configuration UI. Do not
+  document or configure a CLion DAP profile until a CLion build with a DAP configuration type is
+  verified.
 
-Example launch sketch (field names follow CLion DAP profile settings; adjust to the exact CLion UI/JSON):
+Example LSP4IJ launch parameters (put them in the run configuration's launch JSON):
 
 ```json
 {
-  "type": "dap",
-  "name": "CUDA app (cuda-gdb DAP)",
   "request": "launch",
-  "program": "${workspaceFolder}/build/my_cuda_app",
+  "program": "/path/to/build/my_cuda_app",
   "args": ["--flag"],
-  "cwd": "${workspaceFolder}",
+  "cwd": "/path/to/project",
   "env": {
     "CUDA_VISIBLE_DEVICES": "0"
   },
-  "stopOnEntry": false,
-  "adapter": {
-    "command": ["/path/to/cuda-gdb-dap", "--cuda-gdb", "/usr/local/cuda/bin/cuda-gdb"],
-    "transport": "stdio"
-  }
+  "stopOnEntry": false
 }
 ```
 
-Example attach sketch:
+Example attach JSON:
 
 ```json
 {
-  "type": "dap",
-  "name": "Attach CUDA (cuda-gdb DAP)",
   "request": "attach",
-  "pid": 12345,
-  "adapter": {
-    "command": ["/path/to/cuda-gdb-dap", "--cuda-gdb", "/usr/local/cuda/bin/cuda-gdb"],
-    "transport": "stdio"
-  }
+  "pid": 12345
 }
 ```
 
-TCP (2026.1+) sketch: configure the adapter to listen on `host:port` and point the CLion DAP profile at that TCP endpoint instead of a stdio command.
-
 ## OpenIDE / LSP4IJ usage (sketch)
 
-OpenIDE is an IntelliJ-platform fork (2025.3 base = build 253). LSP4IJ is available on its marketplace and can register a DAP debug adapter server.
+OpenIDE is an IntelliJ-platform fork (2025.3 base = build 253). LSP4IJ is available on its marketplace and registers the DAP debug adapter server from this plugin.
 
 Sketch (LSP4IJ Debug Adapter Server definition / settings):
 
-- **Server name:** `cuda-gdb (DAP)`
-- **Command:** `/path/to/cuda-gdb-dap --cuda-gdb /usr/local/cuda/bin/cuda-gdb`
-- **Transport:** stdio (or TCP endpoint when supported/configured)
+- **Server name:** `CUDA-GDB (DAP)`
+- **Command:** `python3 /path/to/cuda_gdb_dap_adapter.py --cuda-gdb /usr/local/cuda/bin/cuda-gdb`
+- **Transport:** stdio (the only transport the adapter implements)
 - **Launch/attach parameters:** passed as the DAP `launch`/`attach` request arguments (see schema below).
 
 The LSP4IJ DAP client drives breakpoints/threads/stack/variables; the adapter translates them to cuda-gdb MI commands and MI/`*stopped` events back to DAP responses/events.
@@ -96,13 +90,31 @@ The DAP plan is selected from the active toolchain profile:
 | Toolchain kind | DAP path |
 |---|---|
 | Local | Adapter script from the temp directory, cuda-gdb from the toolchain/PATH. |
-| Plugin SSH (shared filesystem) | Same commands over `ssh -tt`; the adapter script, cuda-gdb, `program`, `cwd` and absolute program arguments are translated with the profile's path mapping. |
+| Plugin SSH (shared filesystem) | Same commands over `ssh -T` (no remote PTY, see below); the adapter script, `program`, `cwd` and absolute program arguments are translated with the profile's path mapping, and an already host-resolved cuda-gdb path is kept as-is. |
 | CLion default SSH | Refused (see below). |
 
 Every path handed to a remote shell must resolve on both machines. A relative path or a bare command
-name (`cuda-gdb`) is left to the remote shell; an absolute path outside the profile's mapping fails
-early with a message naming the path, the host and this document. Attach only needs a PID, so it does
+name (`cuda-gdb`) is left to the remote shell; an absolute `program`/`cwd`/argument outside the
+profile's mapping fails early for `program`/`cwd` and stays unchanged for ordinary program arguments.
+`cuda-gdb` is resolved on the host first: an absolute path outside the local root is treated as a
+remote tool path and is not re-mapped. In a remote plan a user-supplied `cudaGdbPath`/`miDebuggerPath`
+is dropped so it cannot override the mapped `--cuda-gdb` argument. Attach only needs a PID, so it does
 not map `program`/`cwd` — but the adapter script itself still comes from the shared tree.
+
+The DAP stdio channel runs without a remote PTY (`ssh -T`): a PTY echoes the client's own DAP JSON
+back on stdout and rewrites line endings. Interactive cuda-gdb terminal sessions keep using `-tt`;
+gdb/MI itself does not need a tty.
+
+### Shared-filesystem limitations
+
+- Both machines must see the project at paths covered by the profile mapping (NFS/SMB or an
+  identical mount). Local-only debug sessions do not need a mapping.
+- The adapter script is extracted to `<project>/.gpudev/dap/cuda_gdb_dap_adapter.py` so it is visible
+  on the remote mount. `.gpudev/` is git-ignored but writes into the project tree.
+- An absolute program argument that falls outside the mapping is passed through unchanged, so the
+  remote process resolves it on the remote host (or fails there); it is never silently rewritten to
+  a local path.
+- The CLion default SSH toolchain remains refused (next section).
 
 ### CLion SSH toolchain without a shared filesystem
 
@@ -122,27 +134,34 @@ absolute paths on both machines. Note that a plain *local* session remains fully
 
 Tests: `CudaGdbDapSupportTest` pins the refusal wording (CLion, deployment, adapter + cuda-gdb on the
 remote host, Plugin SSH alternative, docs pointer), `CudaGdbProcessDiscoveryTest` proves the refusal
-happens without contacting a host, and `CudaGdbDapPathsTest` pins the shared-filesystem mapping shape
-for the adapter script, cuda-gdb, `program` and `cwd` on launch and the PID-only attach request.
+happens without contacting a host, `CudaGdbDapPathsTest` pins the shared-filesystem mapping shape for
+the adapter script, cuda-gdb (`remoteTool`, identity and prefix maps), `program`, `cwd` and absolute
+program arguments, `CudaGdbDapSshTest` pins the no-PTY (`-T`) stdio argv, and `PluginXmlFqnTest`
+resolves every `com.gpudev.*` class in both `plugin.xml` and `lsp4ij-dap.xml`.
 
 ## Minimal launch/attach argument schema
 
-The adapter accepts standard DAP `launch`/`attach` arguments (camelCase). Minimal fields:
+The adapter reads exactly these camelCase keys from the DAP `launch`/`attach` arguments:
 
 | Field | Type | launch | attach | Meaning |
 |---|---|---:|---:|---|
-| `request` | `"launch" \| "attach"` | req | req | DAP request kind. |
 | `program` | string | req | no | Absolute path to the CUDA executable to debug. |
-| `args` | string[] | opt | no | Program arguments (argv after `--args`). |
+| `args` | string[] | opt | no | Program arguments. On the shared-FS plan only absolute path-like values are mapped. |
 | `cwd` | string | opt | no | Working directory for the inferior. |
-| `env` | object (string->string) | opt | no | Environment variables for the inferior (merged/overridden per adapter policy). |
-| `pid` | number | no | req | Process ID to attach to. |
-| `cudaGdbPath` | string | opt | opt | Path to `cuda-gdb`; defaults to `cuda-gdb` on `PATH`. |
+| `env` | object (string->string) | opt | no | Environment variables for the inferior. |
 | `stopOnEntry` | boolean | opt | no | Stop at entry/main before user continues (default: false). |
+| `pid` | number | no | req | Process ID to attach to. |
+| `processId` | number | no | req | DAP-standard alias for `pid`; either one is accepted. |
+| `cudaGdbPath` | string | opt | opt | Path to cuda-gdb; defaults to `cuda-gdb` on `PATH`. Ignored in shared-FS remote plans. |
+| `miDebuggerPath` | string | opt | opt | Alias for `cudaGdbPath`; takes precedence when both are set. Ignored in shared-FS remote plans. |
 | `exceptionFilters` | string[] \| string | opt | opt | Default exception filters (see below) applied at launch; `setExceptionBreakpoints` overrides them. |
 
 Notes:
-- `launch` requires `program`; `attach` requires `pid`.
+- `launch` requires `program`; `attach` requires `pid`/`processId` > 0.
+- In LSP4IJ, `program` and `cwd` may also come from the run configuration's file/working-directory
+  fields. A `program`/`cwd` key in the launch JSON wins over those fields.
+- `setupCommands` is not supported: there is no key with that name, and unknown keys are ignored by
+  the adapter. Put extra gdb setup in the toolchain/terminal path instead.
 - `exceptionFilters` accepts the filter ids below (comma/space separated string or array). Users who
   cannot configure exception filters in the IDE UI can put them in the DAP launch configuration JSON.
 
@@ -253,5 +272,5 @@ CUDA-specific debugger UI — **warps, lanes, kernel focus / current CUDA focus*
 ## Platform / availability notes
 
 - **OpenIDE** is an IntelliJ-platform fork (2025.3 base = build 253), which matches this plugin's target platform (`platformVersion=2025.3`, `sinceBuild=253`).
-- **LSP4IJ** is available on the OpenIDE/JetBrains marketplace and provides the DAP client surface for the IntelliJ/OpenIDE side.
-- CLion's built-in DAP profile is available starting with **CLion 2025.3** (stdio); **TCP** transport follows in **2026.1+**.
+- **LSP4IJ** is available on the OpenIDE/JetBrains marketplace and provides the DAP client surface for the IntelliJ/OpenIDE side. This plugin registers its server through the LSP4IJ `debugAdapterServer` extension point and talks to the adapter over stdio.
+- **CLion's built-in DAP run configuration is not verified and not claimed.** The installed CLion 2026.2.1 was scanned (`lib/`, `plugins/`) and has no DAP run-configuration type, and the adapter implements no TCP transport. Do not document a CLion DAP profile until both the configuration type and a transport are confirmed against a concrete build.
