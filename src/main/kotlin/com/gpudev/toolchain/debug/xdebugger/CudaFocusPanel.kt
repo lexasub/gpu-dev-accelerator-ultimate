@@ -15,6 +15,8 @@ import java.awt.FlowLayout
 import javax.swing.JButton
 import javax.swing.JPanel
 import javax.swing.JTree
+import javax.swing.event.TreeExpansionEvent
+import javax.swing.event.TreeWillExpandListener
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreePath
@@ -45,6 +47,7 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     private lateinit var terminateButton: JButton
 
     private var lastSnapshot: CudaFocusSnapshot? = null
+    private var lastSelectedFrame: Int? = null
 
     private val stateListener: (CudaFocusService.State) -> Unit = { state ->
         ApplicationManager.getApplication().invokeLater { render(state) }
@@ -57,8 +60,14 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
         tree.showsRootHandles = true
         tree.isRootVisible = false
         tree.addTreeSelectionListener {
-            focusButton.isEnabled = service.currentState().connected && selectedNode() != null
+            val node = selectedNode()
+            focusButton.isEnabled = service.currentState().connected && node != null && !node.focus.isEmpty
+            selectFrame(node)
         }
+        tree.addTreeWillExpandListener(object : TreeWillExpandListener {
+            override fun treeWillExpand(event: TreeExpansionEvent) = expandVariable(event)
+            override fun treeWillCollapse(event: TreeExpansionEvent) = Unit
+        })
         add(JBScrollPane(tree), BorderLayout.CENTER)
         status.border = JBUI.Borders.emptyTop(4)
         add(status, BorderLayout.SOUTH)
@@ -98,13 +107,29 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     }
 
     private fun focusSelected() {
-        selectedNode()?.let { service.focus(it.focus) }
+        val path = selectedNode()?.focus ?: return
+        if (!path.isEmpty) service.focus(path)
+    }
+
+    private fun selectFrame(node: CudaFocusNode?) {
+        if (node?.kind != CudaFocusNodeKind.FRAME) return
+        val level = node.frameLevel ?: return
+        if (level == lastSelectedFrame) return
+        lastSelectedFrame = level
+        service.selectFrame(level)
+    }
+
+    private fun expandVariable(event: TreeExpansionEvent) {
+        val treeNode = event.path.lastPathComponent as? DefaultMutableTreeNode ?: return
+        val node = (treeNode.userObject as? CudaTreeItem)?.node ?: return
+        if (node.kind != CudaFocusNodeKind.VARIABLE || !node.expandable || node.expanded) return
+        node.variable?.let(service::expandVariable)
     }
 
     private fun render(state: CudaFocusService.State) {
         startButton.isEnabled = !state.connected
         refreshButton.isEnabled = state.connected
-        focusButton.isEnabled = state.connected && selectedNode() != null
+        focusButton.isEnabled = state.connected && selectedNode()?.let { !it.focus.isEmpty } == true
         stepIntoButton.isEnabled = state.connected && !state.running
         stepOverButton.isEnabled = state.connected && !state.running
         continueButton.isEnabled = state.connected
@@ -119,9 +144,11 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
 
     private fun statusText(state: CudaFocusService.State): String {
         val focus = state.snapshot.focus.describe()
+        val frame = state.snapshot.frames.firstOrNull { it.level == state.snapshot.selectedFrame }
         val warning = state.snapshot.warnings.firstOrNull()
         val parts = buildList {
             add(state.message)
+            if (frame != null) add("frame #${frame.level} ${frame.function} ${frame.location}".trim())
             if (focus != null) add("focus: $focus")
             if (warning != null) add("warning: $warning")
         }
@@ -131,16 +158,30 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     private fun rebuild(snapshot: CudaFocusSnapshot) {
         val root = DefaultMutableTreeNode("CUDA focus")
         CudaFocusTreeBuilder.build(snapshot).forEach { append(root, it) }
+        lastSelectedFrame = snapshot.selectedFrame
         treeModel.setRoot(root)
-        for (index in 0 until root.childCount) {
-            tree.expandPath(TreePath(root.getPath() + root.getChildAt(index)))
+        expandMarked(root)
+    }
+
+    private fun expandMarked(node: DefaultMutableTreeNode) {
+        val item = node.userObject as? CudaTreeItem
+        val topLevel = (node.parent as? DefaultMutableTreeNode)?.userObject !is CudaTreeItem
+        if (topLevel || item == null || item.node.expanded) tree.expandPath(TreePath(node.path))
+        val children = node.children()
+        while (children.hasMoreElements()) {
+            expandMarked(children.nextElement() as DefaultMutableTreeNode)
         }
     }
 
     private fun append(parent: DefaultMutableTreeNode, node: CudaFocusNode) {
         val treeNode = DefaultMutableTreeNode(CudaTreeItem(node))
         parent.add(treeNode)
-        node.children.forEach { append(treeNode, it) }
+        if (node.children.isEmpty() && node.expandable) {
+            // A placeholder gives the JTree an expansion handle; the first expand request asks MI.
+            treeNode.add(DefaultMutableTreeNode("Loading..."))
+        } else {
+            node.children.forEach { append(treeNode, it) }
+        }
     }
 
     override fun dispose() {

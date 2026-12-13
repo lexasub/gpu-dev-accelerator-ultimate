@@ -36,18 +36,22 @@ class CudaMiSessionTest {
         channel.sink("~\"" + CudaMiText.escape(text) + "\"")
     }
 
-    private fun startSession(): Pair<FakeChannel, CudaMiSession> {
+    /** Completes every queued MI command with an empty `^done` until the pipeline is idle. */
+    private fun drain(channel: FakeChannel) {
+        repeat(64) {
+            val before = channel.sent.size
+            channel.sink("^done")
+            if (channel.sent.size == before) return
+        }
+    }
+
+    @Test
+    fun `startup disables paging and requests all CUDA tables in order`() {
         val channel = FakeChannel()
         val session = CudaMiSession(channel) { }
         session.start()
         channel.sink("^done")
         channel.sink("^done")
-        return channel to session
-    }
-
-    @Test
-    fun `startup disables paging and requests all CUDA tables in order`() {
-        val (channel, _) = startSession()
 
         assertTrue(channel.sent[0].contains("set pagination off"))
         assertTrue(channel.sent[1].contains("set confirm off"))
@@ -86,7 +90,7 @@ class CudaMiSessionTest {
         session.start()
         channel.sink("^done")
         channel.sink("^done")
-        repeat(CudaInfoKind.values().size) { channel.sink("^done") }
+        drain(channel)
 
         session.stepOver()
         assertEquals(CudaMiExecution.STEP_OVER, channel.sent.last())
@@ -107,7 +111,7 @@ class CudaMiSessionTest {
         session.start()
         channel.sink("^done")
         channel.sink("^done")
-        repeat(CudaInfoKind.values().size) { channel.sink("^done") }
+        drain(channel)
 
         session.stepInto()
         channel.sink("^running")
@@ -145,5 +149,96 @@ class CudaMiSessionTest {
 
         assertTrue(channel.closed)
         assertEquals(1, events.count { it == CudaMiEvent.Disconnected })
+    }
+
+    @Test
+    fun `stack frames and frame variables are requested after a stop`() {
+        val events = mutableListOf<CudaMiEvent>()
+        val channel = FakeChannel()
+        val session = CudaMiSession(channel) { events += it }
+        session.start()
+        channel.sink("^done")
+        channel.sink("^done")
+        drain(channel)
+
+        channel.sink("*stopped,reason=\"breakpoint-hit\"")
+        repeat(CudaInfoKind.values().size) { channel.sink("^done") }
+        assertEquals(CudaFocusCommands.STACK_FRAMES, channel.sent.last())
+
+        channel.sink(
+            "^done,stack=[frame={level=\"0\",addr=\"0x4011\",func=\"main\",file=\"main.cu\",line=\"12\"}," +
+                "frame={level=\"1\",addr=\"0x4010\",func=\"start\"}]"
+        )
+        assertEquals("-stack-select-frame 0", channel.sent.last())
+
+        channel.sink("^done")
+        assertEquals(CudaFocusCommands.FRAME_VARIABLES, channel.sent.last())
+
+        channel.sink(
+            "^done,variables=[{name=\"x\",arg=\"1\",type=\"int\",value=\"3\"}," +
+                "{name=\"buf\",type=\"float *\",value=\"0x0\"}]"
+        )
+        val snapshot = events.filterIsInstance<CudaMiEvent.Snapshot>().last().snapshot
+
+        assertEquals(listOf(0, 1), snapshot.frames.map { it.level })
+        assertEquals("main", snapshot.frames.first().function)
+        assertEquals(0, snapshot.selectedFrame)
+        assertEquals(listOf("x", "buf"), snapshot.variables.map { it.name })
+        assertTrue(snapshot.variables[0].isArgument)
+        assertTrue(snapshot.variables[1].expandable)
+    }
+
+    @Test
+    fun `expanding a variable creates a var object and lists its children`() {
+        val events = mutableListOf<CudaMiEvent>()
+        val channel = FakeChannel()
+        val session = CudaMiSession(channel) { events += it }
+        session.start()
+        channel.sink("^done")
+        channel.sink("^done")
+        drain(channel)
+        channel.sink("*stopped,reason=\"breakpoint-hit\"")
+        repeat(CudaInfoKind.values().size) { channel.sink("^done") }
+        channel.sink("^done,stack=[frame={level=\"0\",func=\"main\",line=\"12\"}]")
+        channel.sink("^done")
+        channel.sink("^done,variables=[{name=\"buf\",type=\"float *\",value=\"0x0\"}]")
+
+        session.expandVariable(CudaVariableRef(level = 0, expression = "buf"))
+        assertTrue(channel.sent.last().contains("-var-create - @ \"buf\""))
+
+        channel.sink("^done,name=\"var1\",numchild=\"2\",value=\"0x0\",type=\"float *\"")
+        assertTrue(channel.sent.last().contains("-var-list-children --all-values \"var1\""))
+
+        channel.sink(
+            "^done,numchild=\"2\",children=[child={name=\"var1[0]\",exp=\"[0]\",type=\"float\",value=\"1.0\"}," +
+                "child={name=\"var1[1]\",exp=\"[1]\",type=\"float\",value=\"2.0\"}]"
+        )
+        val variable = events.filterIsInstance<CudaMiEvent.Snapshot>().last().snapshot.variables.single()
+
+        assertEquals("var1", variable.varObj)
+        assertEquals(listOf("[0]", "[1]"), variable.children.map { it.name })
+        assertEquals("2.0", variable.children[1].value)
+    }
+
+    @Test
+    fun `a plain gdb session degrades to stack only`() {
+        val events = mutableListOf<CudaMiEvent>()
+        val channel = FakeChannel()
+        val session = CudaMiSession(channel) { events += it }
+        session.start()
+        channel.sink("^done")
+        channel.sink("^done")
+
+        channel.sink("^error,msg=\"Undefined info command: \\\"cuda devices\\\".  Try \\\"help info\\\"\"")
+        repeat(CudaInfoKind.values().size - 1) { channel.sink("^done") }
+        channel.sink("^done,stack=[frame={level=\"0\",func=\"main\",file=\"app.c\",line=\"7\"}]")
+
+        val snapshot = events.filterIsInstance<CudaMiEvent.Snapshot>().last().snapshot
+
+        assertFalse(snapshot.cudaAvailable)
+        assertEquals(1, snapshot.warnings.size)
+        assertEquals("main", snapshot.frames.single().function)
+        assertTrue(snapshot.devices.isEmpty())
+        assertFalse(CudaFocusTreeBuilder.build(snapshot).any { it.kind != CudaFocusNodeKind.STACK })
     }
 }

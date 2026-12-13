@@ -5,10 +5,13 @@
 package com.gpudev.toolchain.debug.xdebugger
 
 /**
- * Collects the seven cuda-gdb tables of one refresh into a [CudaFocusSnapshot].
+ * Collects the seven cuda-gdb tables plus the MI stack/variable results of one refresh into a
+ * [CudaFocusSnapshot].
  *
  * A failing command (for example `info cuda blocks` while no kernel is in focus) only adds a
- * warning; the remaining tables are kept so the panel can still show whatever cuda-gdb knows.
+ * warning; the remaining tables are kept so the panel can still show whatever cuda-gdb knows. When
+ * the debugger is plain gdb, the first `Undefined info command` marks CUDA unavailable and the
+ * following CUDA rejections are folded into one warning instead of flooding the status line.
  */
 internal class CudaSnapshotAssembler {
 
@@ -20,6 +23,13 @@ internal class CudaSnapshotAssembler {
     private var threads: List<CudaThreadInfo> = emptyList()
     private var explicitFocus: CudaFocusPath? = null
     private var focus: CudaFocusPath = CudaFocusPath()
+
+    private var frames: List<CudaStackFrame> = emptyList()
+    private var selectedFrame: Int? = null
+    private var variablesByFrame: Map<Int, List<CudaVariable>> = emptyMap()
+    private var expansions: Map<String, List<CudaVariable>> = emptyMap()
+    private var cudaAvailable = true
+
     private val warnings = mutableListOf<String>()
 
     fun accept(kind: CudaInfoKind, text: String) {
@@ -35,8 +45,68 @@ internal class CudaSnapshotAssembler {
         focus = explicitFocus ?: deriveFocus()
     }
 
+    fun acceptFrames(body: String) {
+        frames = CudaMiStackParser.parseFrames(body)
+        selectedFrame = when {
+            frames.isEmpty() -> null
+            selectedFrame != null && frames.any { it.level == selectedFrame } -> selectedFrame
+            else -> frames.first().level
+        }
+        variablesByFrame = emptyMap()
+        expansions = emptyMap()
+    }
+
+    fun selectFrame(level: Int) {
+        if (frames.any { it.level == level }) selectedFrame = level
+    }
+
+    fun selectedLevel(): Int? = selectedFrame
+
+    fun acceptVariables(level: Int, body: String) {
+        variablesByFrame = variablesByFrame + (level to CudaMiStackParser.parseVariables(body))
+        expansions = emptyMap()
+        selectedFrame = level
+    }
+
+    /** Applies a `-var-create` result to the matching top-level variable, returning the handle. */
+    fun acceptVarObject(level: Int, expression: String, body: String): CudaVarObject? {
+        val created = CudaMiStackParser.parseVarCreate(body) ?: return null
+        variablesByFrame[level]?.let { current ->
+            variablesByFrame = variablesByFrame + (level to current.map { variable ->
+                if (variable.name != expression) {
+                    variable
+                } else {
+                    variable.copy(
+                        value = variable.value.ifBlank { created.value },
+                        type = variable.type.ifBlank { created.type },
+                        varObj = created.name,
+                        expandable = variable.expandable || created.numChildren > 0
+                    )
+                }
+            })
+        }
+        return created
+    }
+
+    fun acceptVarChildren(varObj: String, body: String) {
+        val parsed = CudaMiStackParser.parseVarChildren(body) ?: return
+        expansions = expansions + (varObj to parsed.children)
+    }
+
+    fun forgetVariables() {
+        variablesByFrame = emptyMap()
+        expansions = emptyMap()
+    }
+
     fun reject(kind: CudaInfoKind, message: String) {
         if (kind == CudaInfoKind.FOCUS) return
+        if (!cudaAvailable) return
+        val lower = message.lowercase()
+        if (CUDA_MISSING_MARKERS.any { lower.contains(it) }) {
+            cudaAvailable = false
+            warnings += "CUDA commands unavailable: $message"
+            return
+        }
         warnings += "${kind.consoleCommand}: $message"
     }
 
@@ -49,6 +119,11 @@ internal class CudaSnapshotAssembler {
         threads = emptyList()
         explicitFocus = null
         focus = CudaFocusPath()
+        frames = emptyList()
+        selectedFrame = null
+        variablesByFrame = emptyMap()
+        expansions = emptyMap()
+        cudaAvailable = true
         warnings.clear()
     }
 
@@ -60,55 +135,39 @@ internal class CudaSnapshotAssembler {
         lanes = lanes,
         threads = threads,
         focus = focus,
+        frames = frames,
+        selectedFrame = selectedFrame,
+        variables = selectedVariables(),
+        cudaAvailable = cudaAvailable,
         warnings = warnings.toList()
     )
 
-    private fun deriveFocus(): CudaFocusPath {
-        val candidates = listOf(
-            { threads.firstOrNull { it.focused }?.let(::threadFocus) },
-            { lanes.firstOrNull { it.focused }?.let(::laneFocus) },
-            { warps.firstOrNull { it.focused }?.let(::warpFocus) },
-            { blocks.firstOrNull { it.focused }?.let(::blockFocus) },
-            { kernels.firstOrNull { it.focused }?.let(::kernelFocus) },
-            { devices.firstOrNull { it.focused }?.let { CudaFocusPath(device = it.index) } }
+    private fun deriveFocus(): CudaFocusPath = CudaFocusDerivation.derive(
+        CudaFocusSnapshot(
+            devices = devices,
+            kernels = kernels,
+            blocks = blocks,
+            warps = warps,
+            lanes = lanes,
+            threads = threads
         )
-        return candidates.firstNotNullOfOrNull { it() } ?: CudaFocusPath()
+    )
+
+    private fun selectedVariables(): List<CudaVariable> {
+        val level = selectedFrame ?: return emptyList()
+        return variablesByFrame[level].orEmpty().map(::attachExpansions)
     }
 
-    private fun threadFocus(thread: CudaThreadInfo): CudaFocusPath = CudaFocusPath(
-        kernel = thread.kernel,
-        block = thread.blockIdx,
-        thread = thread.threadIdx,
-        device = thread.device,
-        sm = thread.sm,
-        warp = thread.warp,
-        lane = thread.lane
-    )
+    private fun attachExpansions(variable: CudaVariable): CudaVariable {
+        val children = expansions[variable.varObj] ?: variable.children
+        return if (children.isEmpty()) variable else variable.copy(children = children.map(::attachExpansions))
+    }
 
-    private fun laneFocus(lane: CudaLaneInfo): CudaFocusPath = CudaFocusPath(
-        block = null,
-        thread = lane.threadIdx,
-        device = lane.device,
-        sm = lane.sm,
-        warp = lane.warp,
-        lane = lane.index
-    )
-
-    private fun warpFocus(warp: CudaWarpInfo): CudaFocusPath = CudaFocusPath(
-        kernel = warp.kernel,
-        block = warp.blockIdx,
-        device = warp.device,
-        sm = warp.sm,
-        warp = warp.index
-    )
-
-    private fun blockFocus(block: CudaBlockInfo): CudaFocusPath = CudaFocusPath(
-        kernel = block.kernel,
-        block = block.blockIdx,
-        device = block.device,
-        sm = block.sm
-    )
-
-    private fun kernelFocus(kernel: CudaKernelInfo): CudaFocusPath =
-        CudaFocusPath(kernel = kernel.index, device = kernel.device)
+    private companion object {
+        private val CUDA_MISSING_MARKERS = listOf(
+            "undefined info command",
+            "not a gdb command",
+            "undefined command: \"cuda"
+        )
+    }
 }

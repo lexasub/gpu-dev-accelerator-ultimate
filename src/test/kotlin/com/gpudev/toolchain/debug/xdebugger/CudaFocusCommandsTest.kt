@@ -32,6 +32,19 @@ class CudaFocusCommandsTest {
     }
 
     @Test
+    fun `builds stack and var object commands`() {
+        assertEquals("-stack-list-frames", CudaFocusCommands.STACK_FRAMES)
+        assertEquals("-stack-list-variables --simple-values", CudaFocusCommands.FRAME_VARIABLES)
+        assertEquals("-stack-select-frame 3", CudaFocusCommands.selectFrame(3))
+        assertEquals("-var-create - @ \"buf\"", CudaFocusCommands.varCreate("buf"))
+        assertEquals("-var-create - @ \"*ptr\"", CudaFocusCommands.varCreate("*ptr"))
+        assertEquals(
+            "-var-list-children --all-values \"var1\"",
+            CudaFocusCommands.varListChildren("var1")
+        )
+    }
+
+    @Test
     fun `prefers the most specific focus path`() {
         assertEquals(
             "cuda device 1 sm 2 warp 3 lane 4",

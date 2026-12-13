@@ -5,7 +5,28 @@
 package com.gpudev.toolchain.debug.xdebugger
 
 /** One MI command waiting for its `^done`/`^error` result record. */
-internal data class CudaMiRequest(val line: String, val kind: CudaInfoKind?)
+internal data class CudaMiRequest(val line: String, val task: CudaMiTask? = null)
+
+/**
+ * What the session must do with a result record.
+ *
+ * Console table refreshes carry [CudaInfoKind]; stack/variable commands carry their own task so the
+ * session can parse the structured result body without re-parsing the command string.
+ */
+internal sealed interface CudaMiTask {
+
+    data class Info(val kind: CudaInfoKind) : CudaMiTask
+
+    data object StackFrames : CudaMiTask
+
+    data object SelectFrame : CudaMiTask
+
+    data class FrameVariables(val level: Int) : CudaMiTask
+
+    data class CreateVariable(val level: Int, val expression: String) : CudaMiTask
+
+    data class VariableChildren(val varObj: String) : CudaMiTask
+}
 
 /**
  * Serializes GDB/MI commands.

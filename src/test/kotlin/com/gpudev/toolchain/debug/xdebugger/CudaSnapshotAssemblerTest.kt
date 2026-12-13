@@ -5,6 +5,8 @@
 package com.gpudev.toolchain.debug.xdebugger
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -82,5 +84,58 @@ class CudaSnapshotAssemblerTest {
         assertTrue(snapshot.isEmpty)
         assertTrue(snapshot.focus.isEmpty)
         assertTrue(snapshot.warnings.isEmpty())
+        assertTrue(snapshot.frames.isEmpty())
+        assertNull(snapshot.selectedFrame)
+    }
+
+    @Test
+    fun `frames default to the first level and keep variables of the selection`() {
+        val assembler = CudaSnapshotAssembler()
+        assembler.acceptFrames(
+            "stack=[frame={level=\"0\",func=\"kernel\",file=\"k.cu\",line=\"3\"}," +
+                "frame={level=\"1\",func=\"main\"}]"
+        )
+        assembler.acceptVariables(
+            0,
+            "variables=[{name=\"sum\",type=\"float\",value=\"1.5\"},{name=\"buf\",type=\"float *\"}]"
+        )
+
+        val snapshot = assembler.build()
+
+        assertEquals(2, snapshot.frames.size)
+        assertEquals(0, snapshot.selectedFrame)
+        assertEquals(listOf("sum", "buf"), snapshot.variables.map { it.name })
+        assertTrue(snapshot.variables[1].expandable)
+    }
+
+    @Test
+    fun `var objects patch the variable and attach children`() {
+        val assembler = CudaSnapshotAssembler()
+        assembler.acceptFrames("stack=[frame={level=\"0\",func=\"main\"}]")
+        assembler.acceptVariables(0, "variables=[{name=\"buf\",type=\"float *\"}]")
+        assembler.acceptVarObject(0, "buf", "name=\"var1\",numchild=\"2\",value=\"0x0\",type=\"float *\"")
+        assembler.acceptVarChildren(
+            "var1",
+            "children=[child={name=\"var1[0]\",exp=\"[0]\",type=\"float\",value=\"1.0\"}," +
+                "child={name=\"var1[1]\",exp=\"[1]\",type=\"float\",value=\"2.0\"}]"
+        )
+
+        val variable = assembler.build().variables.single()
+
+        assertEquals("var1", variable.varObj)
+        assertEquals(listOf("[0]", "[1]"), variable.children.map { it.name })
+    }
+
+    @Test
+    fun `a missing cuda command marks the session as plain gdb`() {
+        val assembler = CudaSnapshotAssembler()
+        assembler.reject(CudaInfoKind.DEVICES, "Undefined info command: \"cuda devices\".")
+        assembler.reject(CudaInfoKind.KERNELS, "Undefined info command: \"cuda kernels\".")
+
+        val snapshot = assembler.build()
+
+        assertFalse(snapshot.cudaAvailable)
+        assertEquals(1, snapshot.warnings.size)
+        assertTrue(snapshot.warnings.single().startsWith("CUDA commands unavailable"))
     }
 }

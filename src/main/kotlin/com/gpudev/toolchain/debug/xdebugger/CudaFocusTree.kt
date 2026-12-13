@@ -4,33 +4,50 @@
  */
 package com.gpudev.toolchain.debug.xdebugger
 
-/** Node kinds of the CUDA focus tree; each maps to one legal cuda-gdb focus switch. */
+/** Node kinds of the CUDA focus/stack tree; CUDA kinds map to one legal cuda-gdb focus switch. */
 internal enum class CudaFocusNodeKind {
     DEVICE,
     KERNEL,
     BLOCK,
     WARP,
-    LANE
+    LANE,
+    STACK,
+    FRAME,
+    VARIABLE
 }
 
-/** IDE-free tree node: label/detail for rendering, [focus] for the focus-switch command. */
+/**
+ * IDE-free tree node: label/detail for rendering, [focus] for the focus-switch command and
+ * [frameLevel]/[variable] for stack selection and variable expansion.
+ */
 internal data class CudaFocusNode(
     val kind: CudaFocusNodeKind,
     val label: String,
     val detail: String,
-    val focus: CudaFocusPath,
-    val children: List<CudaFocusNode> = emptyList()
+    val focus: CudaFocusPath = CudaFocusPath(),
+    val children: List<CudaFocusNode> = emptyList(),
+    val frameLevel: Int? = null,
+    val variable: CudaVariableRef? = null,
+    val expandable: Boolean = false,
+    val expanded: Boolean = false
 )
 
 /**
- * Builds the kernel → block → warp → lane tree from one [CudaFocusSnapshot].
+ * Builds the panel tree from one [CudaFocusSnapshot]: stack frames and variables first, then the
+ * device → kernel → block → warp → lane hierarchy.
  *
  * Kept pure and Swing-free so hierarchy rules (kernel grouping, block/warp joins, thread-to-lane
- * fallback) are covered by plain JVM tests.
+ * fallback, warp/lane fallback under a kernel without block rows) are covered by plain JVM tests.
  */
 internal object CudaFocusTreeBuilder {
 
     fun build(snapshot: CudaFocusSnapshot): List<CudaFocusNode> {
+        val stack = CudaStackTreeBuilder.build(snapshot)
+        return listOfNotNull(stack) + cudaRoots(snapshot)
+    }
+
+    private fun cudaRoots(snapshot: CudaFocusSnapshot): List<CudaFocusNode> {
+        if (!snapshot.cudaAvailable) return emptyList()
         val deviceIndexes = snapshot.devices.map { it.index }.toSet()
         val devices = snapshot.devices.map { deviceNode(it, snapshot) }
         val orphans = snapshot.kernels
@@ -54,14 +71,44 @@ internal object CudaFocusTreeBuilder {
 
     private fun kernelNode(kernel: CudaKernelInfo, snapshot: CudaFocusSnapshot): CudaFocusNode {
         val blocks = snapshot.blocks.filter { it.kernel == kernel.index }.sortedWith(blockOrder)
+        val children = if (blocks.isEmpty()) {
+            fallbackKernelChildren(kernel, snapshot)
+        } else {
+            blocks.map { blockNode(kernel, it, snapshot) }
+        }
         return CudaFocusNode(
             kind = CudaFocusNodeKind.KERNEL,
             label = "Kernel ${kernel.index}: ${kernel.name}",
             detail = "dev ${kernel.device} · grid ${kernel.grid} · ${kernel.gridDim} × " +
                 "${kernel.blockDim} · ${kernel.status}",
             focus = CudaFocusPath(kernel = kernel.index, device = kernel.device),
-            children = blocks.map { blockNode(kernel, it, snapshot) }
+            children = children
         )
+    }
+
+    /**
+     * When `info cuda blocks` is unavailable (or blocked by focus), still show warps and lanes
+     * under the kernel, which is what cuda-gdb lets the user switch between.
+     */
+    private fun fallbackKernelChildren(
+        kernel: CudaKernelInfo,
+        snapshot: CudaFocusSnapshot
+    ): List<CudaFocusNode> {
+        val warps = snapshot.warps.filter { warpBelongsTo(it, kernel, snapshot) }.sortedBy { it.index }
+        if (warps.isNotEmpty()) {
+            val knownWarps = warps.map { Triple(it.device, it.sm, it.index) }.toSet()
+            val orphanLanes = snapshot.lanes
+                .filter { Triple(it.device, it.sm, it.warp) !in knownWarps }
+                .sortedBy { it.index }
+                .map { laneNode(kernel, null, it.warp, it) }
+            return warps.map { warpNode(kernel, it.blockIdx, it, snapshot) } + orphanLanes
+        }
+        val threads = snapshot.threads.filter { it.kernel == kernel.index }.sortedBy { it.lane ?: 0 }
+        if (threads.isNotEmpty()) {
+            return threads.map { threadNode(kernel, it.blockIdx, it.warp ?: 0, it) }
+        }
+        if (snapshot.focus.kernel != kernel.index) return emptyList()
+        return snapshot.lanes.sortedBy { it.index }.map { laneNode(kernel, null, it.warp, it) }
     }
 
     private fun blockNode(
@@ -88,19 +135,20 @@ internal object CudaFocusTreeBuilder {
                 device = block.device,
                 sm = block.sm
             ),
-            children = warps.map { warpNode(kernel, block, it, snapshot) }
+            children = warps.map { warpNode(kernel, block.blockIdx, it, snapshot) }
         )
     }
 
     private fun warpNode(
         kernel: CudaKernelInfo,
-        block: CudaBlockInfo,
+        block: CudaDim3?,
         warp: CudaWarpInfo,
         snapshot: CudaFocusSnapshot
     ): CudaFocusNode {
         val threads = snapshot.threads
             .filter {
-                it.kernel == kernel.index && it.blockIdx == block.blockIdx && it.warp == warp.index
+                it.kernel == kernel.index && it.warp == warp.index &&
+                    (block == null || it.blockIdx == block)
             }
             .sortedBy { it.lane ?: it.threadIdx.x }
         val lanes = if (threads.isEmpty()) {
@@ -110,15 +158,15 @@ internal object CudaFocusTreeBuilder {
         } else {
             emptyList()
         }
-        val children = threads.map { threadNode(kernel, block, warp, it) } +
-            lanes.map { laneNode(kernel, block, warp, it) }
+        val children = threads.map { threadNode(kernel, block, warp.index, it) } +
+            lanes.map { laneNode(kernel, block, warp.index, it) }
         return CudaFocusNode(
             kind = CudaFocusNodeKind.WARP,
             label = "Warp ${warp.index}",
             detail = "SM ${warp.sm} · active ${warp.activeLanesMask} · PC ${warp.pc}",
             focus = CudaFocusPath(
                 kernel = kernel.index,
-                block = block.blockIdx,
+                block = block,
                 device = warp.device,
                 sm = warp.sm,
                 warp = warp.index
@@ -129,8 +177,8 @@ internal object CudaFocusTreeBuilder {
 
     private fun threadNode(
         kernel: CudaKernelInfo,
-        block: CudaBlockInfo,
-        warp: CudaWarpInfo,
+        block: CudaDim3?,
+        warp: Int,
         thread: CudaThreadInfo
     ): CudaFocusNode = CudaFocusNode(
         kind = CudaFocusNodeKind.LANE,
@@ -142,19 +190,19 @@ internal object CudaFocusTreeBuilder {
         ).joinToString(" · "),
         focus = CudaFocusPath(
             kernel = kernel.index,
-            block = block.blockIdx,
+            block = block,
             thread = thread.threadIdx,
-            device = thread.device ?: warp.device,
-            sm = thread.sm ?: warp.sm,
-            warp = thread.warp ?: warp.index,
+            device = thread.device,
+            sm = thread.sm,
+            warp = thread.warp ?: warp,
             lane = thread.lane
         )
     )
 
     private fun laneNode(
         kernel: CudaKernelInfo,
-        block: CudaBlockInfo,
-        warp: CudaWarpInfo,
+        block: CudaDim3?,
+        warp: Int,
         lane: CudaLaneInfo
     ): CudaFocusNode = CudaFocusNode(
         kind = CudaFocusNodeKind.LANE,
@@ -162,7 +210,7 @@ internal object CudaFocusTreeBuilder {
         detail = "thread ${lane.threadIdx} · ${lane.state} · PC ${lane.pc}",
         focus = CudaFocusPath(
             kernel = kernel.index,
-            block = block.blockIdx,
+            block = block,
             thread = lane.threadIdx,
             device = lane.device,
             sm = lane.sm,
@@ -170,6 +218,12 @@ internal object CudaFocusTreeBuilder {
             lane = lane.index
         )
     )
+
+    private fun warpBelongsTo(
+        warp: CudaWarpInfo,
+        kernel: CudaKernelInfo,
+        snapshot: CudaFocusSnapshot
+    ): Boolean = warp.kernel == kernel.index || (warp.kernel == null && snapshot.kernels.size == 1)
 
     private fun sourceLocation(fileName: String, line: Int?): String? {
         if (fileName.isBlank()) return null

@@ -92,8 +92,18 @@ internal sealed interface CudaMiRecord {
 
     data class Log(val text: String) : CudaMiRecord
 
-    /** `^done`, `^running`, `^connected` or `^error,msg="..."`. */
-    data class Result(val name: String, val isError: Boolean, val message: String?) : CudaMiRecord
+    /**
+     * `^done`, `^running`, `^connected` or `^error,msg="..."`.
+     *
+     * [body] is the field list after the class name (`stack=[...]`, `variables=[...]`, or empty),
+     * which the stack/variable parsers consume through [CudaMiValueParser].
+     */
+    data class Result(
+        val name: String,
+        val isError: Boolean,
+        val message: String?,
+        val body: String = ""
+    ) : CudaMiRecord
 
     /** `*stopped`, `*running`, `=thread-created`, ... */
     data class Async(val token: Char, val name: String, val reason: String?) : CudaMiRecord
@@ -130,7 +140,8 @@ internal object CudaMiRecords {
         return CudaMiRecord.Result(
             name = name,
             isError = name == "error",
-            message = field(body, "msg")
+            message = field(body, "msg"),
+            body = body.substringAfter(',', "")
         )
     }
 
@@ -177,6 +188,9 @@ internal class CudaMiResponseCollector {
     fun isComplete(): Boolean = result != null
 
     fun text(): String = output.toString()
+
+    /** Raw field payload of the terminating result record; empty for a plain `^done`. */
+    fun resultBody(): String = result?.body.orEmpty()
 
     fun error(): String? {
         val completed = result ?: return null

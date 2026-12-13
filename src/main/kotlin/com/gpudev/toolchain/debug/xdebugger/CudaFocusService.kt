@@ -15,8 +15,12 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Project-level owner of the native cuda-gdb MI session and the state the focus panel renders.
  *
  * The panel never touches a process directly: it calls this service, which resolves the selected
- * `CUDA GDB` run configuration, starts [CudaMiSession], and forwards focus/step actions.
+ * `CUDA GDB` run configuration, starts [CudaMiSession], and forwards focus/step/frame actions.
+ *
+ * One method per forwarded action keeps the panel/service boundary explicit; the class is not a
+ * catch-all, and folding unrelated calls into a dispatcher would make the call sites less readable.
  */
+@Suppress("TooManyFunctions")
 @Service(Service.Level.PROJECT)
 internal class CudaFocusService(private val project: Project) : Disposable {
 
@@ -119,6 +123,14 @@ internal class CudaFocusService(private val project: Project) : Disposable {
     fun focus(path: CudaFocusPath) {
         val command = CudaFocusCommands.forPath(path) ?: return
         synchronized(lock) { session }?.execute(CudaFocusCommands.miConsole(command))
+    }
+
+    fun selectFrame(level: Int) {
+        synchronized(lock) { session }?.selectFrame(level)
+    }
+
+    fun expandVariable(ref: CudaVariableRef) {
+        synchronized(lock) { session }?.expandVariable(ref)
     }
 
     override fun dispose() {

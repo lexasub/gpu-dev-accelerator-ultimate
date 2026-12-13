@@ -150,6 +150,77 @@ class CudaFocusTreeTest {
     }
 
     @Test
+    fun `warps and lanes attach directly to a kernel without block rows`() {
+        val lane = CudaLaneInfo(
+            index = 0,
+            device = 0,
+            sm = 0,
+            warp = 0,
+            state = "active",
+            pc = "0x1c",
+            threadIdx = CudaDim3(0, 0, 0)
+        )
+
+        val roots = CudaFocusTreeBuilder.build(
+            CudaFocusSnapshot(
+                devices = listOf(device),
+                kernels = listOf(kernel),
+                warps = listOf(warp),
+                lanes = listOf(lane)
+            )
+        )
+
+        val kernelNode = roots.single().children.single()
+        assertEquals(CudaFocusNodeKind.KERNEL, kernelNode.kind)
+        val warpNode = kernelNode.children.single()
+        assertEquals("Warp 0", warpNode.label)
+        assertEquals(
+            CudaFocusPath(kernel = 0, block = CudaDim3(0, 0, 0), device = 0, sm = 0, warp = 0),
+            warpNode.focus
+        )
+        assertEquals("Lane 0", warpNode.children.single().label)
+    }
+
+    @Test
+    fun `focused lanes attach under the kernel when no warp rows exist`() {
+        val lane = CudaLaneInfo(
+            index = 3,
+            device = 0,
+            sm = 0,
+            warp = 1,
+            state = "active",
+            pc = "0x1c",
+            threadIdx = CudaDim3(3, 0, 0)
+        )
+
+        val roots = CudaFocusTreeBuilder.build(
+            CudaFocusSnapshot(
+                devices = listOf(device),
+                kernels = listOf(kernel),
+                lanes = listOf(lane),
+                focus = CudaFocusPath(kernel = 0, device = 0)
+            )
+        )
+
+        val kernelNode = roots.single().children.single()
+        assertEquals("Lane 3", kernelNode.children.single().label)
+        assertEquals(3, kernelNode.children.single().focus.lane)
+    }
+
+    @Test
+    fun `plain gdb snapshots carry no CUDA nodes`() {
+        val roots = CudaFocusTreeBuilder.build(
+            CudaFocusSnapshot(
+                devices = listOf(device),
+                kernels = listOf(kernel),
+                cudaAvailable = false
+            )
+        )
+
+        assertTrue(roots.isEmpty())
+    }
+
+    @Test
     fun `empty snapshot produces an empty tree`() {
         assertTrue(CudaFocusTreeBuilder.build(CudaFocusSnapshot()).isEmpty())
     }

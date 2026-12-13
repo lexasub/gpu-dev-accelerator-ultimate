@@ -18,6 +18,9 @@ internal enum class CudaInfoKind(val consoleCommand: String) {
 /** Builds the cuda-gdb focus commands and their GDB/MI wrapper. */
 internal object CudaFocusCommands {
 
+    const val STACK_FRAMES = "-stack-list-frames"
+    const val FRAME_VARIABLES = "-stack-list-variables --simple-values"
+
     fun miConsole(command: String): String =
         "-interpreter-exec console \"${CudaMiText.escape(command)}\""
 
@@ -32,6 +35,15 @@ internal object CudaFocusCommands {
 
     fun laneFocus(device: Int, sm: Int, warp: Int, lane: Int): String =
         "cuda device $device sm $sm warp $warp lane $lane"
+
+    fun selectFrame(level: Int): String = "-stack-select-frame $level"
+
+    /** `-var-create - @ "<expr>"`; the expression is MI-quoted like the DAP adapter does. */
+    fun varCreate(expression: String): String =
+        "-var-create - @ \"${CudaMiText.escape(expression)}\""
+
+    fun varListChildren(varObj: String): String =
+        "-var-list-children --all-values \"${CudaMiText.escape(varObj)}\""
 
     /**
      * Picks the most specific legal focus switch for [path].

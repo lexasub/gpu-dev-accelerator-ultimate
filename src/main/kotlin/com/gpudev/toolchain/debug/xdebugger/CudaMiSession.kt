@@ -22,11 +22,16 @@ internal sealed interface CudaMiEvent {
  * Drives one `cuda-gdb --interpreter=mi2` session.
  *
  * The session is intentionally independent of XDebugger: it owns an MI channel, serializes one
- * command at a time, refreshes the CUDA tables after every stop, and exposes the same process for
- * stepping. Command construction stays in `CudaGdbRunSpec`/`CudaGdbCommandBuilder`; this class only
- * speaks MI. All parsing and state assembly is pure so the whole flow is unit-testable with a fake
- * [CudaMiChannel] and no cuda-gdb binary.
+ * command at a time, refreshes the CUDA tables and the MI stack after every stop, and exposes the
+ * same process for stepping and variable expansion. Command construction stays in
+ * [CudaFocusCommands]; this class only speaks MI. All parsing and state assembly is pure so the
+ * whole flow is unit-testable with a fake [CudaMiChannel] and no cuda-gdb binary.
+ *
+ * The class intentionally keeps one method per MI action instead of folding them into a dispatcher:
+ * the command queue correlates results by position, and splitting completion handling across helper
+ * objects would hide the one-command-at-a-time invariant.
  */
+@Suppress("TooManyFunctions")
 internal class CudaMiSession(
     private val channel: CudaMiChannel,
     private val listener: (CudaMiEvent) -> Unit
@@ -36,6 +41,7 @@ internal class CudaMiSession(
     private val queue = CudaMiCommandQueue(channel::send)
     private val assembler = CudaSnapshotAssembler()
     private var collector = CudaMiResponseCollector()
+    private val requestedExpansions = mutableSetOf<String>()
     private var running = false
     private var started = false
     private var closed = false
@@ -43,8 +49,8 @@ internal class CudaMiSession(
 
     fun start() {
         channel.start(::receiveLine, ::onChannelExit)
-        enqueue(CudaMiRequest(CudaFocusCommands.miConsole("set pagination off"), null))
-        enqueue(CudaMiRequest(CudaFocusCommands.miConsole("set confirm off"), null))
+        enqueue(CudaMiRequest(CudaFocusCommands.miConsole("set pagination off")))
+        enqueue(CudaMiRequest(CudaFocusCommands.miConsole("set confirm off")))
         refresh()
     }
 
@@ -56,9 +62,8 @@ internal class CudaMiSession(
                 events += CudaMiEvent.Message("Interrupt cuda-gdb before refreshing CUDA focus")
             } else {
                 assembler.reset()
-                CudaInfoKind.values().forEach { kind ->
-                    queue.enqueue(CudaMiRequest(CudaFocusCommands.miConsole(kind.consoleCommand), kind))
-                }
+                requestedExpansions.clear()
+                enqueueRefreshLocked()
             }
         }
         events.forEach(listener)
@@ -72,13 +77,43 @@ internal class CudaMiSession(
 
     fun interrupt() = execute(CudaMiExecution.INTERRUPT)
 
+    /** Selects a stack frame and asks cuda-gdb for its arguments/locals. */
+    fun selectFrame(level: Int) {
+        val events = mutableListOf<CudaMiEvent>()
+        synchronized(lock) {
+            if (closed) return
+            if (running) {
+                events += CudaMiEvent.Message("Interrupt cuda-gdb before selecting a frame")
+            } else {
+                assembler.selectFrame(level)
+                requestedExpansions.clear()
+                enqueueFrameVariablesLocked(level)
+            }
+        }
+        events.forEach(listener)
+    }
+
+    /** Expands a variable: creates an MI var object first when [CudaVariableRef.varObj] is empty. */
+    fun expandVariable(ref: CudaVariableRef) {
+        val events = mutableListOf<CudaMiEvent>()
+        synchronized(lock) {
+            if (closed) return
+            if (running) {
+                events += CudaMiEvent.Message("Interrupt cuda-gdb before expanding variables")
+            } else {
+                enqueueExpansionLocked(ref)
+            }
+        }
+        events.forEach(listener)
+    }
+
     /** Sends one MI command; UI focus switches use this with a wrapped console command. */
     fun execute(line: String) {
         if (running && line != CudaMiExecution.INTERRUPT) {
             listener(CudaMiEvent.Message("cuda-gdb is running; interrupt it before sending commands"))
             return
         }
-        enqueue(CudaMiRequest(line, null))
+        enqueue(CudaMiRequest(line))
     }
 
     fun receiveLine(line: String) {
@@ -101,10 +136,39 @@ internal class CudaMiSession(
         }
     }
 
+    private fun enqueueRefreshLocked() {
+        CudaInfoKind.values().forEach { kind ->
+            queue.enqueue(CudaMiRequest(CudaFocusCommands.miConsole(kind.consoleCommand), CudaMiTask.Info(kind)))
+        }
+        queue.enqueue(CudaMiRequest(CudaFocusCommands.STACK_FRAMES, CudaMiTask.StackFrames))
+    }
+
+    private fun enqueueFrameVariablesLocked(level: Int) {
+        queue.enqueue(CudaMiRequest(CudaFocusCommands.selectFrame(level), CudaMiTask.SelectFrame))
+        queue.enqueue(CudaMiRequest(CudaFocusCommands.FRAME_VARIABLES, CudaMiTask.FrameVariables(level)))
+    }
+
+    private fun enqueueExpansionLocked(ref: CudaVariableRef) {
+        if (ref.varObj.isNotBlank()) {
+            if (requestedExpansions.add(ref.varObj)) {
+                queue.enqueue(
+                    CudaMiRequest(CudaFocusCommands.varListChildren(ref.varObj), CudaMiTask.VariableChildren(ref.varObj))
+                )
+            }
+        } else if (ref.expression.isNotBlank() && requestedExpansions.add("${ref.level}:${ref.expression}")) {
+            queue.enqueue(
+                CudaMiRequest(
+                    CudaFocusCommands.varCreate(ref.expression),
+                    CudaMiTask.CreateVariable(ref.level, ref.expression)
+                )
+            )
+        }
+    }
+
     private fun handleLocked(record: CudaMiRecord, events: MutableList<CudaMiEvent>) {
         when (record) {
             is CudaMiRecord.Console -> {
-                if (queue.current?.kind != null) {
+                if (queue.current?.task != null) {
                     collector.accept(record)
                 } else if (record.text.isNotBlank()) {
                     events += CudaMiEvent.Message(record.text.trim())
@@ -112,7 +176,7 @@ internal class CudaMiSession(
             }
 
             is CudaMiRecord.Target -> {
-                if (queue.current?.kind != null) {
+                if (queue.current?.task != null) {
                     collector.accept(record)
                 } else if (record.text.isNotBlank()) {
                     events += CudaMiEvent.Message(record.text.trim())
@@ -141,19 +205,91 @@ internal class CudaMiSession(
             events += CudaMiEvent.Running
         }
         if (result.isError) {
-            val message = result.message ?: "cuda-gdb rejected ${request.line}"
-            if (request.kind != null) {
-                assembler.reject(request.kind, message)
-                events += CudaMiEvent.Snapshot(assembler.build())
-            } else {
-                events += CudaMiEvent.Message(message)
-            }
-        } else if (request.kind != null) {
-            assembler.accept(request.kind, collector.text())
-            events += CudaMiEvent.Snapshot(assembler.build())
+            rejectLocked(request, result.message ?: "cuda-gdb rejected ${request.line}", events)
+        } else {
+            acceptLocked(request, result.body, events)
         }
         queue.finish()
         collector.reset()
+    }
+
+    private fun acceptLocked(
+        request: CudaMiRequest,
+        body: String,
+        events: MutableList<CudaMiEvent>
+    ) {
+        when (val task = request.task) {
+            null -> Unit
+            is CudaMiTask.Info -> {
+                assembler.accept(task.kind, collector.text())
+                events += CudaMiEvent.Snapshot(assembler.build())
+            }
+
+            is CudaMiTask.StackFrames -> {
+                assembler.acceptFrames(body)
+                events += CudaMiEvent.Snapshot(assembler.build())
+                assembler.selectedLevel()?.let { enqueueFrameVariablesLocked(it) }
+            }
+
+            is CudaMiTask.SelectFrame -> Unit
+            is CudaMiTask.FrameVariables -> {
+                assembler.acceptVariables(task.level, body)
+                events += CudaMiEvent.Snapshot(assembler.build())
+            }
+
+            is CudaMiTask.CreateVariable -> {
+                val created = assembler.acceptVarObject(task.level, task.expression, body)
+                events += CudaMiEvent.Snapshot(assembler.build())
+                if (created != null && created.numChildren > 0) {
+                    enqueueExpansionLocked(CudaVariableRef(task.level, task.expression, created.name))
+                }
+            }
+
+            is CudaMiTask.VariableChildren -> {
+                assembler.acceptVarChildren(task.varObj, body)
+                events += CudaMiEvent.Snapshot(assembler.build())
+            }
+        }
+    }
+
+    private fun rejectLocked(
+        request: CudaMiRequest,
+        message: String,
+        events: MutableList<CudaMiEvent>
+    ) {
+        when (val task = request.task) {
+            null -> events += CudaMiEvent.Message(message)
+            is CudaMiTask.Info -> {
+                assembler.reject(task.kind, message)
+                events += CudaMiEvent.Snapshot(assembler.build())
+            }
+
+            is CudaMiTask.StackFrames -> {
+                assembler.acceptFrames("")
+                events += CudaMiEvent.Snapshot(assembler.build())
+                if (!message.contains("No stack", ignoreCase = true)) {
+                    events += CudaMiEvent.Message("Stack unavailable: $message")
+                }
+            }
+
+            is CudaMiTask.SelectFrame -> events += CudaMiEvent.Message(message)
+            is CudaMiTask.FrameVariables -> {
+                assembler.acceptVariables(task.level, "")
+                events += CudaMiEvent.Snapshot(assembler.build())
+            }
+
+            is CudaMiTask.CreateVariable -> {
+                requestedExpansions.remove("${task.level}:${task.expression}")
+                events += CudaMiEvent.Message(message)
+                events += CudaMiEvent.Snapshot(assembler.build())
+            }
+
+            is CudaMiTask.VariableChildren -> {
+                requestedExpansions.remove(task.varObj)
+                events += CudaMiEvent.Message(message)
+                events += CudaMiEvent.Snapshot(assembler.build())
+            }
+        }
     }
 
     private fun handleAsyncLocked(record: CudaMiRecord.Async, events: MutableList<CudaMiEvent>) {
@@ -163,14 +299,15 @@ internal class CudaMiSession(
                 started = true
                 events += CudaMiEvent.Stopped
                 assembler.reset()
-                CudaInfoKind.values().forEach { kind ->
-                    queue.enqueue(CudaMiRequest(CudaFocusCommands.miConsole(kind.consoleCommand), kind))
-                }
+                requestedExpansions.clear()
+                enqueueRefreshLocked()
             }
 
             "running" -> {
                 running = true
                 started = true
+                assembler.forgetVariables()
+                requestedExpansions.clear()
                 events += CudaMiEvent.Running
             }
 

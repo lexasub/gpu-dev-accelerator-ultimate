@@ -166,8 +166,12 @@ internal data class CudaFocusSnapshot(
     val lanes: List<CudaLaneInfo> = emptyList(),
     val threads: List<CudaThreadInfo> = emptyList(),
     val focus: CudaFocusPath = CudaFocusPath(),
+    val frames: List<CudaStackFrame> = emptyList(),
+    val selectedFrame: Int? = null,
+    val variables: List<CudaVariable> = emptyList(),
+    val cudaAvailable: Boolean = true,
     val warnings: List<String> = emptyList()
 ) {
     val isEmpty: Boolean
-        get() = devices.isEmpty() && kernels.isEmpty()
+        get() = devices.isEmpty() && kernels.isEmpty() && frames.isEmpty()
 }
