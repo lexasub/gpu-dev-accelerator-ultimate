@@ -63,9 +63,9 @@ Documentation improvements are always welcome!
 ## Development Setup
 
 ### Prerequisites
-- JDK 17 or later
-- IntelliJ IDEA 2023.2+
-- Gradle 8.0+
+- JDK 21 (the plugin targets IntelliJ Platform 2025.3)
+- IntelliJ IDEA 2025.3+ for manual testing
+- Gradle 8.5+ (the Gradle wrapper is included; no local install needed)
 
 ### Setup Steps
 
@@ -79,6 +79,13 @@ Documentation improvements are always welcome!
    ```bash
    ./gradlew build
    ```
+
+   For an offline/air-gapped build, point Gradle at an already unpacked IDE instead of downloading
+   the platform from the IntelliJ repository:
+   ```bash
+   ./gradlew build -PlocalPlatformPath=/path/to/ide -PlocalLsp4ijPath=/path/to/lsp4ij
+   ```
+   CI never sets these properties: it always resolves the published 2025.3 platform and LSP4IJ.
 
 3. **Run in IDE**
    ```bash
@@ -96,20 +103,18 @@ Documentation improvements are always welcome!
 gpu-dev-accelerator-ultimate/
 ├── src/
 │   ├── main/
-│   │   ├── kotlin/com/gpudev/accelerator/
-│   │   │   ├── cuda/              # CUDA language support
-│   │   │   ├── metal/             # Metal language support
-│   │   │   ├── opencl/            # OpenCL support
-│   │   │   ├── analysis/          # Static heuristics, occupancy
-│   │   │   ├── tools/             # nvcc / sanitizer / ncu integration
-│   │   │   ├── actions/           # IDE actions
-│   │   │   ├── settings/          # Settings UI
-│   │   │   └── migration/         # Kernel port starting points
+│   │   ├── kotlin/com/gpudev/
+│   │   │   ├── gpu/                # Editor support, inspections, occupancy, GPU topology
+│   │   │   ├── languages/          # CUDA, Metal/OpenCL highlighting, SPIR-V compile/disasm
+│   │   │   ├── profiler/           # NCU/NSYS import and timeline
+│   │   │   ├── toolchain/          # Profiles, resolvers, execution adapters, cuda-gdb
+│   │   │   ├── vulkan/             # Validation layers, RenderDoc, SPIR-V, debug providers
+│   │   │   └── ui/                 # GPU Dev console, status bar
 │   │   └── resources/
 │   │       ├── META-INF/plugin.xml
-│   │       └── messages/
-│   └── test/
-│       └── kotlin/
+│   │       └── dap/                # cuda-gdb MI -> DAP adapter
+│   └── test/kotlin/
+├── docs/                           # Feature contracts and QA evidence
 ├── examples/                       # Example code
 ├── build.gradle.kts
 └── README.md

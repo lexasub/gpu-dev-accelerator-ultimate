@@ -60,9 +60,11 @@ vulkaninfo, renderdoccmd) or by deterministic static analysis — no mock data.
 
 ## Requirements
 
-- Any IntelliJ-based IDE 2023.2 or newer (build 232+)
-- Remote execution through a CLion SSH toolchain (CLion 2023.2+) or the plugin's own SSH backend in any
+- Any IntelliJ-based IDE 2025.3 or newer (build 253+) running on Java 21
+- Remote execution through a CLion SSH toolchain (CLion 2025.3+) or the plugin's own SSH backend in any
   supported IDE (system `ssh` client with non-interactive key/agent auth); without either, tools run locally
+- CUDA source-level debugging through `cuda-gdb` and a DAP client: CLion 2025.3+ has one built in, while
+  IntelliJ IDEA and OpenIDE use the optional [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij) plugin
 - NVIDIA CUDA Toolkit for compile/profile/sanitize/debug features (`nvcc`, `compute-sanitizer`, `ncu`,
   `cuda-gdb` on PATH, or set paths per toolchain profile in **Settings | Tools | GPU Dev Accelerator**)
 - Vulkan SDK/tools (`glslc`, `spirv-val`, `spirv-dis`, `vulkaninfo`, `renderdoccmd`) are optional and only
