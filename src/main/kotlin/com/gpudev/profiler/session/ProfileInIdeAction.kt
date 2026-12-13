@@ -70,33 +70,70 @@ class ProfileInIdeAction : AnAction() {
             return
         }
         val invocation = ProfilerSessionCommand.invocation(toolPath, runRequest)
-        val title = "Profiling ${File(runRequest.executable).name} with ${runRequest.tool.label}"
+        val target = runRequest.attachPid?.let { "PID $it" } ?: File(runRequest.executable).name
+        val title = "Profiling $target with ${runRequest.tool.label}"
         GpuToolchain.inBackground(project, title, { _ ->
-            execute(project, runRequest, invocation)
+            execute(project, runRequest, invocation, toolPath, title)
         }, { run -> finish(project, runRequest, invocation, run) })
     }
 
     /**
      * Directory creation, the tool run and report classification happen on the background task.
      * Only console output, notifications and the VFS lookup handed to the importer touch the EDT.
+     *
+     * Local runs stream into a Run tab; remote runs keep the captured adapter because staging and
+     * path mapping must stay in one place. Attach mode asks the installed CLI first: the switch is
+     * not portable across Nsight releases and an unsupported shape must fail before a run starts.
      */
     private fun execute(
         project: Project,
         request: ProfilerSessionRequest,
-        invocation: ToolInvocation
+        invocation: ToolInvocation,
+        toolPath: String,
+        title: String
     ): ProfilerSessionRun {
+        val attachError = attachError(project, request, toolPath)
+        if (attachError != null) return failedRun(attachError)
+
         val directoryError = ProfilerSessionOutcomes.ensureOutputDirectory(request.outputDirectory)
-        val result = if (directoryError != null) {
-            ToolResult(-1, "", directoryError, false)
+        if (directoryError != null) return failedRun(directoryError)
+
+        val remote = GpuToolchain.isRemote(project)
+        val completed = if (remote) {
+            ProfilerLocalExecution(GpuToolchain.execute(project, invocation, ACTION_ID), canceled = false)
         } else {
-            GpuToolchain.execute(project, invocation, ACTION_ID)
+            GpuToolchain.recordProfileUsage(project, ACTION_ID)
+            ProfilerSessionLocalRun(project, invocation, title, ACTION_ID).execute()
         }
-        val outcome = ProfilerSessionOutcomes.classify(request, result)
+        val outcome = ProfilerSessionOutcomes.classify(request, completed.result, completed.canceled)
         val reportFile = (outcome as? ProfilerSessionOutcome.Importable)?.let {
             LocalFileSystem.getInstance().refreshAndFindFileByIoFile(it.report)
         }
-        return ProfilerSessionRun(result, outcome, reportFile)
+        return ProfilerSessionRun(completed.result, outcome, reportFile, streamed = !remote)
     }
+
+    private fun attachError(
+        project: Project,
+        request: ProfilerSessionRequest,
+        toolPath: String
+    ): String? {
+        val pid = request.attachPid ?: return null
+        val help = GpuToolchain.run(project, ProfilerSessionAttach.helpCommand(toolPath, request.tool))
+        if (!help.success) {
+            val detail = help.combined.lineSequence().map(String::trim).firstOrNull(String::isNotEmpty)
+                ?: "exit code ${help.exitCode}"
+            return "Could not verify whether ${request.tool.label} supports attaching to PID $pid: " +
+                "$detail."
+        }
+        if (ProfilerSessionAttach.supports(request.tool, help.combined)) return null
+        return ProfilerSessionAttach.unsupportedMessage(request.tool)
+    }
+
+    private fun failedRun(message: String): ProfilerSessionRun = ProfilerSessionRun(
+        ToolResult(-1, "", message, false),
+        ProfilerSessionOutcome.Failed(message),
+        reportFile = null
+    )
 
     private fun requestFromDialog(project: Project): ProfilerSessionRequest? {
         val dialog = ProfilerSessionDialog(project)
@@ -116,10 +153,12 @@ class ProfileInIdeAction : AnAction() {
         invocation: ToolInvocation,
         run: ProfilerSessionRun
     ) {
-        printResult(project, request, invocation, run.result, run.outcome)
+        printResult(project, request, invocation, run)
         when (val outcome = run.outcome) {
             is ProfilerSessionOutcome.Failed ->
                 notify(project, "Profiling failed", outcome.message, NotificationType.ERROR)
+            is ProfilerSessionOutcome.Canceled ->
+                notify(project, "Profiling stopped", outcome.message, NotificationType.WARNING)
             is ProfilerSessionOutcome.Importable -> {
                 val reportFile = run.reportFile
                 if (reportFile == null) {
@@ -140,9 +179,9 @@ class ProfileInIdeAction : AnAction() {
         project: Project,
         request: ProfilerSessionRequest,
         invocation: ToolInvocation,
-        result: ToolResult,
-        outcome: ProfilerSessionOutcome
+        run: ProfilerSessionRun
     ) {
+        val result = run.result
         val commandText = result.executedCommand?.text
             ?: ProfilerSessionCommand.renderForDisplay(invocation.command)
         val body = buildString {
@@ -150,13 +189,17 @@ class ProfileInIdeAction : AnAction() {
             appendLine("Exit code: ${result.exitCode}" + if (result.timedOut) " (timed out)" else "")
             appendLine("Report: ${request.reportFile.absolutePath}")
             appendLine()
-            appendLine("Output:")
-            append(result.combined.trimEnd().ifBlank { "(no output)" })
+            if (run.streamed) {
+                append("Output: streamed live in the Run tab while the profiler was running.")
+            } else {
+                appendLine("Output:")
+                append(result.combined.trimEnd().ifBlank { "(no output)" })
+            }
         }
         GpuConsoleService.getInstance(project).print(
             "Profile from the IDE · ${request.tool.label}",
             body,
-            error = outcome is ProfilerSessionOutcome.Failed
+            error = run.outcome is ProfilerSessionOutcome.Failed
         )
     }
 
@@ -216,5 +259,6 @@ class ProfileInIdeAction : AnAction() {
 internal data class ProfilerSessionRun(
     val result: ToolResult,
     val outcome: ProfilerSessionOutcome,
-    val reportFile: VirtualFile?
+    val reportFile: VirtualFile?,
+    val streamed: Boolean = false
 )

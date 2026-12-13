@@ -115,6 +115,33 @@ class ProfilerSessionOutcomeTest {
     }
 
     @Test
+    fun `cancelled run never imports a partial report`() {
+        val request = ncuRequest()
+        request.reportFile.writeText("partial")
+
+        val outcome = ProfilerSessionOutcomes.classify(
+            request,
+            ToolResult(143, "profiling", "", false),
+            canceled = true
+        )
+
+        assertTrue(outcome is ProfilerSessionOutcome.Canceled)
+        assertTrue((outcome as ProfilerSessionOutcome.Canceled).message.contains("stopped"))
+        assertTrue(outcome.message.contains(request.outputDirectory.absolutePath))
+        assertTrue(request.reportFile.isFile)
+    }
+
+    @Test
+    fun `cancel wins even when the killed process reported success`() {
+        val request = ncuRequest()
+        request.reportFile.writeText("report")
+
+        val outcome = ProfilerSessionOutcomes.classify(request, success(), canceled = true)
+
+        assertTrue(outcome is ProfilerSessionOutcome.Canceled)
+    }
+
+    @Test
     fun `nsys run maps its report name`() {
         val request = nsysRequest()
         request.reportFile.writeText("nsys")

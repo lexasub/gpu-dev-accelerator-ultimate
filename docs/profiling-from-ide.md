@@ -8,7 +8,9 @@ action, which prints `ncu --print-summary` to the console only.
 ## What runs
 
 The dialog collects the executable, program arguments, working directory, profiler tool and its
-options. The exact command is echoed to the GPU Dev console.
+options. The exact command is echoed to the GPU Dev console and, for local runs, to the Run tab. A
+separate mode attaches to an already running PID (see below); the executable and arguments are
+then not used.
 
 Nsight Compute:
 
@@ -52,6 +54,73 @@ nsys profile --trace=<domains> --force-overwrite=true \
   dialog does not expose). `cudahwc` and `vpi` are not documented domains: `cuda` selects CUDA
   hardware tracing where supported and `cuda-sw` forces the software-instrumented trace.
 
+## Live output and cancel
+
+Local runs stream the profiler's stdout and stderr into a dedicated Run tab while the process is
+alive. The tab shows the exact command, renders ANSI output, and keeps source references clickable
+through the same `GpuSourceLineFilter` used by the GPU Dev console.
+
+Cancel from either place in that tab:
+
+- the standard **Stop** button of the Run tool window, or
+- the **stop the profiler** link printed in the tab header.
+
+Both routes destroy the profiler process recursively (`setShouldDestroyProcessRecursively`), so the
+profiled program and its children do not survive the stop. A short grace period lets the handler
+report the final exit code. The session is classified as `Canceled` — not failed and not importable
+— so even when the profiler left a partial report on disk, the report already imported in the GPU
+Profiler tool window is left untouched. The artifact stays under `.gpudev/profiler/` for inspection.
+
+Closing the Run tab disposes the same process handler. The GPU Dev console receives a compact
+summary after the run (command, exit code, report path) instead of repeating the full streamed
+output.
+
+Remote runs (CLion SSH and plugin SSH) keep the captured execution path: staging and remote path
+mapping stay in one place, and their output is printed after exit. Live streaming is local-only.
+
+## Attaching to a running process
+
+The dialog has **Attach to an already running process** plus a PID field. Attach support is decided
+per installed CLI, never assumed: before building attach argv the action runs the tool's own help
+(`ncu --help` or `nsys profile --help`) through the active toolchain and only then proceeds.
+
+Verified against the QA host `root@192.168.2.109`:
+
+| Tool | Installed version | Attach contract | Result |
+| --- | --- | --- | --- |
+| Nsight Compute | 2026.3.1 (build 38829034) | `--mode=attach --hostname <host> --process-id <pid>` | Supported by the CLI; the target must have been started with `ncu --mode=launch`. |
+| Nsight Systems | 2026.3.2.476 | none | `nsys profile --attach <pid>` and `--attach-pid` are rejected as **unrecognised options**; `nsys start` has no attach switch either. CLI attach to an arbitrary PID does not exist in this release. |
+
+Nsight Compute attach argv:
+
+```
+ncu --set <basic|full|detailed> \
+    --export <project>/.gpudev/profiler/<timestamp>-ncu/profile.ncu-rep \
+    --force-overwrite --mode=attach --hostname 127.0.0.1 --process-id <pid>
+```
+
+- `127.0.0.1` is the loopback of the machine that runs `ncu`, which is also where the target must
+  run. On a remote profile this is the remote host, not the IDE workstation.
+- ncu's attach mode is the IPC half of **launch-and-attach**, not an arbitrary-process injector.
+  Start the target with `ncu --mode=launch <exe>` first; `--process-id` selects it when several
+  applications are waiting. Without such a launch target, ncu cannot connect and the run fails.
+- `--target-processes all` is deliberately omitted in attach mode because process selection is
+  `--process-id`.
+
+Nsight Systems attach argv (built only when the installed help advertises `--attach`):
+
+```
+nsys profile --attach <pid> --trace=<domains> --force-overwrite=true \
+    -o <project>/.gpudev/profiler/<timestamp>-nsys/profile
+```
+
+- With nsys 2026.3.2 this mode stops before running and explains that the CLI has no such switch.
+  The argv is kept gated for a future release that adds one; the GUI remains the way to attach on
+  the verified host. This limitation is real, not a plugin configuration problem.
+- Attach runs declare no program `INPUT` artifact — the process is already running. The report is
+  still an `OUTPUT`, and the NSYS `-o` prefix is still a `PATH_REFERENCE`, so remote adapters
+  rewrite and retrieve exactly the same paths as in launch mode.
+
 ## Output and import
 
 Reports are written below the project root:
@@ -87,10 +156,11 @@ bare prefix). A bare `profile` file or a zero-byte report is never imported.
 
 Remote path handling details:
 
-- argv paths are rewritten only for declared artifacts. The program is an `INPUT`, the report an
-  `OUTPUT`, and for NSYS the `-o` prefix is declared as a `PATH_REFERENCE` too. Without that,
-  `-o` would keep the local path on a remote host while the report `OUTPUT` points somewhere
-  else.
+- argv paths are rewritten only for declared artifacts. In launch mode the program is an `INPUT`,
+  the report an `OUTPUT`, and for NSYS the `-o` prefix is declared as a `PATH_REFERENCE` too.
+  Without that, `-o` would keep the local path on a remote host while the report `OUTPUT` points
+  somewhere else. Attach runs drop the program `INPUT` (nothing is launched or uploaded) and keep
+  the `OUTPUT`/`PATH_REFERENCE` mapping unchanged.
 - CLion transfers `OUTPUT` only when `transferRemoteFiles` is enabled for the profile. With
   transfers off, the executable must already be deployed and the report must be written back by
   the deployment configuration.
@@ -102,9 +172,11 @@ Remote path handling details:
 
 ## Not included
 
-- No live line-by-line streaming: output is printed when the process finishes.
-- No attach-to-PID workflow; the session always launches the executable.
+- No live streaming for remote runs: CLion SSH and plugin SSH output is captured and printed when
+  the process finishes. The local Run tab and its Stop button are not used there.
 - No automatic report cleanup. Delete old `.gpudev/profiler/` directories when they are no longer
   useful.
+- No Nsight Systems CLI attach on 2026.3: the installed CLI has no switch. The gated argv exists
+  for a later release; use the GUI in the meantime.
 
 The legacy **Profile Executable (Nsight Compute)** action keeps its own ID and behavior.

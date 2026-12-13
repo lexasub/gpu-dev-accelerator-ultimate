@@ -53,6 +53,54 @@ class ProfilerSessionCommandTest {
     }
 
     @Test
+    fun `ncu attach uses the verified mode and process id flags without a program`() {
+        val request = ncuAttachRequest(pid = 4242)
+
+        assertEquals(
+            listOf(
+                "/usr/bin/ncu",
+                "--set", "basic",
+                "--export", "/home/dev/project/.gpudev/profiler/20261213-101500-ncu/profile.ncu-rep",
+                "--force-overwrite",
+                "--mode=attach",
+                "--hostname", "127.0.0.1",
+                "--process-id", "4242"
+            ),
+            ProfilerSessionCommand.build("/usr/bin/ncu", request)
+        )
+    }
+
+    @Test
+    fun `nsys attach keeps the requested attach shape and the report prefix`() {
+        val request = nsysAttachRequest(trace = listOf("cuda", "vulkan"), pid = 5150)
+
+        assertEquals(
+            listOf(
+                "/usr/bin/nsys",
+                "profile",
+                "--attach", "5150",
+                "--trace=cuda,vulkan",
+                "--force-overwrite=true",
+                "-o", "/home/dev/project/.gpudev/profiler/20261213-101500-nsys/profile"
+            ),
+            ProfilerSessionCommand.build("/usr/bin/nsys", request)
+        )
+    }
+
+    @Test
+    fun `attach drops the program input artifact but keeps report mapping`() {
+        val ncu = ProfilerSessionCommand.invocation("/usr/bin/ncu", ncuAttachRequest())
+        val nsys = ProfilerSessionCommand.invocation("/usr/bin/nsys", nsysAttachRequest())
+
+        assertEquals(listOf(ToolArtifactKind.OUTPUT), ncu.artifacts.map { it.kind })
+        assertEquals(
+            listOf(ToolArtifactKind.OUTPUT, ToolArtifactKind.PATH_REFERENCE),
+            nsys.artifacts.map { it.kind }
+        )
+        assertTrue(nsys.command.contains(nsysAttachRequest().nsysOutputPrefix.absolutePath))
+    }
+
+    @Test
     fun `output directory and report names are deterministic`() {
         val ncu = ncuRequest()
         val nsys = nsysRequest()
@@ -176,4 +224,24 @@ class ProfilerSessionCommandTest {
         outputDirectory = ProfilerSessionLayout.outputDirectory(projectRoot, ProfilerSessionTool.NSYS, stamp),
         nsysTrace = trace
     )
+
+    private fun ncuAttachRequest(pid: Int = 4242) = ProfilerSessionRequest(
+        tool = ProfilerSessionTool.NCU,
+        executable = "",
+        outputDirectory = ProfilerSessionLayout.outputDirectory(projectRoot, ProfilerSessionTool.NCU, stamp),
+        attachPid = pid
+    )
+
+    private fun nsysAttachRequest(trace: List<String> = listOf("cuda"), pid: Int = 4242) =
+        ProfilerSessionRequest(
+            tool = ProfilerSessionTool.NSYS,
+            executable = "",
+            outputDirectory = ProfilerSessionLayout.outputDirectory(
+                projectRoot,
+                ProfilerSessionTool.NSYS,
+                stamp
+            ),
+            nsysTrace = trace,
+            attachPid = pid
+        )
 }

@@ -59,6 +59,11 @@ object NsysTrace {
  * One "profile from the IDE" run: what to launch, with which profiler options, and where the
  * report is written.
  *
+ * [attachPid] switches the run from "launch this program" to "attach to that already running
+ * process": [executable] and [arguments] are then ignored. Attach is only offered where the
+ * installed profiler CLI documents it; the action probes the CLI before running, because the
+ * attach switch has changed between Nsight releases.
+ *
  * [outputDirectory] is deliberately below the project root (`<project>/.gpudev/profiler/…`) so
  * the existing report importer's "report inside the mapped project root" rule holds and
  * shared-filesystem SSH profiles see the same path on both sides.
@@ -70,8 +75,12 @@ data class ProfilerSessionRequest(
     val workingDirectory: String? = null,
     val outputDirectory: File,
     val ncuSet: String = NcuSets.BASIC,
-    val nsysTrace: List<String> = listOf("cuda")
+    val nsysTrace: List<String> = listOf("cuda"),
+    val attachPid: Int? = null
 ) {
+    /** True when the run attaches to an existing process instead of launching one. */
+    val isAttach: Boolean get() = attachPid != null
+
     /** The report file the importer will open. */
     val reportFile: File
         get() = when (tool) {
@@ -87,7 +96,12 @@ data class ProfilerSessionRequest(
 
     /** Human-readable validation messages; empty when the request can be executed. */
     fun validationErrors(): List<String> = buildList {
-        if (executable.isBlank()) add("Choose the executable to profile.")
+        val pid = attachPid
+        if (pid != null) {
+            if (pid <= 0) add("Attach PID must be a positive process id.")
+        } else if (executable.isBlank()) {
+            add("Choose the executable to profile.")
+        }
         when (tool) {
             ProfilerSessionTool.NCU -> if (ncuSet !in NcuSets.supported) {
                 add("Unsupported Nsight Compute set '$ncuSet'. Use ${NcuSets.supported.joinToString()}.")

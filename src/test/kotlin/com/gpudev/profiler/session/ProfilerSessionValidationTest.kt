@@ -91,6 +91,50 @@ class ProfilerSessionValidationTest {
     }
 
     @Test
+    fun `attach request does not require an executable`() {
+        val request = ProfilerSessionRequest(
+            tool = ProfilerSessionTool.NCU,
+            executable = "",
+            outputDirectory = output,
+            attachPid = 4242
+        )
+
+        assertTrue(request.validationErrors().isEmpty())
+        assertTrue(request.isAttach)
+    }
+
+    @Test
+    fun `non-positive attach pid is rejected`() {
+        val request = ProfilerSessionRequest(
+            tool = ProfilerSessionTool.NSYS,
+            executable = "",
+            outputDirectory = output,
+            attachPid = 0
+        )
+
+        assertEquals(
+            listOf("Attach PID must be a positive process id."),
+            request.validationErrors()
+        )
+    }
+
+    @Test
+    fun `attach still validates the selected profiler options`() {
+        val request = ProfilerSessionRequest(
+            tool = ProfilerSessionTool.NSYS,
+            executable = "",
+            outputDirectory = output,
+            nsysTrace = emptyList(),
+            attachPid = 4242
+        )
+
+        assertEquals(
+            listOf("Choose at least one Nsight Systems trace domain."),
+            request.validationErrors()
+        )
+    }
+
+    @Test
     fun `trace parser normalizes and deduplicates tokens`() {
         assertEquals(
             listOf("cuda", "vulkan", "osrt"),

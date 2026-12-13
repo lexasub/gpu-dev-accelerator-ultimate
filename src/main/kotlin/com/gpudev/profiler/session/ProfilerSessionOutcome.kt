@@ -11,6 +11,7 @@ import java.io.File
 internal sealed interface ProfilerSessionOutcome {
     data class Importable(val report: File) : ProfilerSessionOutcome
     data class Failed(val message: String) : ProfilerSessionOutcome
+    data class Canceled(val message: String) : ProfilerSessionOutcome
 }
 
 /**
@@ -31,7 +32,18 @@ internal object ProfilerSessionOutcomes {
             "Check that the project directory is writable, then run the profile again."
     }
 
-    fun classify(request: ProfilerSessionRequest, result: ToolResult): ProfilerSessionOutcome {
+    fun classify(
+        request: ProfilerSessionRequest,
+        result: ToolResult,
+        canceled: Boolean = false
+    ): ProfilerSessionOutcome {
+        if (canceled) {
+            return ProfilerSessionOutcome.Canceled(
+                "Profiling was stopped before ${request.tool.label} produced an importable report. " +
+                    "The current report is unchanged; the partial artifact, if any, stays in " +
+                    "${request.outputDirectory.absolutePath} for inspection."
+            )
+        }
         if (!result.success) return ProfilerSessionOutcome.Failed(failureMessage(request, result))
         val report = request.reportFile
         if (!report.isFile) {

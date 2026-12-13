@@ -11,6 +11,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.ValidationInfo
+import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.FormBuilder
@@ -35,6 +36,9 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
     private val toolBox = ComboBox(ProfilerSessionTool.values())
     private val ncuSetBox = ComboBox(NcuSets.supported.toTypedArray())
     private val traceField = JBTextField("cuda")
+    private val attachBox = JBCheckBox("Attach to an already running process")
+    private val pidField = JBTextField()
+    private val attachHint = JBLabel()
     private val outputLabel = JBLabel()
 
     init {
@@ -43,7 +47,10 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
         traceField.emptyText.text = "cuda"
         traceField.toolTipText = "Comma-separated NSYS trace domains: " +
             NsysTrace.supported.sorted().joinToString() + " (default: cuda)"
+        pidField.emptyText.text = "PID"
+        pidField.toolTipText = "Process id to attach to; the executable and arguments are not used"
         toolBox.addActionListener { syncToolFields() }
+        attachBox.addActionListener { syncToolFields() }
         syncToolFields()
         init()
     }
@@ -51,19 +58,28 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
     val currentRequest: ProfilerSessionRequest
         get() {
             val command = form.read()
+            val attach = attachBox.isSelected
             return ProfilerSessionRequest(
                 tool = toolBox.selectedItem as? ProfilerSessionTool ?: ProfilerSessionTool.NCU,
-                executable = command.executable,
-                arguments = command.arguments,
+                executable = if (attach) "" else command.executable,
+                arguments = if (attach) emptyList() else command.arguments,
                 workingDirectory = command.workingDirectory,
                 outputDirectory = outputDirectory(),
                 ncuSet = ncuSetBox.selectedItem as? String ?: NcuSets.BASIC,
-                nsysTrace = NsysTrace.parse(traceField.text)
+                nsysTrace = NsysTrace.parse(traceField.text),
+                attachPid = if (attach) pidField.text.trim().toIntOrNull() else null
             )
         }
 
     override fun doValidate(): ValidationInfo? {
-        form.validate()?.let { return it }
+        if (attachBox.isSelected) {
+            val pid = pidField.text.trim().toIntOrNull()
+            if (pid == null || pid <= 0) {
+                return ValidationInfo("Enter the positive PID to attach to.", pidField)
+            }
+        } else {
+            form.validate()?.let { return it }
+        }
         val error = currentRequest.validationErrors().firstOrNull() ?: return null
         return ValidationInfo(error, offendingField(error))
     }
@@ -72,14 +88,19 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
         .addLabeledComponent("Profiler:", toolBox)
         .addLabeledComponent("NCU set:", ncuSetBox)
         .addLabeledComponent("NSYS trace domains:", traceField)
+        .addComponent(attachBox)
+        .addLabeledComponent("Attach PID:", pidField)
+        .addComponent(attachHint)
         .addLabeledComponent("Output directory:", outputLabel)
         .addVerticalGap(6)
         .addComponent(
             JBLabel(
-                "<html>The report is imported automatically when the program exits.<br>" +
-                    "Local and plugin SSH shared-filesystem profiles write straight into the project. " +
-                    "CLion remote needs the deployment to sync <code>.gpudev</code> back to the " +
-                    "project root; creating the run directory on the remote host is not automated.</html>"
+                "<html>Output streams live into a Run tab; use its Stop button to cancel, and a " +
+                    "stopped run is never imported. The report is imported automatically when the " +
+                    "program exits.<br>Local and plugin SSH shared-filesystem profiles write straight " +
+                    "into the project. CLion remote needs the deployment to sync <code>.gpudev</code> " +
+                    "back to the project root; creating the run directory on the remote host is not " +
+                    "automated.</html>"
             )
         )
         .panel
@@ -90,11 +111,26 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
     }
 
     private fun syncToolFields() {
-        val isNcu = (toolBox.selectedItem as? ProfilerSessionTool ?: ProfilerSessionTool.NCU) ==
-            ProfilerSessionTool.NCU
+        val tool = currentTool()
+        val isNcu = tool == ProfilerSessionTool.NCU
+        val attach = attachBox.isSelected
         ncuSetBox.isEnabled = isNcu
         traceField.isEnabled = !isNcu
+        form.executableField.isEnabled = !attach
+        form.argumentsField.isEnabled = !attach
+        pidField.isEnabled = attach
+        attachHint.text = hintFor(tool, attach)
         outputLabel.text = outputDirectory().absolutePath
+    }
+
+    private fun hintFor(tool: ProfilerSessionTool, attach: Boolean): String = when {
+        !attach -> ""
+        tool == ProfilerSessionTool.NSYS ->
+            "<html>Nsight Systems 2026.3 has no CLI attach switch; the run checks the installed " +
+                "CLI and stops with an explanation when attach is unavailable.</html>"
+        else ->
+            "<html>ncu attaches only to a target started with <code>ncu --mode=launch</code>; " +
+                "the command is verified against the installed CLI before it runs.</html>"
     }
 
     private fun outputDirectory(): File =
@@ -107,6 +143,7 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
 
     private fun offendingField(error: String): JComponent = when {
         error.startsWith("Choose the executable") -> form.executableField
+        error.startsWith("Attach PID") -> pidField
         error.startsWith("Unsupported Nsight Compute") -> ncuSetBox
         error.startsWith("Unsupported Nsight Systems") || error.startsWith("Choose at least one") -> traceField
         else -> outputLabel
