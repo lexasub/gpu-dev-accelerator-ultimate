@@ -1,0 +1,18 @@
+{"table":"StringIds","id":945,"value":"Vulkan profiling started"}
+{"table":"StringIds","id":951,"value":"vkBeginCommandBuffer"}
+{"table":"StringIds","id":967,"value":"vkQueueSubmit"}
+{"table":"StringIds","id":979,"value":"vkDestroyDevice"}
+{"table":"StringIds","id":980,"value":"Vulkan profiling finished"}
+{"table":"META_DATA_EXPORT","name":"EXPORT_PRODUCT_NAME","value":"NVIDIA Nsight Systems"}
+{"table":"META_DATA_EXPORT","name":"EXPORT_PRODUCT_VERSION","value":"2026.3.2.476"}
+{"table":"META_DATA_EXPORT","name":"EXPORT_SCHEMA_VERSION","value":"3.28.0"}
+{"table":"META_DATA_CAPTURE","name":"CAPTURE_EVENT_TYPE","value":"NvtxEvents"}
+{"table":"META_DATA_CAPTURE","name":"CAPTURE_EVENT_TYPE","value":"Vulkan"}
+{"table":"META_DATA_CAPTURE","name":"VULKAN_OPTIONS:COLLECT_GPU_WORKLOAD","value":"true"}
+{"table":"META_DATA_CAPTURE","name":"VULKAN_OPTIONS:COLLECT_DEBUG_MARKERS","value":"false"}
+{"table":"META_DATA_CAPTURE","name":"PROCESS_0:COLLECT_VULKAN_TRACE","value":"false"}
+{"correlationId":0,"end":225838555,"eventClass":55,"globalTid":295190854107136,"id":1,"nameId":945,"start":225838555,"table":"VULKAN_API"}
+{"contextId":2,"correlationId":4,"end":420051039,"endCorrelationId":4,"eventClass":53,"globalTid":295190854924666,"id":37,"interfaceAddress":94773440170560,"nameId":967,"start":420016773,"table":"VULKAN_API"}
+{"contextId":3,"correlationId":82,"end":578555313,"globalTid":295190854924666,"id":87,"interfaceAddress":94773438168112,"nameId":979,"start":549470893,"table":"VULKAN_API"}
+{"contextId":2,"correlationId":4,"end":420068695,"endCorrelationId":4,"eventClass":54,"globalTid":295190854107136,"gpu":0,"nameId":967,"start":420066774,"table":"VULKAN_WORKLOAD"}
+{"contextId":2,"correlationId":5,"end":524158177,"endCorrelationId":5,"eventClass":54,"globalTid":295190854107136,"gpu":0,"nameId":967,"start":524081888,"table":"VULKAN_WORKLOAD"}

@@ -16,6 +16,7 @@ import com.gpudev.profiler.core.ProfilerReportExecutor
 import com.gpudev.profiler.core.NsysReportExport
 import com.gpudev.toolchain.exec.ToolResult
 import com.gpudev.profiler.nsys.NsysTableCatalog
+import com.gpudev.profiler.nsys.NsysTableCoverage
 import com.gpudev.profiler.nsys.NsysTableMapping
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
@@ -230,6 +231,7 @@ internal object NsysJsonLinesParser {
         val events = mutableListOf<NsysEvent>()
         val metadata = mutableMapOf<String, String>()
         val diagnostics = mutableListOf<ReportDiagnostic>()
+        val seenTables = mutableSetOf<String>()
 
         readJsonLines(file) { record ->
             when (val table = record.string("table")) {
@@ -243,7 +245,8 @@ internal object NsysJsonLinesParser {
                     val value = record.string("value")
                     if (name != null && value != null) metadata[name] = value
                 }
-                else -> if (table == null) diagnostics.add(ReportDiagnostic("NSYS JSONL record has no table name."))
+                null -> diagnostics.add(ReportDiagnostic("NSYS JSONL record has no table name."))
+                else -> seenTables.add(table)
             }
         }
         readNsysEvents(file, stringIds, events)
@@ -253,6 +256,7 @@ internal object NsysJsonLinesParser {
         if (events.isEmpty()) {
             diagnostics.add(ReportDiagnostic("NSYS report contains no supported GPU or API activity events."))
         }
+        NsysTableCoverage.diagnostics(seenTables, metadata).forEach { diagnostics.add(ReportDiagnostic(it)) }
         return ImportedNsysReport(
             NsysReportModel(
                 reportName,
@@ -336,7 +340,8 @@ internal object NsysJsonLinesParser {
         mapping: NsysTableMapping
     ): String = when (mapping.kind) {
         NsysEventKind.CUDA_API, NsysEventKind.API ->
-            "${mapping.family.displayName} API · thread ${record.int("globalTid") ?: 0}"
+            // globalTid is a 64-bit OS thread id: reading it with int() silently truncates it.
+            "${mapping.family.displayName} API · thread ${record.long("globalTid") ?: 0}"
         else -> {
             val unit = record.int("streamId") ?: record.int("queueId") ?: record.int("contextId") ?: 0
             val device = record.int("deviceId") ?: record.int("gpu") ?: 0
