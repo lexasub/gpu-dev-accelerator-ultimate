@@ -1,15 +1,19 @@
 [versions]
 kotlin = "2.1.0"
 intellij-platform = "2.3.0"
-junit = "5.9.3"  # matches the JUnit 5 bundled with the 2023.2 platform (tests run on its classpath)
+junit = "5.9.3"  # plain JVM tests only; no dependency on platform-bundled JUnit
 junit-platform = "1.9.3"
 detekt = "1.23.7"
 mockk = "1.13.8"
+# Must match the kotlinx-coroutines bundled with the 2025.3 platform: its test JVM
+# attaches the coroutines debug agent, which fails if the agent and the classes differ.
+coroutines = "1.8.0"
 
 
 [libraries]
 junit-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit" }
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 junit-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher", version.ref = "junit-platform" }
 

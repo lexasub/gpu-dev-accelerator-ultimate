@@ -63,12 +63,12 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.mockk) {
         // mockk-dsl pulls kotlinx-coroutines-core 1.6.4. The IntelliJ 2025.3 test JVM
-        // attaches the coroutines debug agent from that jar, but its AgentPremain calls
-        // DebugProbesImpl.getEnableCreationStackTraces(), which does not exist in the
-        // 1.8.x classes the IDE itself puts on the classpath, so the JVM dies with
-        // NoSuchMethodError before tests start. Let the platform provide coroutines.
+        // attaches the coroutines debug agent from the classpath, so an old copy breaks
+        // every test with NoSuchMethodError/ClassNotFoundException before they start.
+        // The explicit dependency below supplies the version the platform bundles.
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-core")
     }
+    testImplementation(libs.kotlinx.coroutines.core)
 }
 
 // Exclude IDE-provided libraries from plugin distribution
