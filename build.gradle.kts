@@ -39,6 +39,10 @@ dependencies {
             create(
                 providers.gradleProperty("platformType"),
                 providers.gradleProperty("platformVersion"),
+                // Installer coordinates (idea:ideaIC) are not published for every release
+                // line (2025.3 has no installer, only the Maven archive), so always use the
+                // intellij-repository archive: com.jetbrains.intellij.idea:ideaIC:<version>.
+                useInstaller = false,
             )
         }
         // Optional DAP client integration (OpenIDE/CLion/IDEA) — adapter is ours; UI transport is LSP4IJ.
