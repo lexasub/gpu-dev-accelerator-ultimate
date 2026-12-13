@@ -4,6 +4,7 @@
  */
 package com.gpudev.toolchain.exec
 
+import com.gpudev.hostkit.remote.CommandHistory
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -12,9 +13,16 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
-import com.gpudev.toolchain.exec.CommandOrigin
-import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
-import com.gpudev.toolchain.ssh.SshCommandLine
+import com.gpudev.hostkit.remote.CommandOrigin
+import com.gpudev.hostkit.remote.CommandRedaction
+import com.gpudev.hostkit.remote.CommandShell
+import com.gpudev.hostkit.remote.ExecutedCommand
+import com.gpudev.hostkit.remote.ExecutedCommandLine
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.ShellCommandLine
+import com.gpudev.hostkit.remote.PluginSshSharedFsTransport
+import com.gpudev.hostkit.remote.SshCommandLine
+import com.gpudev.toolchain.exec.asRemoteTarget
 
 class ExecutedCommandTest {
 
@@ -114,7 +122,7 @@ class ExecutedCommandTest {
     @Test
     fun `plugin ssh transport renders the exact ssh invocation`() {
         val transport = PluginSshSharedFsTransport(
-            ToolchainRemoteSettings(host = "gpu.example"),
+            ToolchainRemoteSettings(host = "gpu.example").asRemoteTarget(),
             IdentityPathMapper(),
             sshExecutable = "/usr/bin/ssh"
         )
@@ -135,7 +143,7 @@ class ExecutedCommandTest {
     @Test
     fun `plugin ssh transport falls back to the profile working root and redacts`() {
         val transport = PluginSshSharedFsTransport(
-            ToolchainRemoteSettings(host = "gpu.example", target = "/deploy/project"),
+            ToolchainRemoteSettings(host = "gpu.example", target = "/deploy/project").asRemoteTarget(),
             IdentityPathMapper(),
             sshExecutable = "ssh"
         )

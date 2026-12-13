@@ -4,7 +4,7 @@
  */
 package com.gpudev.profiler.session
 
-import com.gpudev.toolchain.exec.ToolArtifactKind
+import com.gpudev.hostkit.remote.ToolArtifactKind
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue

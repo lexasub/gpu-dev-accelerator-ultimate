@@ -9,6 +9,8 @@ import com.gpudev.gpu.analysis.PtxasUsageCache
 import com.gpudev.gpu.analysis.PtxasUsageStore
 import com.intellij.openapi.project.Project
 import java.io.File
+import com.gpudev.hostkit.remote.ToolResult
+import com.gpudev.hostkit.remote.ToolStepOutput
 
 /**
  * Collects `ptxas` resource-usage facts from whichever command of an invocation printed them.

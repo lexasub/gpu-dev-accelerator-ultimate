@@ -4,7 +4,7 @@
  */
 package com.gpudev.toolchain.vulkan
 
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.nvcc.ProbeParts
 import java.io.File
 import java.util.Locale

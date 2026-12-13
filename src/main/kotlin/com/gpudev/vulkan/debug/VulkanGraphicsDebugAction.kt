@@ -6,8 +6,8 @@ package com.gpudev.vulkan.debug
 
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.ui.console.GpuConsoleService
-import com.gpudev.vulkan.run.ExternalCommandForm
-import com.gpudev.vulkan.run.ExternalCommandMemory
+import com.gpudev.hostkit.ui.ExternalCommandForm
+import com.gpudev.hostkit.ui.ExternalCommandMemory
 import com.intellij.notification.NotificationAction
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType

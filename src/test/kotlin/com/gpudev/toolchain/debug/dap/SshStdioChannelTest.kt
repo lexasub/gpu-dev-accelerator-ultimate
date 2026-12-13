@@ -4,12 +4,13 @@
  */
 package com.gpudev.toolchain.debug.dap
 
+import com.gpudev.hostkit.debug.SshStdioChannel
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-class CudaGdbDapSshTest {
+class SshStdioChannelTest {
 
     private val connection = listOf(
         "ssh", "-o", "BatchMode=yes", "-p", "22", "user@gpu.example"
@@ -17,7 +18,7 @@ class CudaGdbDapSshTest {
 
     @Test
     fun `dap stdio connection disables the remote pty`() {
-        val command = CudaGdbDapSsh.stdioConnection(connection, "cd /mnt/ws && exec python3 adapter.py")
+        val command = SshStdioChannel.stdioConnection(connection, "cd /mnt/ws && exec python3 adapter.py")
 
         assertEquals("ssh", command.first())
         assertEquals("-T", command[1])
@@ -28,7 +29,7 @@ class CudaGdbDapSshTest {
 
     @Test
     fun `dap stdio connection keeps the destination before the remote command`() {
-        val command = CudaGdbDapSsh.stdioConnection(connection, "python3 adapter.py")
+        val command = SshStdioChannel.stdioConnection(connection, "python3 adapter.py")
 
         assertTrue(command.indexOf("user@gpu.example") < command.lastIndex)
         assertEquals("python3 adapter.py", command.last())

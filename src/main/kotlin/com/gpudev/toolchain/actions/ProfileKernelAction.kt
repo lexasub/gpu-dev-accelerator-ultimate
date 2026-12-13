@@ -14,9 +14,9 @@ import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
 import com.gpudev.ui.console.GpuConsoleService
 import com.gpudev.toolchain.GpuToolchain
-import com.gpudev.toolchain.exec.ToolArtifact
-import com.gpudev.toolchain.exec.ToolArtifactKind
-import com.gpudev.toolchain.exec.ToolInvocation
+import com.gpudev.hostkit.remote.ToolArtifact
+import com.gpudev.hostkit.remote.ToolArtifactKind
+import com.gpudev.hostkit.remote.ToolInvocation
 
 /**
  * Profiles an executable with the CUDA profiler toolchain (Nsight Compute / ncu, or legacy nvprof)

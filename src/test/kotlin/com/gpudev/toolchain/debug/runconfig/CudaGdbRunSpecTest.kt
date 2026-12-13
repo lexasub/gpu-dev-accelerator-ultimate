@@ -6,8 +6,8 @@ package com.gpudev.toolchain.debug.runconfig
 
 import com.gpudev.toolchain.ResolvedToolchain
 import com.gpudev.toolchain.debug.CudaGdbStartupPresets
-import com.gpudev.toolchain.exec.IdentityPathMapper
-import com.gpudev.toolchain.exec.PrefixPathMapper
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.PrefixPathMapper
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings

@@ -5,10 +5,10 @@
 package com.gpudev.vulkan.validation
 
 import com.gpudev.toolchain.GpuToolchain
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.settings.ToolchainProfile
-import com.gpudev.vulkan.run.ExternalCommand
+import com.gpudev.hostkit.ui.ExternalCommand
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.SystemInfo
 

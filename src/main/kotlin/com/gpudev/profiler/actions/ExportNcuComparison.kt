@@ -2,7 +2,7 @@ package com.gpudev.profiler.actions
 
 import com.gpudev.profiler.core.NcuComparisonExport
 import com.gpudev.profiler.model.NcuComparisonResult
-import com.gpudev.profiler.ui.ProfilerExportFiles
+import com.gpudev.hostkit.ui.TextExportFiles
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.project.Project
 
@@ -15,7 +15,7 @@ import com.intellij.openapi.project.Project
  */
 internal fun exportNcuComparison(project: Project, result: NcuComparisonResult) {
     if (result.deltas.isEmpty()) {
-        ProfilerExportFiles.notify(
+        TextExportFiles.notify(
             project,
             "Nothing to compare yet",
             "Import a baseline and a candidate NCU report; the comparison has no metric rows to export.",
@@ -24,23 +24,23 @@ internal fun exportNcuComparison(project: Project, result: NcuComparisonResult) 
         return
     }
 
-    val path = ProfilerExportFiles.choose(
+    val path = TextExportFiles.choose(
         project = project,
         title = "Export A/B Comparison",
         description = "Write kernel, metric, A, B, delta, verdict and direction to CSV or Markdown",
         defaultName = "ncu-comparison.csv"
     ) ?: return
 
-    val content = if (ProfilerExportFiles.isMarkdown(path)) {
+    val content = if (TextExportFiles.isMarkdown(path)) {
         NcuComparisonExport.toMarkdown(result)
     } else {
         NcuComparisonExport.toCsv(result)
     }
-    ProfilerExportFiles.write(
+    TextExportFiles.write(
         project = project,
         path = path,
         content = content,
-        outcome = ProfilerExportFiles.Outcome(
+        outcome = TextExportFiles.Outcome(
             successTitle = "Exported A/B comparison",
             successDetail = "${result.deltas.size} metric row(s) written to $path",
             failureTitle = "Could not export the A/B comparison"

@@ -5,8 +5,8 @@
 package com.gpudev.toolchain.nvcc
 
 import com.gpudev.toolchain.exec.ToolExecutionAdapter
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.settings.ToolchainProfile
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

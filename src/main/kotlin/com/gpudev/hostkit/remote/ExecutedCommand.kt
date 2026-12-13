@@ -2,10 +2,9 @@
  * Copyright (c) 2026 Alex (github.com/lexasub).
  * Licensed under the Apache License, Version 2.0. See LICENSE for details.
  */
-package com.gpudev.toolchain.exec
+package com.gpudev.hostkit.remote
 
 import com.intellij.openapi.util.SystemInfo
-import com.gpudev.toolchain.ssh.SshCommandLine
 
 /** The shell a locally executed command line will be pasted back into. */
 internal enum class CommandShell { POSIX, WINDOWS }
@@ -165,7 +164,7 @@ internal object CommandRedaction {
 }
 
 /**
- * One executed tool command, as kept by [GpuCommandHistoryService].
+ * One executed tool command, as kept by the plugin's command history service.
  *
  * [commandLine] is already redacted; [toolName] is the action or program that ran it.
  */

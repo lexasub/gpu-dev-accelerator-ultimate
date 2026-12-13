@@ -9,6 +9,11 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.nio.file.Files
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
+import com.gpudev.hostkit.remote.ToolStepOutput
+import com.gpudev.hostkit.remote.ToolArtifactKind
+import com.gpudev.hostkit.remote.ToolArtifact
 
 class ToolStepCaptureTest {
 

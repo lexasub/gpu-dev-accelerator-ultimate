@@ -5,12 +5,12 @@
 package com.gpudev.vulkan.renderdoc
 
 import com.gpudev.toolchain.GpuToolchain
-import com.gpudev.toolchain.exec.HostShell
-import com.gpudev.toolchain.exec.ShellCommandLine
+import com.gpudev.hostkit.remote.HostShell
+import com.gpudev.hostkit.remote.ShellCommandLine
 import com.gpudev.ui.console.GpuConsoleService
 import com.gpudev.vulkan.run.ConsoleOutput
-import com.gpudev.vulkan.run.ExternalCommandForm
-import com.gpudev.vulkan.run.ExternalCommandMemory
+import com.gpudev.hostkit.ui.ExternalCommandForm
+import com.gpudev.hostkit.ui.ExternalCommandMemory
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.ide.actions.RevealFileAction
 import com.intellij.notification.NotificationGroupManager

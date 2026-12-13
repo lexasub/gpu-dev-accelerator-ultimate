@@ -13,7 +13,7 @@ import com.gpudev.vulkan.renderdoc.RenderDocCaptureService
 import com.gpudev.vulkan.renderdoc.RenderDocCommandBuilder
 import com.gpudev.vulkan.renderdoc.RenderDocGui
 import com.gpudev.vulkan.renderdoc.RenderDocMessages
-import com.gpudev.vulkan.run.ExternalCommand
+import com.gpudev.hostkit.ui.ExternalCommand
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.openapi.project.Project
 import java.io.File

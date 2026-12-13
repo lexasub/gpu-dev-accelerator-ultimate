@@ -23,10 +23,10 @@ import com.gpudev.toolchain.exec.SanitizerCheck
 import com.gpudev.toolchain.exec.SanitizerCommand
 import com.gpudev.toolchain.exec.SanitizerOptions
 import com.gpudev.toolchain.exec.SanitizerOutputParser
-import com.gpudev.toolchain.exec.ToolArtifact
-import com.gpudev.toolchain.exec.ToolArtifactKind
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolArtifact
+import com.gpudev.hostkit.remote.ToolArtifactKind
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.ui.console.GpuConsoleService
 import java.io.File
 import javax.swing.DefaultComboBoxModel

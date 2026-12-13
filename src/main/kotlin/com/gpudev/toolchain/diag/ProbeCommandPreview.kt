@@ -9,7 +9,8 @@ import com.gpudev.toolchain.nvcc.CudaToolkitPaths
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainFlavor
 import com.gpudev.toolchain.settings.ToolchainProfile
-import com.gpudev.toolchain.ssh.SshCommandLine
+import com.gpudev.hostkit.remote.SshCommandLine
+import com.gpudev.toolchain.exec.asRemoteTarget
 
 /** One command line a probe will run, plus the machine it runs on. Pure data for the UI. */
 internal data class ProbeCommand(val label: String, val text: String) {
@@ -82,7 +83,7 @@ internal object ProbeCommandPreview {
         if (profile.remote.host.isBlank()) return null
         val target = SshCommandLine.workDirectory(null, profile.remote.target)
         val text = runCatching {
-            val args = SshCommandLine.connectionArgs(profile.remote, "ssh") +
+            val args = SshCommandLine.connectionArgs(profile.remote.asRemoteTarget(), "ssh") +
                 SshCommandLine.remoteCommand(command, target)
             SshCommandLine.line(args)
         }.getOrNull() ?: return null

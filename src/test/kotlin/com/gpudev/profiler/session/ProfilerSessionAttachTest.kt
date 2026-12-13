@@ -4,6 +4,8 @@
  */
 package com.gpudev.profiler.session
 
+import com.gpudev.hostkit.session.SessionOutputSink
+import com.gpudev.hostkit.session.SessionStream
 import com.intellij.execution.process.ProcessOutputType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -106,11 +108,11 @@ class ProfilerSessionOutputTest {
 
     @Test
     fun `stdout and stderr are accumulated separately in arrival order`() {
-        val sink = ProfilerSessionOutputSink()
+        val sink = SessionOutputSink()
 
-        sink.append("starting\n", ProfilerSessionStream.STDOUT)
-        sink.append("warning\n", ProfilerSessionStream.STDERR)
-        sink.append("done\n", ProfilerSessionStream.STDOUT)
+        sink.append("starting\n", SessionStream.STDOUT)
+        sink.append("warning\n", SessionStream.STDERR)
+        sink.append("done\n", SessionStream.STDOUT)
 
         assertEquals("starting\ndone\n", sink.stdoutText())
         assertEquals("warning\n", sink.stderrText())
@@ -118,8 +120,8 @@ class ProfilerSessionOutputTest {
 
     @Test
     fun `process output types map to the matching capture stream`() {
-        assertEquals(ProfilerSessionStream.STDOUT, ProfilerSessionOutputSink.streamOf(ProcessOutputType.STDOUT))
-        assertEquals(ProfilerSessionStream.STDERR, ProfilerSessionOutputSink.streamOf(ProcessOutputType.STDERR))
-        assertEquals(ProfilerSessionStream.STDOUT, ProfilerSessionOutputSink.streamOf(null))
+        assertEquals(SessionStream.STDOUT, SessionOutputSink.streamOf(ProcessOutputType.STDOUT))
+        assertEquals(SessionStream.STDERR, SessionOutputSink.streamOf(ProcessOutputType.STDERR))
+        assertEquals(SessionStream.STDOUT, SessionOutputSink.streamOf(null))
     }
 }

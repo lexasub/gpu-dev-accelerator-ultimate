@@ -5,8 +5,8 @@
 package com.gpudev.toolchain.debug.dap
 
 import com.gpudev.toolchain.ResolvedToolchain
-import com.gpudev.toolchain.exec.IdentityPathMapper
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings

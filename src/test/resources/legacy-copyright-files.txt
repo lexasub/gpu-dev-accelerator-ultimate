@@ -58,7 +58,7 @@ src/main/kotlin/com/gpudev/toolchain/diag/ToolchainArchDetector.kt
 src/main/kotlin/com/gpudev/toolchain/diag/ToolchainDiagnostics.kt
 src/main/kotlin/com/gpudev/toolchain/diag/ToolchainWizardProbe.kt
 src/main/kotlin/com/gpudev/toolchain/exec/NvccOutputParser.kt
-src/main/kotlin/com/gpudev/toolchain/exec/PathMapping.kt
+src/main/kotlin/com/gpudev/hostkit/remote/PathMapping.kt
 src/main/kotlin/com/gpudev/toolchain/exec/PtxasUsageCapture.kt
 src/main/kotlin/com/gpudev/toolchain/exec/SanitizerCommand.kt
 src/main/kotlin/com/gpudev/toolchain/exec/SanitizerOutputParser.kt
@@ -74,7 +74,7 @@ src/main/kotlin/com/gpudev/toolchain/settings/ToolchainProfile.kt
 src/main/kotlin/com/gpudev/toolchain/settings/ToolchainProfileEditor.kt
 src/main/kotlin/com/gpudev/toolchain/settings/ToolchainWizard.kt
 src/main/kotlin/com/gpudev/toolchain/settings/ToolchainWizardLogic.kt
-src/main/kotlin/com/gpudev/toolchain/ssh/PluginSshTransport.kt
+src/main/kotlin/com/gpudev/hostkit/remote/PluginSshTransport.kt
 src/main/kotlin/com/gpudev/ui/console/GpuConsoleService.kt
 src/main/kotlin/com/gpudev/ui/console/GpuDevToolWindowFactory.kt
 src/main/kotlin/com/gpudev/ui/statusbar/GpuToolchainStatusBarWidget.kt

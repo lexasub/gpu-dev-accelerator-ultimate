@@ -2,14 +2,13 @@
  * Copyright (c) 2026 Alex (github.com/lexasub).
  * Licensed under the Apache License, Version 2.0. See LICENSE for details.
  */
-package com.gpudev.toolchain.debug
+package com.gpudev.hostkit.debug
 
-import com.gpudev.toolchain.ResolvedToolchain
-import com.gpudev.toolchain.settings.ToolchainKind
-import com.gpudev.toolchain.settings.ToolchainPresentation
-import com.gpudev.toolchain.settings.ToolchainRemoteSettings
-import com.gpudev.toolchain.ssh.SshCommandLine
-import com.gpudev.toolchain.exec.PathMapper
+import com.gpudev.hostkit.launch.LaunchPlan
+import com.gpudev.hostkit.launch.LaunchTarget
+import com.gpudev.hostkit.remote.PathMapper
+import com.gpudev.hostkit.remote.SshCommandLine
+import com.gpudev.hostkit.session.ConsoleLaunchRequest
 import java.io.File
 
 /**
@@ -17,7 +16,10 @@ import java.io.File
  *
  * Keeps the Vulkan debug workflow NVIDIA/AMD-neutral: it launches the application under gdb/lldb
  * for CPU-side debugging. GPU shader stepping is intentionally out of scope and belongs to external
- * vendor tools (Nsight Graphics / RenderDoc / AMD RGP) exposed via [com.gpudev.vulkan.tools].
+ * vendor tools (Nsight Graphics / RenderDoc / AMD RGP) exposed by the caller.
+ *
+ * The caller says *where* the launch runs through [LaunchTarget], so this component never learns
+ * about the application's toolchain settings, CLion or its profile model.
  */
 internal data class NativeDebugSpec(
     val kind: NativeDebuggerKind = NativeDebuggerKind.preferred(),
@@ -30,21 +32,21 @@ internal data class NativeDebugSpec(
 
     sealed class Resolution {
         data class Ready(
-            val request: CudaGdbLaunchRequest,
+            val request: ConsoleLaunchRequest,
             val commandDisplay: String
         ) : Resolution()
 
         data class Failure(val message: String) : Resolution()
     }
 
-    fun resolve(resolved: ResolvedToolchain): Resolution {
+    fun resolve(target: LaunchTarget): Resolution {
         val exe = executable.trim()
         if (exe.isEmpty()) return Resolution.Failure("Choose the executable to debug")
         val debugger = NativeDebuggerResolver.resolve(debuggerPath, kind)
-        return when (resolved.profile.kind) {
-            ToolchainKind.LOCAL -> resolveLocal(debugger, exe)
-            ToolchainKind.PLUGIN_SSH_SHARED_FS -> resolveRemote(resolved, debugger, exe)
-            ToolchainKind.CLION_SSH_DEFAULT -> Resolution.Failure(CLION_REMOTE_REFUSAL)
+        return when (target) {
+            LaunchTarget.Local -> resolveLocal(debugger, exe)
+            is LaunchTarget.SharedFilesystem -> resolveRemote(target, debugger, exe)
+            is LaunchTarget.Unsupported -> Resolution.Failure(target.reason)
         }
     }
 
@@ -52,20 +54,22 @@ internal data class NativeDebugSpec(
         val command = NativeDebugCommandBuilder.build(kind, debugger, extraArguments, exe, programArguments)
         val workDirectory = workingDirectory.trim().takeIf { it.isNotEmpty() }?.let(::File) ?: File(exe).parentFile
         val title = "${kind.displayName}: ${File(exe).name}"
-        return Resolution.Ready(CudaGdbLaunchRequest(command, workDirectory, title), command.joinToString(" "))
+        return Resolution.Ready(
+            ConsoleLaunchRequest(command, workDirectory, title),
+            command.joinToString(" ")
+        )
     }
 
-    private fun resolveRemote(resolved: ResolvedToolchain, debugger: String, exe: String): Resolution {
-        val host = resolved.profile.remote.host.trim()
-        val remote = resolved.profile.remote
-        val mapper = resolved.mapper
+    private fun resolveRemote(target: LaunchTarget.SharedFilesystem, debugger: String, exe: String): Resolution {
+        val host = target.remote.host.trim()
+        val mapper = target.mapper
         val localDirectory = workingDirectory.trim().takeIf { it.isNotEmpty() } ?: File(exe).parent
         val remoteExecutable = mapAbsolute(mapper, exe)
         val remoteDebugger = mapAbsolute(mapper, debugger)
         val remoteDirectory = localDirectory?.let { mapAbsolute(mapper, it) }
         val mappingFailure = when {
             host.isEmpty() -> Resolution.Failure(
-                "Set the host for toolchain \"${ToolchainPresentation.displayName(resolved.profile)}\" in " +
+                "Set the host for toolchain \"${target.displayName}\" in " +
                     "Settings | Tools | GPU Dev Accelerator."
             )
             remoteExecutable == null -> unmapped(exe, host)
@@ -75,7 +79,7 @@ internal data class NativeDebugSpec(
         }
         if (mappingFailure != null) return mappingFailure
 
-        val effectiveDirectory = SshCommandLine.workDirectory(remoteDirectory, remote.target)
+        val effectiveDirectory = SshCommandLine.workDirectory(remoteDirectory, target.remote.workingRoot)
         val tokens = NativeDebugCommandBuilder.build(
             kind = kind,
             debugger = remoteDebugger!!,
@@ -83,30 +87,21 @@ internal data class NativeDebugSpec(
             executable = remoteExecutable!!,
             programArguments = programArguments.map { mapProgramArgument(mapper, it) }
         )
-        val remoteCommand = SshCommandLine.remoteCommand(tokens, effectiveDirectory)
-        val connection = try {
-            SshCommandLine.connectionArgs(remote, DEFAULT_SSH_EXECUTABLE)
+        val plan = try {
+            LaunchPlan.overSsh(target.remote, tokens, remoteDirectory)
         } catch (e: IllegalArgumentException) {
             return Resolution.Failure(e.message ?: "Invalid SSH settings in the toolchain profile")
         }
-        val commandLine = connection.take(1) + INTERACTIVE_TTY + connection.drop(1) + remoteCommand
         val title = "${kind.displayName}: ${File(remoteExecutable).name} @ $host"
-        val header = "Plugin SSH backend (${ToolchainPresentation.displayName(resolved.profile)}) · " +
+        val header = "Plugin SSH backend (${target.displayName}) · " +
             "host $host · working directory ${effectiveDirectory ?: "ssh login directory"} · no file transfer"
         return Resolution.Ready(
-            CudaGdbLaunchRequest(commandLine, null, title, mapper = resolved.mapper, header = header),
-            remoteCommand
+            ConsoleLaunchRequest(plan.command, plan.workDirectory, title, mapper = mapper, header = header),
+            plan.display
         )
     }
 
     companion object {
-        private const val DEFAULT_SSH_EXECUTABLE = "ssh"
-        private const val INTERACTIVE_TTY = "-tt"
-
-        const val CLION_REMOTE_REFUSAL: String =
-            "The active CLion toolchain is remote and CLion's deployment API cannot host an interactive " +
-                "debugger session. Select a Local or Plugin SSH (shared filesystem) toolchain."
-
         internal fun mapAbsolute(mapper: PathMapper, path: String): String? =
             if (isAbsolutePath(path)) mapper.toRemote(path) else path
 

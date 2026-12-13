@@ -5,13 +5,12 @@
 package com.gpudev.toolchain.settings
 
 import com.gpudev.toolchain.diag.ArchDetectionOutcome
-import com.gpudev.toolchain.nvcc.CudaTool
 import com.gpudev.toolchain.nvcc.CudaToolkitPaths
 import com.gpudev.toolchain.diag.DetectedGpu
 import com.gpudev.toolchain.diag.ProbeBudget
 import com.gpudev.toolchain.diag.ProbeCommand
 import com.gpudev.toolchain.diag.ProbeCommandPreview
-import com.gpudev.toolchain.exec.EnvironmentVariables
+import com.gpudev.hostkit.remote.EnvironmentVariables
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.diag.ToolchainArchDetection
 import com.gpudev.toolchain.diag.ToolchainArchDetector

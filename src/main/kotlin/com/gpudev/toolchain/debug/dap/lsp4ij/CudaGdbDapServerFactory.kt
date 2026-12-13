@@ -11,13 +11,14 @@ import com.gpudev.toolchain.debug.dap.CudaGdbDapLaunchConfig
 import com.gpudev.toolchain.debug.dap.CudaGdbDapPaths
 import com.gpudev.toolchain.debug.dap.CudaGdbDapRemoteSupport
 import com.gpudev.toolchain.debug.dap.CudaGdbDapRequest
-import com.gpudev.toolchain.debug.dap.CudaGdbDapSsh
+import com.gpudev.hostkit.debug.SshStdioChannel
 import com.gpudev.toolchain.debug.dap.DapPathMapping
-import com.gpudev.toolchain.exec.PathMapper
+import com.gpudev.hostkit.remote.PathMapper
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainPresentation
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
-import com.gpudev.toolchain.ssh.SshCommandLine
+import com.gpudev.hostkit.remote.SshCommandLine
+import com.gpudev.toolchain.exec.asRemoteTarget
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.configurations.RunConfigurationOptions
 import com.intellij.execution.process.OSProcessHandler
@@ -144,8 +145,8 @@ private class CudaGdbDapDescriptor(
         val localCwd = input.cwd?.trim()?.takeIf { it.isNotEmpty() }
         val effectiveDirectory = SshCommandLine.workDirectory(localCwd?.let(remoteCwdMapper), input.remote.target)
         val remoteCommand = SshCommandLine.remoteCommand(remoteCommandTokens, effectiveDirectory)
-        val connection = SshCommandLine.connectionArgs(input.remote, "ssh")
-        val command = CudaGdbDapSsh.stdioConnection(connection, remoteCommand)
+        val connection = SshCommandLine.connectionArgs(input.remote.asRemoteTarget(), "ssh")
+        val command = SshStdioChannel.stdioConnection(connection, remoteCommand)
         val dapParameters = dapParameters(
             input.mode,
             DapRequestInput(

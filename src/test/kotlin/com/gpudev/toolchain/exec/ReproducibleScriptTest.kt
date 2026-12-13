@@ -4,6 +4,9 @@
  */
 package com.gpudev.toolchain.exec
 
+import com.gpudev.hostkit.remote.CommandOrigin
+import com.gpudev.hostkit.remote.ExecutedCommand
+import com.gpudev.hostkit.remote.ExecutedCommandLine
 import com.gpudev.toolchain.settings.ToolchainKind
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

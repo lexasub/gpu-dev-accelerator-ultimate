@@ -8,19 +8,20 @@ import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.intellij.openapi.project.Project
 import com.gpudev.toolchain.ToolchainResolver
-import com.gpudev.toolchain.diag.ToolchainArchDetection
-import com.gpudev.toolchain.diag.ToolchainDiagnostics
-import com.gpudev.toolchain.exec.ExecutedCommandLine
+import com.gpudev.hostkit.remote.ExecutedCommandLine
 import com.gpudev.toolchain.exec.LocalToolExecutionAdapter
+import com.gpudev.toolchain.exec.asRemoteTarget
+import com.gpudev.toolchain.exec.asRemoteToolTransport
+import com.gpudev.toolchain.exec.asToolExecutionAdapter
 import com.gpudev.toolchain.exec.RemoteToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolExecutionAdapter
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.GpuToolResolver
 import com.gpudev.toolchain.nvcc.CudaTool
 import com.gpudev.toolchain.nvcc.ResolvedTool
-import com.gpudev.toolchain.ssh.ClionRemoteToolchain
-import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
+import com.gpudev.hostkit.remote.ClionRemoteToolchain
+import com.gpudev.hostkit.remote.PluginSshSharedFsTransport
 
 /**
  * Everything a draft profile probe learned about the target machine.
@@ -198,8 +199,9 @@ internal object ToolchainWizardProbe {
                 )
             } else {
                 val mapper = ToolchainResolver.mapperFor(profile, project?.basePath)
+                val transport = PluginSshSharedFsTransport(profile.remote.asRemoteTarget(), mapper)
                 Setup(
-                    RemoteToolExecutionAdapter(PluginSshSharedFsTransport(profile.remote, mapper)),
+                    RemoteToolExecutionAdapter(transport.asRemoteToolTransport()),
                     targetLabel(profile)
                 )
             }
@@ -212,7 +214,7 @@ internal object ToolchainWizardProbe {
                     "Open a project that uses CLion's default SSH toolchain, then test again."
                 )
             } else {
-                ClionRemoteToolchain.current(project)?.let { Setup(it, targetLabel(profile)) }
+                ClionRemoteToolchain.current(project)?.asToolExecutionAdapter()?.let { Setup(it, targetLabel(profile)) }
                     ?: Setup(
                         null,
                         targetLabel(profile),

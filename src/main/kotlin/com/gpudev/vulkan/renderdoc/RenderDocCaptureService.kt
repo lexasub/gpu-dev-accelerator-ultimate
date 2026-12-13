@@ -5,12 +5,12 @@
 package com.gpudev.vulkan.renderdoc
 
 import com.gpudev.toolchain.GpuToolchain
-import com.gpudev.toolchain.exec.ToolArtifact
-import com.gpudev.toolchain.exec.ToolArtifactKind
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolArtifact
+import com.gpudev.hostkit.remote.ToolArtifactKind
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.settings.ToolchainKind
-import com.gpudev.vulkan.run.ExternalCommand
+import com.gpudev.hostkit.ui.ExternalCommand
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.SystemInfo
 import java.io.File

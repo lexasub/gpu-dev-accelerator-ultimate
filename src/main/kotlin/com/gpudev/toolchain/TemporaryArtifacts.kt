@@ -4,7 +4,7 @@
  */
 package com.gpudev.toolchain
 
-import com.gpudev.toolchain.exec.TemporaryArtifactPath
+import com.gpudev.hostkit.remote.TemporaryArtifactPath
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.intellij.openapi.project.Project
 import java.io.File

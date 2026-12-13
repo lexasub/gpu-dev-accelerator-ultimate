@@ -1,7 +1,7 @@
 package com.gpudev.profiler.actions
 
 import com.gpudev.profiler.core.ProfilerAnnotationExport
-import com.gpudev.profiler.ui.ProfilerExportFiles
+import com.gpudev.hostkit.ui.TextExportFiles
 import com.gpudev.profiler.ui.ProfilerUiService
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.ActionUpdateThread
@@ -26,7 +26,7 @@ class ExportProfilerAnnotationsAction : AnAction() {
         val project = e.project ?: return
         val metrics = ProfilerUiService.getInstance(project).currentMappedNcuMetrics()
         if (metrics.isEmpty()) {
-            ProfilerExportFiles.notify(
+            TextExportFiles.notify(
                 project,
                 "No profiler annotations to export",
                 "Import an NCU report first; annotations are mapped once a source-correlated report is attached.",
@@ -35,7 +35,7 @@ class ExportProfilerAnnotationsAction : AnAction() {
             return
         }
 
-        val path = ProfilerExportFiles.choose(
+        val path = TextExportFiles.choose(
             project = project,
             title = "Export Profiler Annotations",
             description = "Write mapped kernel/metric/source/SASS/PTX annotations to CSV or Markdown",
@@ -43,16 +43,16 @@ class ExportProfilerAnnotationsAction : AnAction() {
         ) ?: return
 
         val rows = ProfilerAnnotationExport.rows(metrics)
-        val content = if (ProfilerExportFiles.isMarkdown(path)) {
+        val content = if (TextExportFiles.isMarkdown(path)) {
             ProfilerAnnotationExport.toMarkdown(rows)
         } else {
             ProfilerAnnotationExport.toCsv(rows)
         }
-        ProfilerExportFiles.write(
+        TextExportFiles.write(
             project = project,
             path = path,
             content = content,
-            outcome = ProfilerExportFiles.Outcome(
+            outcome = TextExportFiles.Outcome(
                 successTitle = "Exported ${metrics.size} profiler annotation(s)",
                 successDetail = path.toString(),
                 failureTitle = "Could not export profiler annotations"

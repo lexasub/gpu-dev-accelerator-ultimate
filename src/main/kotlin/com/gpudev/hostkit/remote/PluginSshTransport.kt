@@ -2,20 +2,11 @@
  * Copyright (c) 2026 Jakub Jirák.
  * Licensed under the Apache License, Version 2.0. See LICENSE for details.
  */
-package com.gpudev.toolchain.ssh
+package com.gpudev.hostkit.remote
 
-import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.CapturingProcessHandler
 import com.intellij.openapi.diagnostic.Logger
-import com.gpudev.toolchain.exec.CommandOrigin
-import com.gpudev.toolchain.exec.CommandRedaction
-import com.gpudev.toolchain.exec.EnvironmentVariables
-import com.gpudev.toolchain.exec.ExecutedCommandLine
-import com.gpudev.toolchain.exec.PathMapper
-import com.gpudev.toolchain.exec.RemoteToolTransport
-import com.gpudev.toolchain.exec.TempArtifactPolicy
-import com.gpudev.toolchain.exec.ToolResult
 
 /**
  * Remote transport for the plugin-owned SSH backend over a shared filesystem.
@@ -29,10 +20,10 @@ import com.gpudev.toolchain.exec.ToolResult
  * instead. That keeps the plugin compatible with `sinceBuild=232` and needs no extra dependency.
  */
 internal class PluginSshSharedFsTransport(
-    private val remote: ToolchainRemoteSettings,
+    private val remote: RemoteTarget,
     private val mapper: PathMapper,
     private val sshExecutable: String = DEFAULT_SSH_EXECUTABLE
-) : RemoteToolTransport {
+) : RemoteTransport {
 
     /** The mount makes remote artifacts locally readable, so nothing is copied either way. */
     override val tempArtifactPolicy: TempArtifactPolicy = TempArtifactPolicy.SHARED
@@ -60,7 +51,7 @@ internal class PluginSshSharedFsTransport(
         return try {
             val remoteCommand = SshCommandLine.remoteCommand(
                 command,
-                SshCommandLine.workDirectory(workDirectory, remote.target),
+                SshCommandLine.workDirectory(workDirectory, remote.workingRoot),
                 environment
             )
             val args = SshCommandLine.connectionArgs(remote, sshExecutable) + remoteCommand
@@ -86,7 +77,7 @@ internal class PluginSshSharedFsTransport(
     ): ExecutedCommandLine? {
         if (command.isEmpty()) return null
         return runCatching {
-            val remoteDirectory = SshCommandLine.workDirectory(workDirectory, remote.target)
+            val remoteDirectory = SshCommandLine.workDirectory(workDirectory, remote.workingRoot)
             val remoteCommand = SshCommandLine.remoteCommand(
                 CommandRedaction.redactAll(command),
                 remoteDirectory,
@@ -135,7 +126,7 @@ internal class PluginSshSharedFsTransport(
 
     private fun sharedTempDirectory(): String {
         val root = mapper.remoteRoot()?.takeIf { it.isNotBlank() }
-            ?: remote.target.trim().takeIf { it.isNotBlank() }
+            ?: remote.workingRoot.trim().takeIf { it.isNotBlank() }
             ?: "/tmp"
         return root.trimEnd('/') + "/.gpudev/tmp"
     }
@@ -177,7 +168,7 @@ internal object SshCommandLine {
     private val SAFE_ARGUMENT = Regex("[A-Za-z0-9_@%+=:,./-]+")
 
     /** Options and destination; the caller appends the remote command as one final argument. */
-    fun connectionArgs(remote: ToolchainRemoteSettings, sshExecutable: String): List<String> = buildList {
+    fun connectionArgs(remote: RemoteTarget, sshExecutable: String): List<String> = buildList {
         require(remote.port in 1..65535) { "Invalid SSH port: ${remote.port}" }
         add(sshExecutable)
         add("-o")
@@ -190,7 +181,7 @@ internal object SshCommandLine {
             add("-i")
             add(remote.identityFile)
         }
-        addAll(splitOptions(remote.extraSshOptions))
+        addAll(splitOptions(remote.extraOptions))
         add(if (remote.user.isBlank()) remote.host else "${remote.user}@${remote.host}")
     }
 
@@ -217,7 +208,7 @@ internal object SshCommandLine {
 
     /**
      * Working directory for one command: an explicitly resolved directory wins; otherwise the
-     * profile's remote working root ([ToolchainRemoteSettings.target]) applies. A blank target or a
+     * profile's remote working root ([RemoteTarget.workingRoot]) applies. A blank target or a
      * blank explicit directory yields `null`, which keeps the previous "no `cd`" behaviour.
      */
     fun workDirectory(workDirectory: String?, target: String): String? =

@@ -15,7 +15,7 @@ import com.gpudev.gpu.vulkaninfo.VulkanInfoSummary
 import com.gpudev.gpu.vulkaninfo.VulkanProbeResult
 import com.gpudev.ui.console.GpuConsoleService
 import com.gpudev.toolchain.GpuToolchain
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
 
 /**
  * Prints real GPU/toolchain inventory into the GPU Dev console:

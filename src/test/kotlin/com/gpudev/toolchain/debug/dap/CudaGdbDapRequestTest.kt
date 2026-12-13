@@ -4,7 +4,7 @@
  */
 package com.gpudev.toolchain.debug.dap
 
-import com.gpudev.toolchain.exec.PrefixPathMapper
+import com.gpudev.hostkit.remote.PrefixPathMapper
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test

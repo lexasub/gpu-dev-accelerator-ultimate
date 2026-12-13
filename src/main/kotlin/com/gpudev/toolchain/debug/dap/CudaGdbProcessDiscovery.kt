@@ -5,9 +5,10 @@
 package com.gpudev.toolchain.debug.dap
 
 import com.gpudev.toolchain.ResolvedToolchain
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
+import com.gpudev.toolchain.exec.asRemoteTarget
 import com.gpudev.toolchain.settings.ToolchainKind
-import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
+import com.gpudev.hostkit.remote.PluginSshSharedFsTransport
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.CapturingProcessHandler
 
@@ -103,7 +104,7 @@ internal object CudaGdbProcessDiscovery {
             CudaGdbDapPaths.toRemoteOrNull(resolved.mapper, configuredSmi)
                 ?: return Result.Failure(CudaGdbDapRemoteSupport.unmapped(configuredSmi, host))
         }
-        val transport = PluginSshSharedFsTransport(profile.remote, resolved.mapper)
+        val transport = PluginSshSharedFsTransport(profile.remote.asRemoteTarget(), resolved.mapper)
         return collect(
             runner = { command -> transport.run(command, null, timeoutMs, emptyList()) },
             nvidiaSmi = CudaGdbProcessList.nvidiaSmiCommand(remoteSmi),

@@ -4,116 +4,33 @@
  */
 package com.gpudev.toolchain.exec
 
+import com.gpudev.hostkit.remote.ClionRemoteToolchain
+import com.gpudev.hostkit.remote.CommandShell
+import com.gpudev.hostkit.remote.EnvironmentVariables
+import com.gpudev.hostkit.remote.ExecutedCommandLine
+import com.gpudev.hostkit.remote.HostShell
+import com.gpudev.hostkit.remote.LocalCommandLine
+import com.gpudev.hostkit.remote.PluginSshSharedFsTransport
+import com.gpudev.hostkit.remote.RemoteTransport
+import com.gpudev.hostkit.remote.TempArtifactPolicy
+import com.gpudev.hostkit.remote.ToolArtifact
+import com.gpudev.hostkit.remote.ToolArtifactKind
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
+import com.gpudev.hostkit.remote.ToolStepOutput
+import com.gpudev.toolchain.ResolvedToolchain
+import com.gpudev.toolchain.ToolchainResolver
+import com.gpudev.toolchain.nvcc.ResolvedTool
+import com.gpudev.toolchain.nvcc.ToolSource
+import com.gpudev.toolchain.settings.GpuDevSettings
+import com.gpudev.toolchain.settings.ToolchainKind
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.configurations.PathEnvironmentVariableUtil
 import com.intellij.execution.process.CapturingProcessHandler
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
-import com.gpudev.toolchain.settings.GpuDevSettings
-import com.gpudev.toolchain.settings.ToolchainKind
 import java.io.File
 import java.lang.reflect.InvocationTargetException
-import com.gpudev.toolchain.ResolvedToolchain
-import com.gpudev.toolchain.ToolchainResolver
-import com.gpudev.toolchain.nvcc.ResolvedTool
-import com.gpudev.toolchain.nvcc.ToolSource
-import com.gpudev.toolchain.ssh.ClionRemoteToolchain
-import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
-
-/**
- * Output of one command of a [ToolInvocation]. A single-command invocation produces one step; the
- * SASS flow (nvcc cubin, then nvdisasm) produces two, so nothing that an earlier command printed —
- * `ptxas -Xptxas=-v` resource usage, for example — is lost behind the last command's output.
- *
- * [command] is the argv as it was handed to the adapter, after artifact path mapping, so callers
- * can tell which tool produced this output.
- */
-data class ToolStepOutput(
-    val command: List<String>,
-    val exitCode: Int,
-    val stdout: String,
-    val stderr: String,
-    val timedOut: Boolean,
-    val executedCommand: ExecutedCommandLine? = null
-) {
-    val combined: String get() = combineOutput(stdout, stderr)
-    val success: Boolean get() = exitCode == 0 && !timedOut
-}
-
-/**
- * [executedCommand] is the exact line that ran, rendered for the machine that ran it (see
- * [ExecutedCommandLine]). It is `null` when no process was started, for example on a staging or
- * transport failure, because then no command line exists to copy honestly.
- *
- * The top-level fields mirror the **last** step, so single-command consumers that predate
- * [steps] keep reading `stdout`/`stderr`/`exitCode` unchanged. Adapters build results with
- * [fromSteps]; results constructed by hand simply have no [steps] and are treated as one
- * anonymous command by consumers that need per-step detail.
- */
-data class ToolResult(
-    val exitCode: Int,
-    val stdout: String,
-    val stderr: String,
-    val timedOut: Boolean,
-    val executedCommand: ExecutedCommandLine? = null,
-    /** Per-command output in execution order; empty for hand-built results and legacy transports. */
-    val steps: List<ToolStepOutput> = emptyList()
-) {
-    val combined: String get() = combineOutput(stdout, stderr)
-    val success: Boolean get() = exitCode == 0 && !timedOut
-
-    companion object {
-        /** Wraps [steps] into a result whose top-level fields report the last step. */
-        internal fun fromSteps(steps: List<ToolStepOutput>): ToolResult {
-            val last = steps.lastOrNull() ?: return ToolResult(-1, "", "No command was provided", false)
-            return ToolResult(
-                exitCode = last.exitCode,
-                stdout = last.stdout,
-                stderr = last.stderr,
-                timedOut = last.timedOut,
-                executedCommand = last.executedCommand,
-                steps = steps
-            )
-        }
-    }
-}
-
-private fun combineOutput(stdout: String, stderr: String): String = buildString {
-    if (stdout.isNotBlank()) append(stdout)
-    if (stderr.isNotBlank()) {
-        if (isNotEmpty()) append('\n')
-        append(stderr)
-    }
-}
-
-internal enum class ToolArtifactKind { INPUT, OUTPUT, TEMPORARY_OUTPUT, INTERMEDIATE_OUTPUT, PATH_REFERENCE }
-
-internal data class ToolArtifact(val file: File, val kind: ToolArtifactKind)
-
-/**
- * Where a transport keeps temporary and intermediate artifacts.
- *
- * [TRANSFER] is the historical behaviour: the transport allocates a remote temp file, downloads
- * temporary outputs, and removes everything afterwards. [SHARED] means the remote tool writes
- * into a shared mount, so the artifact path is mapped instead of transferred and no download is
- * performed. Transports that do not opt in keep [TRANSFER].
- */
-internal enum class TempArtifactPolicy { TRANSFER, SHARED }
-
-/**
- * Paths in [commands] must match declared [artifacts] exactly. Remote transfers for project files
- * are opt-in; temporary outputs are retrieved and removed, while intermediates are cleanup-only.
- */
-internal data class ToolInvocation(
-    val command: List<String>,
-    val workDir: File? = null,
-    val artifacts: List<ToolArtifact> = emptyList(),
-    val followUpCommands: List<List<String>> = emptyList(),
-    /** Ordered `KEY=value` entries; [GpuToolchain] merges in the active profile's environment. */
-    val environment: List<String> = emptyList()
-) {
-    val commands: List<List<String>> get() = listOf(command) + followUpCommands
-}
 
 /** Resolves tools and executes invocations for one machine and filesystem. */
 internal interface ToolExecutionAdapter {
@@ -136,12 +53,13 @@ internal interface ToolExecutionAdapter {
     fun localPath(toolchainPath: String): String?
 }
 
-internal interface RemoteToolTransport {
-    /** Default keeps every existing transport on the historical transfer path. */
-    val tempArtifactPolicy: TempArtifactPolicy get() = TempArtifactPolicy.TRANSFER
-
-    fun resolve(configuredPath: String, vararg names: String): String?
-
+/**
+ * A [RemoteTransport] that also knows how a tool is found on the remote machine.
+ *
+ * The provenance-aware default lives here rather than in [RemoteTransport] because the well-known
+ * locations it probes are supplied by the application's own tool catalog, not by the transport.
+ */
+internal interface RemoteToolTransport : RemoteTransport {
     /**
      * Default remote chain: configured/derived path (trusted, as before) -> PATH -> one shell probe
      * of the well-known CUDA locations. Implementations that resolve differently can override.
@@ -160,30 +78,6 @@ internal interface RemoteToolTransport {
         } ?: return null
         return ResolvedTool(known, ToolSource.KNOWN_LOCATION)
     }
-
-    fun run(
-        command: List<String>,
-        workDirectory: String?,
-        timeoutMs: Int,
-        environment: List<String> = emptyList()
-    ): ToolResult
-    fun toRemotePath(localPath: String): String
-    fun toLocalPath(remotePath: String): String?
-    fun createTemporaryFile(): String
-    fun needsTransfer(localPath: String, remotePath: String): Boolean
-    fun upload(localPath: String, remotePath: String)
-    fun download(remotePath: String, localPath: String)
-    fun delete(remotePath: String, timeoutMs: Int)
-
-    /**
-     * The exact command line for one [run], rendered for the machine that executes it. Transports
-     * that cannot state it truthfully keep the `null` default instead of inventing a line.
-     */
-    fun describe(
-        command: List<String>,
-        workDirectory: String?,
-        environment: List<String> = emptyList()
-    ): ExecutedCommandLine? = null
 }
 
 internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTransport) : ToolExecutionAdapter {
@@ -314,7 +208,11 @@ internal class RemoteToolExecutionAdapter(private val transport: RemoteToolTrans
 
 internal class ToolExecutionRouter(
     internal val localAdapter: ToolExecutionAdapter = LocalToolExecutionAdapter(),
-    private val clionAdapterForProject: (Project) -> ToolExecutionAdapter? = { ClionRemoteToolchain.current(it) },
+    private val clionAdapterForProject: (Project) -> ToolExecutionAdapter? = { project ->
+        ClionRemoteToolchain.current(project)?.let { transport ->
+            RemoteToolExecutionAdapter(object : RemoteToolTransport, RemoteTransport by transport {})
+        }
+    },
     private val stateProvider: () -> GpuDevSettings.State = { GpuDevSettings.getInstance().state }
 ) {
     fun adapter(
@@ -332,7 +230,8 @@ internal class ToolExecutionRouter(
             return localAdapter
         }
         return RemoteToolExecutionAdapter(
-            PluginSshSharedFsTransport(resolved.profile.remote, resolved.mapper)
+            PluginSshSharedFsTransport(resolved.profile.remote.asRemoteTarget(), resolved.mapper)
+                .asRemoteToolTransport()
         )
     }
 
@@ -391,15 +290,7 @@ internal class LocalToolExecutionAdapter(private val shell: CommandShell = HostS
         command: List<String>,
         workDir: File?,
         environment: List<String> = emptyList()
-    ): ExecutedCommandLine {
-        val redacted = CommandRedaction.redactAll(command)
-        val directory = workDir?.absolutePath?.let(CommandRedaction::redactArgument)
-        return ExecutedCommandLine(
-            text = ShellCommandLine.line(redacted, directory, shell, environment),
-            origin = CommandOrigin.LOCAL,
-            workDir = directory
-        )
-    }
+    ): ExecutedCommandLine = LocalCommandLine.describe(command, workDir, environment, shell)
 
     override fun localPath(toolchainPath: String): String = toolchainPath
 }

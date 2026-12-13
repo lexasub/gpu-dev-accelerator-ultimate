@@ -4,7 +4,7 @@
  */
 package com.gpudev.toolchain.debug.dap
 
-import com.gpudev.toolchain.exec.PathMapper
+import com.gpudev.hostkit.remote.PathMapper
 import java.nio.file.Path
 
 /**

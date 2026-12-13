@@ -4,7 +4,7 @@
  */
 package com.gpudev.vulkan.validation
 
-import com.gpudev.toolchain.exec.EnvironmentVariables
+import com.gpudev.hostkit.remote.EnvironmentVariables
 import java.io.File
 
 /**

@@ -20,8 +20,8 @@ import com.gpudev.toolchain.exec.ExecutedCommandReporter
 import com.gpudev.toolchain.exec.LocalToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolExecutionRouter
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.nvcc.CudaTool
 import com.gpudev.toolchain.nvcc.ResolvedTool
 import com.gpudev.toolchain.vulkan.VulkanTool

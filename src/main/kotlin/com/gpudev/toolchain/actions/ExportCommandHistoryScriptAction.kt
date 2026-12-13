@@ -4,7 +4,7 @@
  */
 package com.gpudev.toolchain.actions
 
-import com.gpudev.profiler.ui.ProfilerExportFiles
+import com.gpudev.hostkit.ui.TextExportFiles
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.exec.GpuCommandHistoryService
 import com.gpudev.toolchain.exec.ReproducibleScript
@@ -39,7 +39,7 @@ class ExportCommandHistoryScriptAction : AnAction(), DumbAware {
         val project = e.project ?: return
         val commands = GpuCommandHistoryService.getInstance(project).snapshot()
         if (commands.isEmpty()) {
-            ProfilerExportFiles.notify(
+            TextExportFiles.notify(
                 project,
                 "No GPU tool commands to export",
                 "Run a GPU tool action first; its command line is then replayable as a script.",
@@ -49,7 +49,7 @@ class ExportCommandHistoryScriptAction : AnAction(), DumbAware {
         }
 
         val profile = GpuToolchain.activeProfile(project)
-        val path = ProfilerExportFiles.choose(
+        val path = TextExportFiles.choose(
             project = project,
             title = "Export GPU Command Replay Script",
             description = "Write the recorded commands for profile '${profile.name}' as a bash script",
@@ -61,11 +61,11 @@ class ExportCommandHistoryScriptAction : AnAction(), DumbAware {
             commands = commands,
             generatedAtMs = System.currentTimeMillis()
         )
-        ProfilerExportFiles.write(
+        TextExportFiles.write(
             project = project,
             path = path,
             content = script,
-            outcome = ProfilerExportFiles.Outcome(
+            outcome = TextExportFiles.Outcome(
                 successTitle = "Exported ${commands.size} command(s) as a replay script",
                 successDetail = "$path — run it with: bash ${path.fileName}",
                 failureTitle = "Could not export the GPU command script"

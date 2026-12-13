@@ -4,8 +4,8 @@
  */
 package com.gpudev.toolchain.diag
 
-import com.gpudev.toolchain.exec.CommandOrigin
-import com.gpudev.toolchain.exec.ExecutedCommandLine
+import com.gpudev.hostkit.remote.CommandOrigin
+import com.gpudev.hostkit.remote.ExecutedCommandLine
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings

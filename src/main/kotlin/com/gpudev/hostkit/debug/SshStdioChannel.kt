@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Alex (github.com/lexasub).
  * Licensed under the Apache License, Version 2.0. See LICENSE for details.
  */
-package com.gpudev.toolchain.debug.dap
+package com.gpudev.hostkit.debug
 
 /**
  * Builds the local `ssh` argv for the DAP stdio channel.
@@ -10,10 +10,10 @@ package com.gpudev.toolchain.debug.dap
  * The DAP channel is a framed stdin/stdout pipe, not an interactive terminal. Allocating a remote
  * pseudo-terminal (`ssh -tt`) makes the remote PTY echo the client's own JSON back on stdout and
  * translate line endings, which corrupts the DAP stream. gdb/MI works without a tty, so the DAP
- * plan passes `-T` and keeps the raw pipe; interactive cuda-gdb sessions keep using their own
+ * plan passes `-T` and keeps the raw pipe; interactive debugger sessions keep using their own
  * `-tt` command builders.
  */
-internal object CudaGdbDapSsh {
+internal object SshStdioChannel {
 
     /** Disable remote PTY allocation for the DAP stdio channel. */
     const val NO_TTY = "-T"

@@ -5,7 +5,7 @@
 package com.gpudev.languages.spirv.disasm
 
 import com.gpudev.languages.spirv.SpirvDisassemblyResult
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.pipeline.DisassemblyTarget
 
 /**

@@ -12,7 +12,7 @@ import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
-import com.gpudev.toolchain.exec.IdentityPathMapper
+import com.gpudev.hostkit.remote.IdentityPathMapper
 
 class ToolchainResolverTest {
 

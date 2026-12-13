@@ -25,7 +25,7 @@ import com.gpudev.toolchain.debug.CudaGdbAttachPreflight
 import com.gpudev.toolchain.debug.CudaGdbLaunchRequest
 import com.gpudev.toolchain.debug.CudaGdbSession
 import com.gpudev.toolchain.debug.CudaGdbStartupPresets
-import com.gpudev.toolchain.exec.ToolInvocation
+import com.gpudev.hostkit.remote.ToolInvocation
 import com.gpudev.toolchain.settings.GpuDevSettings
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainPresentation

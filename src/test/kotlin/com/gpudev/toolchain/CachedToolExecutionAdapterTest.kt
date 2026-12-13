@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import com.gpudev.toolchain.CachedToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolExecutionAdapter
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 
 class CachedToolExecutionAdapterTest {
 

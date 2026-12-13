@@ -8,6 +8,7 @@ import com.gpudev.toolchain.nvcc.CudaKnownLocations
 import com.gpudev.toolchain.nvcc.ProbeParts
 import com.gpudev.toolchain.vulkan.VulkanKnownLocations
 import com.gpudev.toolchain.vulkan.VulkanTool
+import com.gpudev.hostkit.remote.ToolResult
 
 /**
  * Last-resort tool lookup shared by every adapter: CUDA and Vulkan install locations.

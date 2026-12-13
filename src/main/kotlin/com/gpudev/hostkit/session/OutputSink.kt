@@ -2,13 +2,13 @@
  * Copyright (c) 2026 Alex (github.com/lexasub).
  * Licensed under the Apache License, Version 2.0. See LICENSE for details.
  */
-package com.gpudev.profiler.session
+package com.gpudev.hostkit.session
 
 import com.intellij.execution.process.ProcessOutputType
 import com.intellij.openapi.util.Key
 
-/** The two streams the session keeps separately, mirroring [com.gpudev.toolchain.exec.ToolResult]. */
-internal enum class ProfilerSessionStream { STDOUT, STDERR }
+/** The two streams a session keeps separately, mirroring [com.gpudev.hostkit.remote.ToolResult]. */
+internal enum class SessionStream { STDOUT, STDERR }
 
 /**
  * Thread-safe accumulator for the live console stream.
@@ -18,16 +18,16 @@ internal enum class ProfilerSessionStream { STDOUT, STDERR }
  * arrives on the process output-reader thread and is read on the background task thread, so every
  * access is synchronized.
  */
-internal class ProfilerSessionOutputSink {
+internal class SessionOutputSink {
 
     private val stdout = StringBuilder()
     private val stderr = StringBuilder()
 
     @Synchronized
-    fun append(text: String, stream: ProfilerSessionStream) {
+    fun append(text: String, stream: SessionStream) {
         when (stream) {
-            ProfilerSessionStream.STDOUT -> stdout.append(text)
-            ProfilerSessionStream.STDERR -> stderr.append(text)
+            SessionStream.STDOUT -> stdout.append(text)
+            SessionStream.STDERR -> stderr.append(text)
         }
     }
 
@@ -39,8 +39,8 @@ internal class ProfilerSessionOutputSink {
 
     companion object {
         /** ProcessHandler tags ANSI-decorated text with a [ProcessOutputType] key. */
-        fun streamOf(outputType: Key<*>?): ProfilerSessionStream =
-            if (outputType != null && ProcessOutputType.isStderr(outputType)) ProfilerSessionStream.STDERR
-            else ProfilerSessionStream.STDOUT
+        fun streamOf(outputType: Key<*>?): SessionStream =
+            if (outputType != null && ProcessOutputType.isStderr(outputType)) SessionStream.STDERR
+            else SessionStream.STDOUT
     }
 }

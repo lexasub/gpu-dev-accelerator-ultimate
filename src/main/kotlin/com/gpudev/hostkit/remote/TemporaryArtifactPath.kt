@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Alex (github.com/lexasub).
  * Licensed under the Apache License, Version 2.0. See LICENSE for details.
  */
-package com.gpudev.toolchain.exec
+package com.gpudev.hostkit.remote
 
 import java.io.File
 import java.nio.file.Files

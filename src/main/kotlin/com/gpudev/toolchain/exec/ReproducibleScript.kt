@@ -4,8 +4,12 @@
  */
 package com.gpudev.toolchain.exec
 
+import com.gpudev.hostkit.remote.CommandOrigin
+import com.gpudev.hostkit.remote.CommandRedaction
+import com.gpudev.hostkit.remote.EnvironmentVariables
+import com.gpudev.hostkit.remote.ExecutedCommand
 import com.gpudev.toolchain.settings.ToolchainKind
-import com.gpudev.toolchain.ssh.SshCommandLine
+import com.gpudev.hostkit.remote.SshCommandLine
 import java.time.Instant
 
 /**
@@ -35,13 +39,13 @@ internal data class ReproducibleScriptProfile(
 /**
  * Renders the recorded command history as a POSIX `bash` script that replays it.
  *
- * The command text in [ExecutedCommand] is already redacted and already shell-quoted by the
+ * The command text in [com.gpudev.hostkit.remote.ExecutedCommand] is already redacted and already shell-quoted by the
  * adapter that ran it, so rendering mostly prefixes context instead of re-quoting:
  *
- * - [CommandOrigin.LOCAL] lines are emitted verbatim.
- * - [CommandOrigin.PLUGIN_SSH] lines are the complete local `ssh ...` invocation and are emitted
+ * - [com.gpudev.hostkit.remote.CommandOrigin.LOCAL] lines are emitted verbatim.
+ * - [com.gpudev.hostkit.remote.CommandOrigin.PLUGIN_SSH] lines are the complete local `ssh ...` invocation and are emitted
  *   verbatim as well.
- * - [CommandOrigin.CLION_SSH] lines are only the remote shell command (CLion owns the connection
+ * - [com.gpudev.hostkit.remote.CommandOrigin.CLION_SSH] lines are only the remote shell command (CLion owns the connection
  *   and exposes no local ssh line), so they are wrapped as `ssh <user@host> '<remote command>'`
  *   built from the profile. Without a profile host they are emitted as a commented placeholder and
  *   the header warns that they cannot run as-is.
@@ -58,7 +62,7 @@ internal data class ReproducibleScriptProfile(
  *    readers and CI parity. The recorded command lines already carry their own inline assignments,
  *    which therefore take precedence; the renderer never appends a second prefix. Secret-looking
  *    variables are not exported at all, only mentioned by name in a comment.
- * 4. **Redaction** reuses [CommandRedaction]: no secret value can enter the script through the
+ * 4. **Redaction** reuses [com.gpudev.hostkit.remote.CommandRedaction]: no secret value can enter the script through the
  *    profile, and any `***` already present in a recorded line is called out in the header so the
  *    user knows a real credential must be supplied before running.
  * 5. **One line per command**: control characters inside a recorded command (only possible with

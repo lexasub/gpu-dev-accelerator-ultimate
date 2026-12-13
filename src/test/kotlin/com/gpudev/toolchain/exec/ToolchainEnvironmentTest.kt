@@ -4,6 +4,11 @@
  */
 package com.gpudev.toolchain.exec
 
+import com.gpudev.hostkit.remote.CommandOrigin
+import com.gpudev.hostkit.remote.CommandShell
+import com.gpudev.hostkit.remote.EnvironmentVariables
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.ShellCommandLine
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -12,8 +17,10 @@ import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.io.File
 import com.gpudev.toolchain.diag.ToolchainDiagnostics
-import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
-import com.gpudev.toolchain.ssh.SshCommandLine
+import com.gpudev.hostkit.remote.PluginSshSharedFsTransport
+import com.gpudev.hostkit.remote.SshCommandLine
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.toolchain.exec.asRemoteTarget
 
 class ToolchainEnvironmentTest {
 
@@ -109,7 +116,7 @@ class ToolchainEnvironmentTest {
         assertFalse(local.text.contains("hf_123"))
 
         val transport = PluginSshSharedFsTransport(
-            ToolchainRemoteSettings(host = "gpu.example"),
+            ToolchainRemoteSettings(host = "gpu.example").asRemoteTarget(),
             IdentityPathMapper(),
             sshExecutable = "ssh"
         )

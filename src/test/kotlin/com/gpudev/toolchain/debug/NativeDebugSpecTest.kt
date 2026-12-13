@@ -4,9 +4,14 @@
  */
 package com.gpudev.toolchain.debug
 
+import com.gpudev.hostkit.debug.NativeDebugSpec
+import com.gpudev.hostkit.debug.NativeDebuggerKind
 import com.gpudev.toolchain.ResolvedToolchain
-import com.gpudev.toolchain.exec.IdentityPathMapper
-import com.gpudev.toolchain.exec.PrefixPathMapper
+import com.gpudev.toolchain.exec.CLION_INTERACTIVE_REFUSAL
+import com.gpudev.toolchain.exec.asLaunchTarget
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.PathMapper
+import com.gpudev.hostkit.remote.PrefixPathMapper
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.gpudev.toolchain.settings.ToolchainRemoteSettings
@@ -24,7 +29,7 @@ class NativeDebugSpecTest {
 
     private fun pluginSshToolchain(
         host: String = "gpu.example",
-        mapper: com.gpudev.toolchain.exec.PathMapper = IdentityPathMapper()
+        mapper: PathMapper = IdentityPathMapper()
     ): ResolvedToolchain = ResolvedToolchain(
         ToolchainProfile(
             id = "ssh",
@@ -52,7 +57,7 @@ class NativeDebugSpecTest {
             workingDirectory = "/repo/build"
         )
 
-        val result = ready(spec.resolve(localToolchain()))
+        val result = ready(spec.resolve(localToolchain().asLaunchTarget()))
 
         assertEquals(
             listOf("/usr/bin/gdb", "-q", "--args", "/repo/build/vulkan_app", "--frames", "10"),
@@ -72,7 +77,7 @@ class NativeDebugSpecTest {
             programArguments = listOf("--gpu", "amd")
         )
 
-        val result = ready(spec.resolve(localToolchain()))
+        val result = ready(spec.resolve(localToolchain().asLaunchTarget()))
 
         assertEquals(
             listOf("/usr/bin/lldb", "--", "/repo/build/vulkan_app", "--gpu", "amd"),
@@ -85,7 +90,7 @@ class NativeDebugSpecTest {
     fun `missing executable is rejected`() {
         val spec = NativeDebugSpec(kind = NativeDebuggerKind.GDB, debuggerPath = "gdb")
 
-        val result = failure(spec.resolve(localToolchain()))
+        val result = failure(spec.resolve(localToolchain().asLaunchTarget()))
 
         assertTrue(result.message.contains("executable", ignoreCase = true))
     }
@@ -98,9 +103,9 @@ class NativeDebugSpecTest {
         )
         val spec = NativeDebugSpec(executable = "/repo/app", debuggerPath = "gdb")
 
-        val result = failure(spec.resolve(toolchain))
+        val result = failure(spec.resolve(toolchain.asLaunchTarget()))
 
-        assertEquals(NativeDebugSpec.CLION_REMOTE_REFUSAL, result.message)
+        assertEquals(CLION_INTERACTIVE_REFUSAL, result.message)
     }
 
     @Test
@@ -116,7 +121,7 @@ class NativeDebugSpecTest {
             workingDirectory = "/local/build"
         )
 
-        val result = ready(spec.resolve(toolchain))
+        val result = ready(spec.resolve(toolchain.asLaunchTarget()))
 
         assertEquals("gdb: vulkan_app @ gpu.example", result.request.title)
         assertTrue(result.request.header!!.contains("Plugin SSH backend"))
@@ -134,7 +139,7 @@ class NativeDebugSpecTest {
         val toolchain = pluginSshToolchain(host = "")
         val spec = NativeDebugSpec(executable = "/repo/app", debuggerPath = "gdb")
 
-        val result = failure(spec.resolve(toolchain))
+        val result = failure(spec.resolve(toolchain.asLaunchTarget()))
 
         assertTrue(result.message.contains("host", ignoreCase = true))
     }
@@ -144,7 +149,7 @@ class NativeDebugSpecTest {
         val toolchain = pluginSshToolchain(mapper = PrefixPathMapper("/local", "/remote"))
         val spec = NativeDebugSpec(executable = "/elsewhere/app", debuggerPath = "gdb")
 
-        val result = failure(spec.resolve(toolchain))
+        val result = failure(spec.resolve(toolchain.asLaunchTarget()))
 
         assertTrue(result.message.contains("No shared-filesystem path mapping"))
         assertTrue(result.message.contains("/elsewhere/app"))

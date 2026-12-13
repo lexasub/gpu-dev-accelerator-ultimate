@@ -4,21 +4,19 @@
  */
 package com.gpudev.profiler.session
 
-import com.gpudev.toolchain.exec.ToolArtifact
-import com.gpudev.toolchain.exec.ToolArtifactKind
-import com.gpudev.toolchain.exec.ToolInvocation
+import com.gpudev.hostkit.remote.ToolArtifact
+import com.gpudev.hostkit.remote.ToolArtifactKind
+import com.gpudev.hostkit.profile.RunOutputLayout
+import com.gpudev.hostkit.remote.ToolInvocation
 import com.intellij.util.execution.ParametersListUtil
 import java.io.File
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 /** Output layout below the project root: `<project>/.gpudev/profiler/<timestamp>-<tool>/`. */
 object ProfilerSessionLayout {
     const val RELATIVE_ROOT = ".gpudev/profiler"
 
-    private val TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
-
-    fun timestamp(now: LocalDateTime): String = now.format(TIMESTAMP_FORMAT)
+    fun timestamp(now: LocalDateTime): String = RunOutputLayout.timestamp(now)
 
     fun outputDirectory(projectRoot: File, tool: ProfilerSessionTool, timestamp: String): File =
         File(projectRoot, "$RELATIVE_ROOT/$timestamp-${tool.id}")
@@ -27,16 +25,8 @@ object ProfilerSessionLayout {
      * Adds a numeric suffix when two runs start within the same second (the timestamp format is
      * second-resolution). Never returns a path that [exists] reports as taken.
      */
-    fun uniqueOutputDirectory(base: File, exists: (File) -> Boolean = File::exists): File {
-        if (!exists(base)) return base
-        val parent = base.parentFile ?: return base
-        var suffix = 2
-        while (true) {
-            val candidate = File(parent, "${base.name}-$suffix")
-            if (!exists(candidate)) return candidate
-            suffix++
-        }
-    }
+    fun uniqueOutputDirectory(base: File, exists: (File) -> Boolean = File::exists): File =
+        RunOutputLayout.uniqueDirectory(base, exists)
 }
 
 /**

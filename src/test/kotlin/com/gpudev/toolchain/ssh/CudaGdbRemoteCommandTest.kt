@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import com.gpudev.toolchain.exec.IdentityPathMapper
-import com.gpudev.toolchain.exec.PathMapper
-import com.gpudev.toolchain.exec.PrefixPathMapper
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.PathMapper
+import com.gpudev.hostkit.remote.PrefixPathMapper
 
 class CudaGdbRemoteCommandTest {
 

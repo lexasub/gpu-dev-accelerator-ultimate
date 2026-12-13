@@ -4,6 +4,8 @@
  */
 package com.gpudev.toolchain.exec
 
+import com.gpudev.hostkit.remote.CommandHistory
+import com.gpudev.hostkit.remote.ExecutedCommand
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
@@ -14,7 +16,7 @@ import com.intellij.openapi.project.Project
  * It is the single source for "Copy Command" and for a future recent-commands UI. Entries are
  * already redacted by [ExecutedCommandReporter], so holding them in memory does not keep secrets
  * around for longer than the console does. The ring is bounded by
- * [CommandHistory.DEFAULT_LIMIT] and safe to write from pooled execution threads.
+ * [com.gpudev.hostkit.remote.CommandHistory.DEFAULT_LIMIT] and safe to write from pooled execution threads.
  */
 @Service(Service.Level.PROJECT)
 class GpuCommandHistoryService(@Suppress("UNUSED_PARAMETER") project: Project) : Disposable {

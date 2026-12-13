@@ -10,9 +10,9 @@ import com.gpudev.toolchain.settings.ProjectGpuDevSettings
 import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.intellij.openapi.project.Project
-import com.gpudev.toolchain.exec.IdentityPathMapper
-import com.gpudev.toolchain.exec.PathMapper
-import com.gpudev.toolchain.exec.PrefixPathMapper
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.PathMapper
+import com.gpudev.hostkit.remote.PrefixPathMapper
 
 /**
  * A profile paired with the concrete path translation it implies.

@@ -18,9 +18,9 @@ import com.gpudev.toolchain.diag.ToolFamily
 import com.gpudev.toolchain.diag.ToolRequirement
 import com.gpudev.toolchain.diag.GpuDevice
 import com.gpudev.toolchain.GpuToolchain
-import com.gpudev.toolchain.exec.ToolInvocation
+import com.gpudev.hostkit.remote.ToolInvocation
 import com.gpudev.toolchain.diag.ToolProbe
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.diag.ToolchainDiagnostics
 import com.gpudev.toolchain.ToolchainResolver
 import com.gpudev.toolchain.nvcc.CudaTool

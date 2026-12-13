@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Alex (github.com/lexasub).
  * Licensed under the Apache License, Version 2.0. See LICENSE for details.
  */
-package com.gpudev.toolchain.exec
+package com.gpudev.hostkit.remote
 
 /** One validated `KEY=value` entry from a toolchain profile's environment list. */
 internal data class EnvironmentVariable(val name: String, val value: String) {

@@ -6,12 +6,12 @@ package com.gpudev.vulkan.debug
 
 import com.gpudev.toolchain.ToolchainResolver
 import com.gpudev.toolchain.debug.CudaGdbSession
-import com.gpudev.toolchain.debug.NativeDebugSpec
-import com.gpudev.toolchain.debug.NativeDebuggerKind
-import com.gpudev.toolchain.debug.NativeDebuggerResolver
+import com.gpudev.toolchain.exec.asLaunchTarget
+import com.gpudev.hostkit.debug.NativeDebugSpec
+import com.gpudev.hostkit.debug.NativeDebuggerKind
 import com.gpudev.ui.console.GpuConsoleService
-import com.gpudev.vulkan.run.ExternalCommandForm
-import com.gpudev.vulkan.run.ExternalCommandMemory
+import com.gpudev.hostkit.ui.ExternalCommandForm
+import com.gpudev.hostkit.ui.ExternalCommandMemory
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
@@ -45,7 +45,7 @@ class VulkanDebugAction : AnAction() {
         dialog.save()
 
         val resolved = ToolchainResolver.resolve(project)
-        when (val resolution = spec.resolve(resolved)) {
+        when (val resolution = spec.resolve(resolved.asLaunchTarget())) {
             is NativeDebugSpec.Resolution.Failure -> {
                 Messages.showErrorDialog(project, resolution.message, "Debug Vulkan Application")
             }

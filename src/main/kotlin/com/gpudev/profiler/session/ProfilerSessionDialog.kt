@@ -5,8 +5,8 @@
 package com.gpudev.profiler.session
 
 import com.gpudev.toolchain.GpuToolchain
-import com.gpudev.vulkan.run.ExternalCommandForm
-import com.gpudev.vulkan.run.ExternalCommandMemory
+import com.gpudev.hostkit.ui.ExternalCommandForm
+import com.gpudev.hostkit.ui.ExternalCommandMemory
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.DialogWrapper

@@ -3,10 +3,10 @@ package com.gpudev.profiler.core
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.gpudev.toolchain.GpuToolchain
-import com.gpudev.toolchain.exec.ToolArtifact
-import com.gpudev.toolchain.exec.ToolArtifactKind
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolArtifact
+import com.gpudev.hostkit.remote.ToolArtifactKind
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 import java.io.Closeable
 import java.io.File
 import java.nio.file.Files

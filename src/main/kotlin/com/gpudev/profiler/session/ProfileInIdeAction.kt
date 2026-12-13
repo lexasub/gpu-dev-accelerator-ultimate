@@ -8,8 +8,8 @@ import com.gpudev.profiler.ui.NcuImportRequest
 import com.gpudev.profiler.ui.ProfilerUiService
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.actions.GpuActionPresentation
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.ui.console.GpuConsoleService
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType

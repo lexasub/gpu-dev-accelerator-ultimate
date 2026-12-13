@@ -5,7 +5,7 @@
 package com.gpudev.toolchain.debug.xdebugger
 
 import com.gpudev.toolchain.debug.CudaGdbLaunchRequest
-import com.gpudev.toolchain.exec.PathMapper
+import com.gpudev.hostkit.remote.PathMapper
 import java.io.File
 
 /** A cuda-gdb invocation rewritten for GDB/MI, or the reason it cannot be rewritten. */

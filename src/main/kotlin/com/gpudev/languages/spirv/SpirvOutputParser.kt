@@ -16,7 +16,7 @@ internal data class SpirvDiagnostic(
 
     /**
      * The clickable console shape: `file:line: error: message`, or the bare message when the tool
-     * reported no source position. [com.gpudev.ui.console.GpuSourceLineFilter] makes the prefix a
+     * reported no source position. [com.gpudev.hostkit.ui.SourceLineFilter] makes the prefix a
      * link to the shader.
      */
     fun display(): String {

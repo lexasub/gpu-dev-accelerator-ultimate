@@ -14,7 +14,7 @@ import com.gpudev.profiler.core.NcuReportPage
 import com.gpudev.profiler.core.ProfilerMetric
 import com.gpudev.profiler.core.ProfilerReportExecutor
 import com.gpudev.profiler.core.NsysReportExport
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.profiler.nsys.NsysTableCatalog
 import com.gpudev.profiler.nsys.NsysTableCoverage
 import com.gpudev.profiler.nsys.NsysTableMapping

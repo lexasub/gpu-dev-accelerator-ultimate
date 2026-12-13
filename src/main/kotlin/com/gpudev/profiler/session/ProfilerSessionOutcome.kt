@@ -4,7 +4,7 @@
  */
 package com.gpudev.profiler.session
 
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
 import java.io.File
 
 /** Result of one profiler session after checking that there is a report worth importing. */

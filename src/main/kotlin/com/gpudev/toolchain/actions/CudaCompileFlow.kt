@@ -8,10 +8,10 @@ import com.gpudev.gpu.analysis.PtxasResourceUsage
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.toolchain.exec.NvccOutputParser
 import com.gpudev.toolchain.exec.PtxasUsageCapture
-import com.gpudev.toolchain.exec.ToolArtifact
-import com.gpudev.toolchain.exec.ToolArtifactKind
-import com.gpudev.toolchain.exec.ToolInvocation
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolArtifact
+import com.gpudev.hostkit.remote.ToolArtifactKind
+import com.gpudev.hostkit.remote.ToolInvocation
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.toolchain.nvcc.NvccCommandBuilder
 import com.gpudev.toolchain.nvcc.NvccCommandOptions
 import com.gpudev.toolchain.settings.ToolchainProfile

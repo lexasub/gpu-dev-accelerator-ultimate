@@ -4,9 +4,11 @@
  */
 package com.gpudev.toolchain.exec
 
+import com.gpudev.hostkit.remote.ExecutedCommand
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.gpudev.ui.console.GpuConsoleService
+import com.gpudev.hostkit.remote.ToolResult
 
 /**
  * Records every finished tool command in [GpuCommandHistoryService] and echoes it into the GPU Dev

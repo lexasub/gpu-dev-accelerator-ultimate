@@ -1,4 +1,4 @@
-package com.gpudev.profiler.ui
+package com.gpudev.hostkit.ui
 
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
@@ -18,7 +18,7 @@ import java.nio.file.Path
  * Rendering stays in the pure `profiler.core` serializers; this object only touches IDE APIs, so
  * every export entry point behaves identically instead of re-implementing the flow.
  */
-internal object ProfilerExportFiles {
+internal object TextExportFiles {
 
     /** Titles of the two notifications a save can produce. */
     data class Outcome(val successTitle: String, val successDetail: String, val failureTitle: String)

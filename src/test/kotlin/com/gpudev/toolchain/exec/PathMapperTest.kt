@@ -13,7 +13,8 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import com.gpudev.toolchain.ToolchainResolver
-import com.gpudev.toolchain.exec.IdentityPathMapper
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.PrefixPathMapper
 
 class PathMapperTest {
 

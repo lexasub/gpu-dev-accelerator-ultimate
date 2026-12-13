@@ -4,7 +4,7 @@
  */
 package com.gpudev.vulkan.debug
 
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
 import com.gpudev.vulkan.renderdoc.RenderDocCaptureOutcome
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

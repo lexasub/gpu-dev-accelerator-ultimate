@@ -8,7 +8,9 @@ import com.gpudev.toolchain.settings.ToolchainRemoteSettings
 import com.gpudev.toolchain.debug.CudaGdbAttachCommand
 import com.gpudev.toolchain.debug.CudaGdbCommandBuilder
 import com.gpudev.toolchain.debug.CudaGdbStartupPresets
-import com.gpudev.toolchain.exec.PathMapper
+import com.gpudev.hostkit.remote.PathMapper
+import com.gpudev.hostkit.remote.SshCommandLine
+import com.gpudev.toolchain.exec.asRemoteTarget
 
 /**
  * Builds the local `ssh` invocation that runs an interactive cuda-gdb on the plugin SSH host.
@@ -136,7 +138,7 @@ internal object CudaGdbRemoteCommand {
     ): Plan {
         val remoteCommand = SshCommandLine.remoteCommand(tokens, effectiveDirectory)
         val connection = try {
-            SshCommandLine.connectionArgs(remote, sshExecutable)
+            SshCommandLine.connectionArgs(remote.asRemoteTarget(), sshExecutable)
         } catch (e: IllegalArgumentException) {
             return Plan.Failure(e.message ?: "Invalid SSH settings in the toolchain profile")
         }

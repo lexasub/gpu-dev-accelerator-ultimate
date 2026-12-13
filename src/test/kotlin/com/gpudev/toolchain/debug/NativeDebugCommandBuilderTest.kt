@@ -4,6 +4,8 @@
  */
 package com.gpudev.toolchain.debug
 
+import com.gpudev.hostkit.debug.NativeDebugCommandBuilder
+import com.gpudev.hostkit.debug.NativeDebuggerKind
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

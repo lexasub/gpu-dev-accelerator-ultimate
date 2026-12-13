@@ -4,6 +4,9 @@
  */
 package com.gpudev.toolchain.exec
 
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.PrefixPathMapper
+import com.gpudev.hostkit.remote.TemporaryArtifactPath
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue

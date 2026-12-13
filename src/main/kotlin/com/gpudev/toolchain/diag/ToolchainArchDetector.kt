@@ -8,15 +8,17 @@ import com.gpudev.toolchain.settings.ToolchainKind
 import com.gpudev.toolchain.settings.ToolchainProfile
 import com.intellij.openapi.project.Project
 import com.gpudev.toolchain.ToolchainResolver
-import com.gpudev.toolchain.diag.ToolchainArchDetection
 import com.gpudev.toolchain.exec.LocalToolExecutionAdapter
+import com.gpudev.toolchain.exec.asRemoteTarget
+import com.gpudev.toolchain.exec.asRemoteToolTransport
+import com.gpudev.toolchain.exec.asToolExecutionAdapter
 import com.gpudev.toolchain.exec.RemoteToolExecutionAdapter
 import com.gpudev.toolchain.exec.ToolExecutionAdapter
-import com.gpudev.toolchain.exec.ToolInvocation
+import com.gpudev.hostkit.remote.ToolInvocation
 import com.gpudev.toolchain.nvcc.CudaTool
 import com.gpudev.toolchain.nvcc.CudaToolResolver
-import com.gpudev.toolchain.ssh.ClionRemoteToolchain
-import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
+import com.gpudev.hostkit.remote.ClionRemoteToolchain
+import com.gpudev.hostkit.remote.PluginSshSharedFsTransport
 
 /** Outcome of probing one edited toolchain profile for its GPU compute capability. */
 internal sealed interface ArchDetectionOutcome {
@@ -57,7 +59,8 @@ internal object ToolchainArchDetector {
             )
         }
         val mapper = ToolchainResolver.mapperFor(profile, project?.basePath)
-        val adapter = RemoteToolExecutionAdapter(PluginSshSharedFsTransport(profile.remote, mapper))
+        val transport = PluginSshSharedFsTransport(profile.remote.asRemoteTarget(), mapper)
+        val adapter = RemoteToolExecutionAdapter(transport.asRemoteToolTransport())
         return detectWith(adapter, profile, "on $host")
     }
 
@@ -68,7 +71,7 @@ internal object ToolchainArchDetector {
                     "select this profile for an open project first."
             )
         }
-        val adapter = ClionRemoteToolchain.current(project)
+        val adapter = ClionRemoteToolchain.current(project)?.asToolExecutionAdapter()
             ?: return ArchDetectionOutcome.Failed(
                 "The CLion default SSH toolchain is not available; detection needs a CLion SSH toolchain."
             )

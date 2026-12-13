@@ -5,7 +5,7 @@
 package com.gpudev.vulkan.validation
 
 import com.gpudev.vulkan.run.ConsoleOutput
-import com.gpudev.vulkan.run.ExternalCommand
+import com.gpudev.hostkit.ui.ExternalCommand
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue

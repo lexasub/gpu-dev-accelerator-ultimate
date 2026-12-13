@@ -3,7 +3,7 @@ package com.gpudev.profiler.import
 import com.gpudev.profiler.core.NcuReportPage
 import com.gpudev.profiler.core.NsysReportExport
 import com.gpudev.profiler.core.TemporaryProfilerReportFile
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue

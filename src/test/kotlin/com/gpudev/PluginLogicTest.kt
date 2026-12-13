@@ -15,7 +15,7 @@ import com.gpudev.languages.metal.MetalTokenTypes
 import com.gpudev.languages.opencl.OpenCLSyntaxHighlighter
 import com.gpudev.languages.opencl.OpenCLTokenTypes
 import com.gpudev.toolchain.settings.GpuDevSettings
-import com.gpudev.toolchain.exec.ToolResult
+import com.gpudev.hostkit.remote.ToolResult
 import com.intellij.openapi.util.TextRange
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

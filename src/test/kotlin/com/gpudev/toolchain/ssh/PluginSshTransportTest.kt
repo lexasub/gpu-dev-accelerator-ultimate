@@ -11,9 +11,11 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import com.gpudev.toolchain.exec.IdentityPathMapper
-import com.gpudev.toolchain.exec.PrefixPathMapper
-import com.gpudev.toolchain.ssh.PluginSshSharedFsTransport
+import com.gpudev.hostkit.remote.IdentityPathMapper
+import com.gpudev.hostkit.remote.PluginSshSharedFsTransport
+import com.gpudev.hostkit.remote.PrefixPathMapper
+import com.gpudev.hostkit.remote.SshCommandLine
+import com.gpudev.toolchain.exec.asRemoteTarget
 
 class PluginSshTransportTest {
 
@@ -81,13 +83,13 @@ class PluginSshTransportTest {
                 "-o", "ProxyCommand=ssh jump nc %h %p",
                 "alice@gpu.example"
             ),
-            SshCommandLine.connectionArgs(remote, "/usr/bin/ssh")
+            SshCommandLine.connectionArgs(remote.asRemoteTarget(), "/usr/bin/ssh")
         )
     }
 
     @Test
     fun `omits the user prefix when no user is configured`() {
-        val args = SshCommandLine.connectionArgs(ToolchainRemoteSettings(host = "gpu.example"), "ssh")
+        val args = SshCommandLine.connectionArgs(ToolchainRemoteSettings(host = "gpu.example").asRemoteTarget(), "ssh")
 
         assertEquals(listOf("ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-p", "22", "gpu.example"), args)
     }
@@ -95,7 +97,7 @@ class PluginSshTransportTest {
     @Test
     fun `rejects an invalid port and unbalanced quoting`() {
         assertThrows(IllegalArgumentException::class.java) {
-            SshCommandLine.connectionArgs(ToolchainRemoteSettings(host = "h", port = 0), "ssh")
+            SshCommandLine.connectionArgs(ToolchainRemoteSettings(host = "h", port = 0).asRemoteTarget(), "ssh")
         }
         assertThrows(IllegalArgumentException::class.java) {
             SshCommandLine.splitOptions("-o 'unterminated")
@@ -105,7 +107,7 @@ class PluginSshTransportTest {
     @Test
     fun `transport maps both directions through the shared-filesystem mapper`() {
         val transport = PluginSshSharedFsTransport(
-            ToolchainRemoteSettings(host = "gpu.example"),
+            ToolchainRemoteSettings(host = "gpu.example").asRemoteTarget(),
             PrefixPathMapper("/local/workspace", "/remote/workspace")
         )
 
@@ -120,7 +122,7 @@ class PluginSshTransportTest {
 
     @Test
     fun `transport reports a missing host instead of spawning ssh`() {
-        val transport = PluginSshSharedFsTransport(ToolchainRemoteSettings(), IdentityPathMapper())
+        val transport = PluginSshSharedFsTransport(ToolchainRemoteSettings().asRemoteTarget(), IdentityPathMapper())
 
         val result = transport.run(listOf("true"), null, 1_000)
 
