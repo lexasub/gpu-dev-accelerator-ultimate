@@ -4,13 +4,11 @@ import com.intellij.ui.JBColor
 import com.gpudev.profiler.model.NcuComparisonResult
 import com.gpudev.profiler.model.NcuDeltaVerdict
 import com.gpudev.profiler.model.NcuMetricDelta
-import com.gpudev.profiler.model.label
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
 import java.awt.FlowLayout
 import java.awt.Font
-import java.util.Locale
 import javax.swing.BorderFactory
 import javax.swing.JButton
 import javax.swing.JLabel
@@ -32,7 +30,7 @@ import javax.swing.table.DefaultTableCellRenderer
 internal class NcuComparisonPanel(
     private val onExport: (NcuComparisonResult) -> Unit = {}
 ) : JPanel(BorderLayout()) {
-    private val summary = JLabel("Import an NCU report, then compare it against a second run.")
+    private val summary = JLabel(NcuDeltaProjection.PLACEHOLDER)
     private val exportButton = JButton("Export…").apply {
         toolTipText = "Write the A/B comparison table to a CSV or Markdown file."
         isEnabled = false
@@ -61,27 +59,13 @@ internal class NcuComparisonPanel(
 
     fun showComparison(result: NcuComparisonResult?) {
         lastResult = result
-        rows = result?.sortedByImpact.orEmpty()
-        topRegressions = rows.filter { it.verdict == NcuDeltaVerdict.REGRESSION }.take(TOP_ROWS).toSet()
-        topImprovements = rows.filter { it.verdict == NcuDeltaVerdict.IMPROVEMENT }.take(TOP_ROWS).toSet()
+        rows = NcuDeltaProjection.rows(result)
+        topRegressions = NcuDeltaProjection.topRegressions(rows)
+        topImprovements = NcuDeltaProjection.topImprovements(rows)
         exportButton.isEnabled = result != null && result.deltas.isNotEmpty()
-        summary.text = when {
-            result == null -> "Import an NCU report, then compare it against a second run."
-            result.deltas.isEmpty() -> "Both reports contain no kernel metrics to compare."
-            else -> buildSummary(result)
-        }
+        summary.text = NcuDeltaProjection.summaryText(result)
         table.model = DeltaTableModel(rows)
         table.columnModel.getColumn(1).preferredWidth = 260
-    }
-
-    private fun buildSummary(result: NcuComparisonResult): String = buildString {
-        result.baselineLabel?.let { append("A: ").append(it).append(" · ") }
-        result.candidateLabel?.let { append("B: ").append(it).append(" · ") }
-        append(result.summaryLine())
-        result.regressions.maxByOrNull(NcuMetricDelta::impact)?.let { worst ->
-            append(" · worst: ").append(worst.key.kernelLabel).append(" / ").append(worst.key.metricName)
-            append(' ').append(formatPercent(worst.relativeDelta))
-        }
     }
 
     private data class Column(val title: String, val numeric: Boolean)
@@ -102,7 +86,7 @@ internal class NcuComparisonPanel(
                 3 -> delta.candidateValue ?: Double.NaN
                 4 -> delta.absoluteDelta ?: Double.NaN
                 5 -> delta.relativeDelta?.times(100) ?: Double.NaN
-                else -> verdictLabel(delta.verdict)
+                else -> NcuDeltaProjection.verdictLabel(delta.verdict)
             }
         }
     }
@@ -131,10 +115,10 @@ internal class NcuComparisonPanel(
         }
 
         private fun cellText(column: Int, value: Any?, delta: NcuMetricDelta?): String = when (column) {
-            2, 3 -> formatNumber(value as? Double)
-            4 -> formatSigned(value as? Double)
-            5 -> formatPercentFromCell(value as? Double)
-            6 -> delta?.let { verdictLabel(it.verdict) }.orEmpty()
+            2, 3 -> NcuDeltaProjection.formatNumber(value as? Double)
+            4 -> NcuDeltaProjection.formatSigned(value as? Double)
+            5 -> NcuDeltaProjection.formatPercentFromCell(value as? Double)
+            6 -> delta?.let { NcuDeltaProjection.verdictLabel(it.verdict) }.orEmpty()
             else -> value?.toString().orEmpty()
         }
 
@@ -148,7 +132,6 @@ internal class NcuComparisonPanel(
     }
 
     private companion object {
-        const val TOP_ROWS = 3
         val COLUMNS = listOf(
             Column("Kernel", numeric = false),
             Column("Metric", numeric = false),
@@ -161,19 +144,5 @@ internal class NcuComparisonPanel(
         val REGRESSION_BACKGROUND = JBColor(Color(0xFDE7E7), Color(0x4A2A2A))
         val IMPROVEMENT_BACKGROUND = JBColor(Color(0xE6F4E6), Color(0x243A24))
         val MISSING_BACKGROUND = JBColor(Color(0xF2F2F2), Color(0x333333))
-
-        fun verdictLabel(verdict: NcuDeltaVerdict): String = verdict.label
-
-        fun formatNumber(value: Double?): String =
-            if (value == null || value.isNaN()) "—" else String.format(Locale.ROOT, "%.4g", value)
-
-        fun formatSigned(value: Double?): String =
-            if (value == null || value.isNaN()) "—" else String.format(Locale.ROOT, "%+.4g", value)
-
-        fun formatPercentFromCell(value: Double?): String =
-            if (value == null || value.isNaN()) "—" else String.format(Locale.ROOT, "%+.1f%%", value)
-
-        fun formatPercent(value: Double?): String =
-            if (value == null) "—" else String.format(Locale.ROOT, "%+.1f%%", value * 100)
     }
 }
