@@ -70,8 +70,9 @@ Attach no longer requires a manually typed PID:
   --format=csv,noheader` merged with `ps -eo pid,comm,args`. The search field matches PID, name and
   command line, *GPU processes only* narrows the list, and **Copy DAP Attach JSON** copies
   `{"pid":N}` for the DAP configuration below.
-- **LSP4IJ / CLion DAP profile**: put `{"pid":N}` in the attach configuration (or use
-  `"processId"`); the picker's copy action produces exactly that object.
+- **LSP4IJ DAP configuration**: put `{"pid":N}` in the attach configuration (or use
+  `"processId"`); the picker's copy action produces exactly that object. CLion's built-in DAP
+  client is not verified and is not claimed as a supported path.
 
 Discovery starts processes, so it runs in a background task, never on the EDT. Local toolchains run
 both commands locally; plugin SSH toolchains run the same read-only commands over BatchMode SSH. If
@@ -148,6 +149,8 @@ The adapter reads exactly these camelCase keys from the DAP `launch`/`attach` ar
 | `program` | string | req | no | Absolute path to the CUDA executable to debug. |
 | `args` | string[] | opt | no | Program arguments. On the shared-FS plan only absolute path-like values are mapped. |
 | `cwd` | string | opt | no | Working directory for the inferior. |
+| `workingDirectory` | string | opt | no | Alias for `cwd`; used only when `cwd` is absent. |
+| `setupCommands` | string[] \| {text}[] | opt | no | gdb console commands executed after the program is loaded and before `run`. |
 | `env` | object (string->string) | opt | no | Environment variables for the inferior. |
 | `stopOnEntry` | boolean | opt | no | Stop at entry/main before user continues (default: false). |
 | `pid` | number | no | req | Process ID to attach to. |
@@ -160,8 +163,8 @@ Notes:
 - `launch` requires `program`; `attach` requires `pid`/`processId` > 0.
 - In LSP4IJ, `program` and `cwd` may also come from the run configuration's file/working-directory
   fields. A `program`/`cwd` key in the launch JSON wins over those fields.
-- `setupCommands` is not supported: there is no key with that name, and unknown keys are ignored by
-  the adapter. Put extra gdb setup in the toolchain/terminal path instead.
+- `setupCommands` entries are sent to gdb as console commands (plain strings or objects with a
+  `text` field). Unknown keys are ignored by the adapter.
 - `exceptionFilters` accepts the filter ids below (comma/space separated string or array). Users who
   cannot configure exception filters in the IDE UI can put them in the DAP launch configuration JSON.
 
