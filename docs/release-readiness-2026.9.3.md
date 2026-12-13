@@ -385,3 +385,10 @@ attach mode (`eedea6e`), and the DAP Python CI gate (`4b569e0`, `13841bc`).
 acceptance gate for the DAP/focus features; `j5c` and `mwb` need AMD/Intel hardware; `0du` tracks
 unverified remote streaming/attach. `1mn` was not released: the version stays `2026.9.2` until the
 moderation state of that upload is known. Nothing in this update authorises a tag or upload.
+
+**Later run (same day).** `49141599325` on `3abe1e6` is also green with the expanded suite:
+**1028 tests**, 0 failures/errors/skips, detekt 0, `verifyPlugin` IC+CL 2025.3, DAP Python job
+**44/44** self-checks plus the gdb disconnect smoke, and the new `Clean Up Profiling Runs…` action
+resolving from `plugin.xml`. Real hardware QA now covers `cuda-gdb` 12.9 on an RTX 3060 (MI
+transcript and 36/36 DAP checks, `docs/qa/cuda-gdb-real-2026-12-13.md`); the GUI matrix remains
+`azx`, so `1mn` stays blocked.
