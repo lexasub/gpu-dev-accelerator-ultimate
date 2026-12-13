@@ -68,11 +68,18 @@ update.
   session.
 - Switch cuda-gdb focus from the tree and run step/continue/interrupt against the same session.
   Plain `gdb` degrades to a stack-only tree.
+- The tool window has a **Configuration:** picker listing every `CUDA GDB` run configuration, with
+  **New…** (opens Run | Edit Configurations on a fresh configuration) and **Edit…**. Start errors
+  are reported in the status line, and pressing Start without a configuration opens the creation
+  dialog instead of doing nothing.
 
 #### Profile from IDE
 
 - Run Nsight Compute (metric set) or Nsight Systems (trace domains) on an executable from a
-  dialog, with arguments and working directory.
+  dialog, with arguments and working directory. The dialog states that **Executable** is the
+  program to profile, not `ncu`/`nsys`.
+- The **GPU Profiler** tool window has **Profile from IDE…**, **Import NCU…** and **Import NSYS…**
+  buttons, so a session can be started without hunting through the menu.
 - Local runs stream stdout/stderr into a Run tab with a working **Stop** button.
 - Attach-to-PID is offered only where the installed CLI documents it: `ncu --mode=attach` is
   verified; Nsight Systems 2026.3 has no CLI attach and the dialog says so before running.
@@ -178,7 +185,7 @@ update.
 > one-block-per-release style used by the existing entries.
 
 ```html
-<h3>2026.9.3</h3><ul><li><b>cuda-gdb debugging over DAP</b> — launch or attach by PID with a GPU process picker, conditional/hit-count/log breakpoints, stepping, threads, stack, expandable variables with <code>setVariable</code>, evaluate, <code>readMemory</code>, <code>disassemble</code>, CUDA/host exception filters and terminate. Shared-filesystem SSH runs the adapter and <code>cuda-gdb</code> on the remote host; CLion SSH without a shared filesystem is refused with an explanation. Requires the optional LSP4IJ plugin in IntelliJ IDEA/OpenIDE.</li><li><b>GPU CUDA Debug</b> — native <code>cuda-gdb --interpreter=mi2</code> tool window with a kernel to block to warp to lane focus tree, stack frames and expandable variables, focus switching and step/continue/interrupt.</li><li><b>Profile from IDE</b> — run Nsight Compute or Nsight Systems from a dialog with arguments and working directory; local runs stream into a Run tab with Stop, each run writes its own <code>.gpudev/profiler/</code> directory and the report is imported automatically. <b>Tools | Clean Up Profiling Runs…</b> removes old runs only after a confirmed, symlink-safe selection.</li><li><b>Vulkan debugger providers</b> — vendor-neutral <code>vulkanDebuggerProvider</code> extension point with a bundled RenderDoc adapter; validation-layer path, report flags and message-id filter are configurable per profile.</li><li><b>Unified GPU actions</b> — one compile/disassemble action for CUDA, SPIR-V and ISA, a shared tool/artifact capability model with flavor-aware UI, and a SPIR-V ISA disassembly extension point with NVIDIA and AMD slots.</li><li><b>Platform</b> — minimum IDE is now 2025.3 (build 253) on Java 21. Users on 2023.2–2025.2 stay on 2026.9.2 and receive no further updates.</li></ul>
+<h3>2026.9.3</h3><ul><li><b>cuda-gdb debugging over DAP</b> — launch or attach by PID with a GPU process picker, conditional/hit-count/log breakpoints, stepping, threads, stack, expandable variables with <code>setVariable</code>, evaluate, <code>readMemory</code>, <code>disassemble</code>, CUDA/host exception filters and terminate. Shared-filesystem SSH runs the adapter and <code>cuda-gdb</code> on the remote host; CLion SSH without a shared filesystem is refused with an explanation. Requires the optional LSP4IJ plugin in IntelliJ IDEA/OpenIDE.</li><li><b>GPU CUDA Debug</b> — native <code>cuda-gdb --interpreter=mi2</code> tool window with a kernel to block to warp to lane focus tree, stack frames and expandable variables, focus switching and step/continue/interrupt, plus a configuration picker with New…/Edit… and Start errors in the status line.</li><li><b>Profile from IDE</b> — run Nsight Compute or Nsight Systems from a dialog with arguments and working directory, launched from a <b>Profile from IDE…</b> button in the GPU Profiler tool window; local runs stream into a Run tab with Stop, each run writes its own <code>.gpudev/profiler/</code> directory and the report is imported automatically. <b>Tools | Clean Up Profiling Runs…</b> removes old runs only after a confirmed, symlink-safe selection.</li><li><b>Vulkan debugger providers</b> — vendor-neutral <code>vulkanDebuggerProvider</code> extension point with a bundled RenderDoc adapter; validation-layer path, report flags and message-id filter are configurable per profile.</li><li><b>Unified GPU actions</b> — one compile/disassemble action for CUDA, SPIR-V and ISA, a shared tool/artifact capability model with flavor-aware UI, and a SPIR-V ISA disassembly extension point with NVIDIA and AMD slots.</li><li><b>Platform</b> — minimum IDE is now 2025.3 (build 253) on Java 21. Users on 2023.2–2025.2 stay on 2026.9.2 and receive no further updates.</li></ul>
 ```
 
 Notes for the release commit:
