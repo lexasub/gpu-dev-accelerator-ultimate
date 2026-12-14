@@ -144,6 +144,162 @@ class NsysTransportBridgeTest {
         assertEquals(listOf(1_000_000L..1_999_999L), summary.busyRangesNs)
     }
 
+    @Test
+    fun `zero and negative duration events are ignored including extreme bounds`() {
+        val report = report(
+            events = listOf(
+                event("zero", NsysEventKind.KERNEL, startNs = 100L, endNs = 100L),
+                event("negative", NsysEventKind.MEMCPY, startNs = 200L, endNs = 100L),
+                event("max-to-min", NsysEventKind.GPU_WORK, startNs = Long.MAX_VALUE, endNs = Long.MIN_VALUE),
+                event("to-min", NsysEventKind.GPU_WORK, startNs = 0L, endNs = Long.MIN_VALUE),
+                event("max-zero", NsysEventKind.KERNEL, startNs = Long.MAX_VALUE, endNs = Long.MAX_VALUE)
+            )
+        )
+
+        val summary = NsysTransportBridge.summarize(report)
+
+        assertNull(summary.windowNs)
+        assertTrue(summary.busyRangesNs.isEmpty())
+        assertTrue(summary.gapRangesNs.isEmpty())
+        assertEquals(0.0, summary.gpuBusyMs, 0.0)
+        assertEquals(0.0, summary.gpuGapMs, 0.0)
+        assertEquals(0.0, summary.bubbleRatio, 0.0)
+    }
+
+    @Test
+    fun `negative duration events next to valid work are ignored`() {
+        val report = report(
+            events = listOf(
+                event("negative", NsysEventKind.KERNEL, startNs = 100L, endNs = 0L),
+                event("valid", NsysEventKind.KERNEL, startNs = 0L, endNs = 10L)
+            )
+        )
+
+        val summary = NsysTransportBridge.summarize(report)
+
+        assertEquals(0L..9L, summary.windowNs)
+        assertEquals(listOf(0L..9L), summary.busyRangesNs)
+        assertTrue(summary.gapRangesNs.isEmpty())
+    }
+
+    @Test
+    fun `inclusive length saturates on extreme spans and is zero for empty ranges`() {
+        assertEquals(0L, NsysTransportBridge.inclusiveLengthNs(5L..4L))
+        assertEquals(0L, NsysTransportBridge.inclusiveLengthNs(Long.MAX_VALUE..Long.MIN_VALUE))
+        assertEquals(1L, NsysTransportBridge.inclusiveLengthNs(Long.MIN_VALUE..Long.MIN_VALUE))
+        assertEquals(1L, NsysTransportBridge.inclusiveLengthNs(Long.MAX_VALUE..Long.MAX_VALUE))
+        assertEquals(Long.MAX_VALUE, NsysTransportBridge.inclusiveLengthNs(Long.MIN_VALUE..Long.MAX_VALUE))
+        assertEquals(Long.MAX_VALUE, NsysTransportBridge.inclusiveLengthNs(Long.MIN_VALUE..-1L))
+        assertEquals(Long.MAX_VALUE, NsysTransportBridge.inclusiveLengthNs(0L..Long.MAX_VALUE))
+    }
+
+    @Test
+    fun `total inclusive length saturates instead of wrapping`() {
+        assertEquals(0L, NsysTransportBridge.totalInclusiveNs(emptyList()))
+        assertEquals(0L, NsysTransportBridge.totalInclusiveNs(listOf(5L..4L)))
+        assertEquals(Long.MAX_VALUE, NsysTransportBridge.totalInclusiveNs(listOf(0L..Long.MAX_VALUE)))
+        assertEquals(
+            Long.MAX_VALUE,
+            NsysTransportBridge.totalInclusiveNs(listOf(0L..(Long.MAX_VALUE - 1L), 0L..0L))
+        )
+        assertEquals(Long.MAX_VALUE, NsysTransportBridge.totalInclusiveNs(listOf(Long.MIN_VALUE..Long.MAX_VALUE)))
+        assertEquals(
+            4L,
+            NsysTransportBridge.totalInclusiveNs(
+                listOf(0L..0L, Long.MAX_VALUE..Long.MAX_VALUE, 5L..6L)
+            )
+        )
+    }
+
+    @Test
+    fun `extreme start and end events produce saturated non-negative summary`() {
+        val report = report(
+            events = listOf(
+                event("huge", NsysEventKind.KERNEL, startNs = Long.MIN_VALUE, endNs = Long.MAX_VALUE)
+            )
+        )
+
+        val summary = NsysTransportBridge.summarize(report)
+
+        assertEquals(Long.MIN_VALUE..(Long.MAX_VALUE - 1L), summary.windowNs)
+        assertEquals(listOf(Long.MIN_VALUE..(Long.MAX_VALUE - 1L)), summary.busyRangesNs)
+        assertTrue(summary.gapRangesNs.isEmpty())
+        assertEquals(Long.MAX_VALUE / 1_000_000.0, summary.gpuBusyMs, 0.0)
+        assertEquals(0.0, summary.gpuGapMs, 0.0)
+        assertEquals(0.0, summary.bubbleRatio, 0.0)
+        assertTrue(summary.gpuBusyMs.isFinite() && summary.gpuBusyMs >= 0.0)
+    }
+
+    @Test
+    fun `events at long edges produce single point windows`() {
+        val minReport = report(
+            events = listOf(event("min", NsysEventKind.KERNEL, startNs = Long.MIN_VALUE, endNs = Long.MIN_VALUE + 1L))
+        )
+        val minSummary = NsysTransportBridge.summarize(minReport)
+
+        assertEquals(Long.MIN_VALUE..Long.MIN_VALUE, minSummary.windowNs)
+        assertEquals(listOf(Long.MIN_VALUE..Long.MIN_VALUE), minSummary.busyRangesNs)
+        assertEquals(1e-6, minSummary.gpuBusyMs, 1e-12)
+        assertEquals(0.0, minSummary.gpuGapMs, 0.0)
+
+        val maxReport = report(
+            events = listOf(
+                event("max", NsysEventKind.MEMCPY, startNs = Long.MAX_VALUE - 1L, endNs = Long.MAX_VALUE)
+            )
+        )
+        val maxSummary = NsysTransportBridge.summarize(maxReport)
+
+        assertEquals((Long.MAX_VALUE - 1L)..(Long.MAX_VALUE - 1L), maxSummary.windowNs)
+        assertEquals(listOf((Long.MAX_VALUE - 1L)..(Long.MAX_VALUE - 1L)), maxSummary.busyRangesNs)
+        assertEquals(1e-6, maxSummary.gpuBusyMs, 1e-12)
+        assertEquals(0.0, maxSummary.gpuGapMs, 0.0)
+    }
+
+    @Test
+    fun `explicit window at long min and max is clipped safely`() {
+        val report = report(
+            events = listOf(event("k", NsysEventKind.KERNEL, startNs = 0L, endNs = 10L))
+        )
+
+        val summary = NsysTransportBridge.summarize(report, window = Long.MIN_VALUE..Long.MAX_VALUE)
+
+        assertEquals(Long.MIN_VALUE..Long.MAX_VALUE, summary.windowNs)
+        assertEquals(listOf(0L..9L), summary.busyRangesNs)
+        assertEquals(listOf(Long.MIN_VALUE..-1L, 10L..Long.MAX_VALUE), summary.gapRangesNs)
+        assertEquals(Long.MAX_VALUE, NsysTransportBridge.totalInclusiveNs(summary.gapRangesNs))
+        assertEquals(1e-5, summary.gpuBusyMs, 1e-12)
+        assertEquals(Long.MAX_VALUE / 1_000_000.0, summary.gpuGapMs, 0.0)
+        assertEquals(1.0, summary.bubbleRatio, 0.0)
+        assertTrue(summary.gpuBusyMs.isFinite() && summary.gpuGapMs.isFinite())
+        assertTrue(summary.gpuBusyMs >= 0.0 && summary.gpuGapMs >= 0.0 && summary.bubbleRatio >= 0.0)
+    }
+
+    @Test
+    fun `inverted and single point windows are handled without exceptions`() {
+        val report = report(
+            events = listOf(event("k", NsysEventKind.KERNEL, startNs = 0L, endNs = 10L))
+        )
+
+        val inverted = NsysTransportBridge.summarize(report, window = Long.MAX_VALUE..Long.MIN_VALUE)
+        assertNull(inverted.windowNs)
+        assertTrue(inverted.busyRangesNs.isEmpty())
+        assertTrue(inverted.gapRangesNs.isEmpty())
+        assertEquals(0.0, inverted.gpuBusyMs, 0.0)
+        assertEquals(0.0, inverted.gpuGapMs, 0.0)
+        assertEquals(0.0, inverted.bubbleRatio, 0.0)
+
+        val singleMax = NsysTransportBridge.summarize(report, window = Long.MAX_VALUE..Long.MAX_VALUE)
+        assertEquals(Long.MAX_VALUE..Long.MAX_VALUE, singleMax.windowNs)
+        assertTrue(singleMax.busyRangesNs.isEmpty())
+        assertEquals(listOf(Long.MAX_VALUE..Long.MAX_VALUE), singleMax.gapRangesNs)
+        assertEquals(1e-6, singleMax.gpuGapMs, 1e-12)
+        assertEquals(1.0, singleMax.bubbleRatio, 1e-12)
+
+        val singleMin = NsysTransportBridge.summarize(report, window = Long.MIN_VALUE..Long.MIN_VALUE)
+        assertEquals(listOf(Long.MIN_VALUE..Long.MIN_VALUE), singleMin.gapRangesNs)
+        assertEquals(1.0, singleMin.bubbleRatio, 1e-12)
+    }
+
     private fun report(events: List<NsysEvent>): NsysReportModel = NsysReportModel(
         reportName = "test-report",
         tracks = listOf(NsysTrack("GPU")),

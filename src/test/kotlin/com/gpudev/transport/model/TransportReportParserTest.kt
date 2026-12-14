@@ -26,7 +26,9 @@ private const val FULL_DOCUMENT = """
       "retransmitted_chunks": [3, 5],
       "chunks_total": 6,
       "import_ms": 26,
-      "log_line": 129
+      "log_line": 129,
+      "first_token_ms": 42,
+      "first_token_line": 131
     }
   ],
   "counters": {
@@ -76,6 +78,8 @@ class TransportReportParserTest {
             assertEquals(6, request.chunksTotal)
             assertEquals(26L, request.importMs)
             assertEquals(129, request.logLine)
+            assertEquals(42L, request.firstTokenMs)
+            assertEquals(131, request.firstTokenLine)
 
             assertEquals(1452L, report.counters.linesScanned)
             assertEquals(27L, report.counters.linesMatched)
@@ -140,7 +144,13 @@ class TransportReportParserTest {
                 {
                   "schema": 1,
                   "source": null,
-                  "requests": [{"request": "7", "kv_bytes": null, "retransmitted_chunks": null}],
+                  "requests": [{
+                    "request": "7",
+                    "kv_bytes": null,
+                    "retransmitted_chunks": null,
+                    "first_token_ms": null,
+                    "first_token_line": null
+                  }],
                   "counters": null,
                   "phases": null,
                   "evidence": null,
@@ -153,6 +163,8 @@ class TransportReportParserTest {
             val request = report.requests.single()
             assertEquals("7", request.id)
             assertNull(request.kvBytes)
+            assertNull(request.firstTokenMs)
+            assertNull(request.firstTokenLine)
             assertTrue(request.retransmittedChunks.isEmpty())
             assertEquals(0, request.retransmits)
             assertEquals(0L, report.counters.linesScanned)
@@ -213,6 +225,90 @@ class TransportReportParserTest {
     }
 
     @Nested
+    inner class FirstToken {
+
+        @Test
+        fun `leaves first-token fields null when absent`() {
+            val request = reportOf("""{"schema": 1, "requests": [{"request": "1"}]}""").requests.single()
+
+            assertNull(request.firstTokenMs)
+            assertNull(request.firstTokenLine)
+        }
+
+        @Test
+        fun `parses first-token fields independently`() {
+            val report = reportOf(
+                """
+                {
+                  "schema": 1,
+                  "requests": [
+                    {"request": "1", "first_token_ms": 42},
+                    {"request": "2", "first_token_line": 131},
+                    {"request": "3", "first_token_ms": 0, "first_token_line": 0}
+                  ]
+                }
+                """.trimIndent()
+            )
+
+            val (first, second, third) = report.requests
+            assertEquals(42L, first.firstTokenMs)
+            assertNull(first.firstTokenLine)
+            assertNull(second.firstTokenMs)
+            assertEquals(131, second.firstTokenLine)
+            assertEquals(0L, third.firstTokenMs)
+            assertEquals(0, third.firstTokenLine)
+        }
+
+        @Test
+        fun `rejects a negative first-token latency`() {
+            val message = failureOf(
+                """{"schema": 1, "requests": [{"request": "1", "first_token_ms": -1}]}"""
+            )
+            assertTrue(message.contains("requests[0].first_token_ms"), message)
+        }
+
+        @Test
+        fun `rejects a negative first-token line`() {
+            val message = failureOf(
+                """{"schema": 1, "requests": [{"request": "1", "first_token_line": -5}]}"""
+            )
+            assertTrue(message.contains("requests[0].first_token_line"), message)
+        }
+
+        @Test
+        fun `rejects a fractional first-token value`() {
+            val message = failureOf(
+                """{"schema": 1, "requests": [{"request": "1", "first_token_ms": 12.5}]}"""
+            )
+            assertTrue(message.contains("requests[0].first_token_ms"), message)
+        }
+
+        @Test
+        fun `rejects a fractional first-token line`() {
+            val message = failureOf(
+                """{"schema": 1, "requests": [{"request": "1", "first_token_line": 12.5}]}"""
+            )
+            assertTrue(message.contains("requests[0].first_token_line"), message)
+        }
+
+        @Test
+        fun `rejects a string first-token value`() {
+            val message = failureOf(
+                """{"schema": 1, "requests": [{"request": "1", "first_token_ms": "42"}]}"""
+            )
+            assertTrue(message.contains("requests[0].first_token_ms"), message)
+        }
+
+        @Test
+        fun `rejects a string first-token line`() {
+            val message = failureOf(
+                """{"schema": 1, "requests": [{"request": "1", "first_token_line": "131"}]}"""
+            )
+            assertTrue(message.contains("requests[0].first_token_line"), message)
+        }
+    }
+
+    @Nested
     inner class Evidence {
 
         @Test
@@ -244,6 +340,8 @@ class TransportReportParserTest {
         assertEquals(requestJson.get("chunks_total").asInt, request.chunksTotal)
         assertEquals(requestJson.get("import_ms").asLong, request.importMs)
         assertEquals(requestJson.get("log_line").asInt, request.logLine)
+        assertEquals(requestJson.get("first_token_ms").asLong, request.firstTokenMs)
+        assertEquals(requestJson.get("first_token_line").asInt, request.firstTokenLine)
 
         val countersJson = source.getAsJsonObject("counters")
         assertEquals(countersJson.get("lines_scanned").asLong, report.counters.linesScanned)

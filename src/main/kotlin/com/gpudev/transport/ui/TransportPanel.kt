@@ -45,6 +45,7 @@ internal const val GPU_NOTE_TITLE = "GPU bubbles · NSYS report"
 internal const val EMPTY_REPORT_NOTE = "Report loaded, but it contains 0 requests."
 private const val SOURCE_NOT_REPORTED = "source not reported"
 private const val NO_BUDGET = "no phase budget recorded"
+private const val FIRST_TOKEN_NOT_CARRIED = "First-token latency is not carried by the transport report."
 private const val MAX_BAR_ROWS = 8
 private const val CARD_REPORT = "report"
 private const val CARD_EMPTY = "empty"
@@ -78,6 +79,7 @@ class TransportPanel {
         isOpaque = false
         isVisible = false
     }
+    private val gpuStrip = GpuBubbleStrip().apply { isVisible = false }
     private val tableModel = RequestTableModel()
     private val table = JBTable(tableModel)
     private val emptyLabel = JBLabel(EMPTY_HINT, SwingConstants.CENTER)
@@ -150,7 +152,10 @@ class TransportPanel {
                 foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
             })
         }
+        gpuStrip.showSummary(summary)
+        gpuStrip.isVisible = view.hasWindow
         gpuDetails.isVisible = view.hasWindow
+        gpuStrip.revalidate()
         gpuDetails.revalidate()
         gpuDetails.repaint()
     }
@@ -219,6 +224,7 @@ class TransportPanel {
         border = JBUI.Borders.empty(0, 10, 8, 10)
         add(gpuNote, BorderLayout.NORTH)
         add(gpuDetails, BorderLayout.CENTER)
+        add(gpuStrip, BorderLayout.SOUTH)
     }
 
     private fun budgetSection(): JComponent = JPanel(BorderLayout(0, JBUI.scale(2))).apply {
@@ -258,7 +264,8 @@ internal data class TransportRequestRow(
     val retransmits: String,
     val importMs: String,
     val credits: String,
-    val logLine: String
+    val logLine: String,
+    val firstToken: String
 ) {
     fun cells(): List<String> = listOf(request, kvBytes, chunks, retransmits, importMs, credits, logLine)
 }
@@ -320,8 +327,13 @@ internal fun rowValues(request: TransportRequest): TransportRequestRow = Transpo
     retransmits = numberText(request.retransmits),
     importMs = numberText(request.importMs),
     credits = numberText(request.credits),
-    logLine = numberText(request.logLine)
+    logLine = numberText(request.logLine),
+    firstToken = firstTokenText(request.firstTokenMs)
 )
+
+/** First-token latency text, e.g. `first token 42 ms`; a missing measurement stays [DASH]. */
+internal fun firstTokenText(firstTokenMs: Long?): String =
+    if (firstTokenMs == null) "first token $DASH" else "first token $firstTokenMs ms"
 
 /** Human-readable byte count, e.g. `8 MiB`. Null or negative input is unknown, not zero. */
 internal fun formatBytes(bytes: Long?): String {
@@ -392,9 +404,7 @@ internal fun timestampModeLabel(mode: TimestampMode): String = when (mode) {
     TimestampMode.EPOCH_MS -> "epoch ms"
 }
 
-internal fun numberText(value: Int?): String = value?.toString() ?: DASH
-
-internal fun numberText(value: Long?): String = value?.toString() ?: DASH
+internal fun numberText(value: Number?): String = value?.toString() ?: DASH
 
 /** Colours and geometry for the two bar widgets; touches the IDE colour layer only when a bar exists. */
 private object BarStyle {
@@ -531,7 +541,7 @@ private class RequestBarRow(row: TransportRequestRow, fraction: Double) : JPanel
         add(JBLabel(barRowValue(row)).apply {
             horizontalAlignment = SwingConstants.RIGHT
             preferredSize = Dimension(JBUI.scale(190), JBUI.scale(18))
-            toolTipText = "First-token latency is not carried by the transport report."
+            toolTipText = if (row.firstToken == firstTokenText(null)) FIRST_TOKEN_NOT_CARRIED else null
         }, BorderLayout.EAST)
     }
 
@@ -541,7 +551,7 @@ private class RequestBarRow(row: TransportRequestRow, fraction: Double) : JPanel
 
         fun barRowValue(row: TransportRequestRow): String {
             val imported = if (row.importMs == DASH) "import $DASH" else "import ${row.importMs} ms"
-            return "$imported · first token $DASH"
+            return "$imported · ${row.firstToken}"
         }
     }
 }

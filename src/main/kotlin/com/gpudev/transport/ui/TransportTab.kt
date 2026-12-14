@@ -129,11 +129,11 @@ private class TransportTabController(
         runButton.isEnabled = false
         status.text = message
         val thread = Thread({
-            var result = "Plugin operation failed"
+            var result = "Cannot complete plugin operation"
             try {
                 result = task()
             } catch (failure: Throwable) {
-                result = "Plugin operation failed: ${failure.message ?: failure::class.java.name}"
+                result = "Cannot complete plugin operation: ${failure.message ?: failure::class.java.name}"
             } finally {
                 val completion = result
                 SwingUtilities.invokeLater {
@@ -152,13 +152,24 @@ private class TransportTabController(
 
     private fun restoreOnOpen() {
         val existing = service.status()
+        val logPath = service.logFile()
+        val pluginDir = existing?.dir ?: service.pluginDir()
+        val logSuffix = logPath?.fileName?.let { " · log: $it" } ?: ""
+        status.toolTipText = pluginDir?.let { dir ->
+            dir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
+        } ?: logPath?.toString()
         when {
-            existing != null -> status.text = statusSummary(existing)
+            existing != null -> status.text = statusSummary(existing) + logSuffix
             service.pluginDir() != null -> runBackground("Loading attached plugin…") {
                 val loaded = service.reload()
-                if (loaded == null) "No plugin attached" else statusSummary(loaded)
+                if (loaded == null) {
+                    "No plugin attached"
+                } else {
+                    val logName = service.logFile()?.fileName?.toString() ?: ""
+                    statusSummary(loaded) + if (logName.isEmpty()) "" else " · log: $logName"
+                }
             }
-            else -> status.text = "No plugin attached"
+            else -> status.text = "No plugin attached" + logSuffix
         }
     }
 
@@ -168,6 +179,7 @@ private class TransportTabController(
             .withDescription("Select the plugin directory (contains plugin.json)")
         val dir = FileChooser.chooseFile(descriptor, project, null) ?: return
         val selected = dir.toNioPath()
+        status.toolTipText = selected.toString() + (service.logFile()?.let { "\nLog: $it" } ?: "")
         runBackground("Attaching plugin…") { statusSummary(service.attach(selected)) }
     }
 
@@ -179,13 +191,23 @@ private class TransportTabController(
         when (val checked = TransportLogInput.check(file.toNioPath())) {
             is TransportLogInput.Result.Ok -> {
                 service.setLogFile(checked.path)
-                status.text = "Log: ${checked.path}"
+                val name = checked.path.fileName?.toString() ?: checked.path.toString()
+                status.text = "Loaded: log $name"
+                status.toolTipText = checked.path.toString()
             }
-            is TransportLogInput.Result.Failed -> status.text = "Cannot use log: ${checked.message}"
+            is TransportLogInput.Result.Failed -> {
+                status.text = "Cannot use log: ${checked.message}"
+                status.toolTipText = service.logFile()?.toString()
+            }
         }
     }
 
     private fun reloadPlugin() {
+        val pluginDir = service.pluginDir() ?: service.status()?.dir
+        val logPath = service.logFile()
+        status.toolTipText = pluginDir?.let { dir ->
+            dir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
+        } ?: logPath?.toString()
         runBackground("Reloading plugin…") {
             val pluginStatus = service.reload()
             if (pluginStatus == null) "No plugin attached" else statusSummary(pluginStatus)
@@ -195,7 +217,9 @@ private class TransportTabController(
     private fun detachPlugin() {
         if (busy.get()) return
         service.detach()
+        panel.showEmpty("No plugin attached. Attach a plugin to run transport-report.")
         status.text = "No plugin attached"
+        status.toolTipText = null
     }
 
     private fun runTransportReport() {
@@ -205,22 +229,27 @@ private class TransportTabController(
         val problem = preflightProblem(pluginStatus, logPath, basePath)
         if (problem != null) {
             status.text = problem
+            status.toolTipText = pluginStatus?.let { attached ->
+                attached.dir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
+            } ?: logPath?.toString()
             return
         }
         val manifest = pluginStatus?.manifest ?: return
         val pluginDir = pluginStatus?.dir ?: return
         val projectPath = basePath ?: return
+        status.toolTipText = pluginDir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
         runBackground("Running $TRANSPORT_COMMAND…") {
             when (val result = runner.run(pluginDir, manifest.commands, projectPath, logPath, TRANSPORT_COMMAND)) {
                 is TransportRunResult.Ok -> {
                     SwingUtilities.invokeLater { panel.showReport(result.report) }
-                    "Transport report loaded (${result.report.requests.size} request(s)) from $pluginDir"
+                    "Loaded: transport report from ${manifest.id} " +
+                        "(${result.report.requests.size} request(s))"
                 }
                 is TransportRunResult.Failed -> {
                     SwingUtilities.invokeLater {
-                        panel.showEmpty("Transport report command failed. ${result.message}")
+                        panel.showEmpty("Cannot run $TRANSPORT_COMMAND: ${result.message}")
                     }
-                    result.message
+                    "Cannot run $TRANSPORT_COMMAND: ${result.message}"
                 }
             }
         }
@@ -232,12 +261,12 @@ private class TransportTabController(
         val command = manifest?.commands?.get(TRANSPORT_COMMAND)
         return when {
             pluginStatus == null -> "No plugin attached. Use Attach plugin… first."
-            !pluginStatus.loaded -> "Plugin is not valid: ${statusSummary(pluginStatus)}"
-            manifest == null -> "Plugin manifest is missing."
+            !pluginStatus.loaded -> "Cannot run $TRANSPORT_COMMAND: plugin is not valid — ${statusSummary(pluginStatus)}"
+            manifest == null -> "Cannot run $TRANSPORT_COMMAND: plugin manifest is missing."
             command == null -> missingCommandMessageText(manifest)
             "log" in CommandTemplate.placeholders(command.argv) && logPath == null ->
-                "Command '$TRANSPORT_COMMAND' reads a log file; choose one with Log file… first"
-            basePath == null -> "Project base path is unavailable; cannot run transport-report."
+                "Cannot run $TRANSPORT_COMMAND: it needs a log file. Choose one with Log file… first"
+            basePath == null -> "Cannot run $TRANSPORT_COMMAND: project base path is unavailable."
             else -> null
         }
     }
@@ -247,6 +276,7 @@ private class TransportTabController(
         val file = FileChooser.chooseFile(descriptor, project, null) ?: return
         val path = file.toNioPath()
         val name = file.name
+        status.toolTipText = path.toString()
         runBackground("Loading $name…") {
             when (val read = readReportJson(path)) {
                 is JsonRead.Failed -> {
@@ -256,15 +286,16 @@ private class TransportTabController(
                 is JsonRead.Ok -> when (val result = TransportReportParser.parse(read.text)) {
                     is TransportParseResult.Ok -> {
                         SwingUtilities.invokeLater { panel.showReport(result.report) }
-                        "Loaded $name (${result.report.requests.size} request(s))"
+                        "Loaded: $name (${result.report.requests.size} request(s))"
                     }
                     is TransportParseResult.Failed -> {
                         SwingUtilities.invokeLater {
                             panel.showEmpty(
-                                "This file is not a transport report. Run the plugin's transport-report command."
+                                "No transport report found in this file. " +
+                                    "Run the plugin's transport-report command."
                             )
                         }
-                        "Not a transport report: ${result.message}"
+                        "Cannot load report: not a transport report (${result.message})"
                     }
                 }
             }
@@ -275,17 +306,17 @@ private class TransportTabController(
         val imported = nsysReport()
         if (imported == null) {
             panel.showNsysSummary(null)
-            if (!silent) status.text = "No NSYS report loaded."
+            if (!silent) status.text = "No NSYS report loaded. Use Import NSYS… first."
             return
         }
         val summary = NsysTransportBridge.summarize(imported.model)
         panel.showNsysSummary(summary)
         if (silent) return
         status.text = if (summary.windowNs == null) {
-            "NSYS report has no GPU work events; no bubbles to show."
+            "No NSYS GPU work events found; no bubbles to show."
         } else {
-            "NSYS bubbles: busy ${"%.3f".format(java.util.Locale.US, summary.gpuBusyMs)} ms, " +
-                "idle ${"%.3f".format(java.util.Locale.US, summary.gpuGapMs)} ms"
+            "Loaded: NSYS bubbles (busy ${"%.3f".format(java.util.Locale.US, summary.gpuBusyMs)} ms, " +
+                "idle ${"%.3f".format(java.util.Locale.US, summary.gpuGapMs)} ms)"
         }
     }
 
@@ -293,7 +324,8 @@ private class TransportTabController(
         if (pluginStatus == null) return "No plugin attached"
         val manifest = pluginStatus.manifest
         val id = manifest?.id ?: "<no manifest>"
-        val base = "Plugin $id @ ${pluginStatus.dir}"
+        val dirName = pluginStatus.dir.fileName?.toString() ?: pluginStatus.dir.toString()
+        val base = "Plugin: $id @ $dirName"
         val report = pluginStatus.report
         return when {
             pluginStatus.loaded && report.warnings.isEmpty() -> "$base (valid)"
@@ -345,8 +377,8 @@ internal fun readReportJson(path: Path): JsonRead {
 private fun missingCommandMessageText(manifest: PluginManifest): String {
     val names = manifest.commands.keys.sorted().joinToString(", ")
     return if (names.isEmpty()) {
-        "Plugin declares no commands (expected 'transport-report')."
+        "No commands declared (expected 'transport-report')."
     } else {
-        "Plugin has no 'transport-report' command (available: $names)."
+        "No 'transport-report' command declared (available: $names)."
     }
 }

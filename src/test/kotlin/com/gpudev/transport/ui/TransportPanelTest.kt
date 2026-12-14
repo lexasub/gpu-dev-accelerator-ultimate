@@ -75,10 +75,12 @@ class TransportPanelTest {
             retransmittedChunks = emptyList(),
             chunksTotal = 1,
             importMs = 26L,
-            logLine = 129
+            logLine = 129,
+            firstTokenMs = 42L
         )
 
         assertEquals(listOf("1", "8 MiB", "1", "0", "26", "4", "129"), rowValues(request).cells())
+        assertEquals("first token 42 ms", rowValues(request).firstToken)
     }
 
     @Test
@@ -96,6 +98,19 @@ class TransportPanelTest {
         )
 
         assertEquals(listOf("7", DASH, DASH, "0", DASH, DASH, DASH), rowValues(request).cells())
+    }
+
+    @Test
+    fun `rowValues renders a missing first token as a dash and keeps a real zero`() {
+        assertEquals("first token $DASH", rowValues(request(firstTokenMs = null)).firstToken)
+        assertEquals("first token 0 ms", rowValues(request(firstTokenMs = 0L)).firstToken)
+    }
+
+    @Test
+    fun `firstTokenText formats present and null latencies`() {
+        assertEquals("first token 42 ms", firstTokenText(42L))
+        assertEquals("first token 0 ms", firstTokenText(0L))
+        assertEquals("first token $DASH", firstTokenText(null))
     }
 
     @Test
@@ -270,7 +285,7 @@ class TransportPanelTest {
         const val EPSILON = 1e-9
         const val MAX_BAR_ROWS_FOR_TEST = 8
 
-        fun request(importMs: Long? = 26L): TransportRequest = TransportRequest(
+        fun request(importMs: Long? = 26L, firstTokenMs: Long? = null): TransportRequest = TransportRequest(
             id = "1",
             kvBytes = 8_388_608L,
             credits = 4,
@@ -279,7 +294,8 @@ class TransportPanelTest {
             retransmittedChunks = emptyList(),
             chunksTotal = 1,
             importMs = importMs,
-            logLine = 129
+            logLine = 129,
+            firstTokenMs = firstTokenMs
         )
     }
 }

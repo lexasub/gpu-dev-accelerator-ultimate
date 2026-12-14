@@ -39,8 +39,12 @@ data class NsysBubbleSummary(
  * Window definition (explicit): the inclusive nanosecond range from the minimum [NsysEvent.startNs]
  * to `max(endNs) - 1` across considered GPU work events. Considered events are those whose kind is
  * [NsysEventKind.GPU_WORK], [NsysEventKind.KERNEL], or [NsysEventKind.MEMCPY] and that have a
- * positive duration (`endNs > startNs`). API-only rows are excluded because they are not GPU
- * execution.
+ * positive duration (`endNs > startNs`). API-only rows, zero-duration rows, and negative-duration
+ * rows (`endNs < startNs`) are excluded because they are not valid GPU execution.
+ *
+ * Extreme-value semantics: inclusive lengths and their totals saturate at [Long.MAX_VALUE] instead
+ * of wrapping negative. Inverted or empty windows are treated as absent (`null` in summaries), and
+ * all reported milliseconds/ratios stay finite and non-negative.
  */
 object NsysTransportBridge {
 
@@ -69,15 +73,19 @@ object NsysTransportBridge {
      * Returns `null` when there are no considered GPU work events.
      */
     fun windowNs(report: NsysReportModel): LongRange? {
-        var minStart = Long.MAX_VALUE
-        var maxEndExclusive = Long.MIN_VALUE
+        var minStart: Long? = null
+        var maxEndExclusive: Long? = null
         for (event in report.events) {
             if (!isGpuWork(event)) continue
-            if (event.startNs < minStart) minStart = event.startNs
-            if (event.endNs > maxEndExclusive) maxEndExclusive = event.endNs
+            minStart = minStart?.coerceAtMost(event.startNs) ?: event.startNs
+            maxEndExclusive = maxEndExclusive?.coerceAtLeast(event.endNs) ?: event.endNs
         }
-        if (minStart == Long.MAX_VALUE || maxEndExclusive <= minStart) return null
-        return minStart..(maxEndExclusive - 1)
+        val start = minStart
+        val endExclusive = maxEndExclusive
+        if (start == null || endExclusive == null || endExclusive <= start) return null
+        val inclusiveLast = inclusiveLastFromExclusive(endExclusive)
+        if (inclusiveLast == null || inclusiveLast < start) return null
+        return start..inclusiveLast
     }
 
     /**
@@ -98,14 +106,15 @@ object NsysTransportBridge {
      * there are no GPU work events the result has `windowNs == null`, empty ranges, and zero totals.
      */
     fun summarize(report: NsysReportModel, window: LongRange? = windowNs(report)): NsysBubbleSummary {
-        val busy = if (window == null) emptyList() else mergeRanges(
+        val effectiveWindow = window?.takeUnless { it.isEmpty() }
+        val busy = if (effectiveWindow == null) emptyList() else mergeRanges(
             report.events.mapNotNull { event -> toInclusiveRange(event) }
-                .mapNotNull { clip(it, window) }
+                .mapNotNull { clip(it, effectiveWindow) }
         )
-        val gaps = gapRangesNs(window, busy)
+        val gaps = gapRangesNs(effectiveWindow, busy)
         val busyNs = totalInclusiveNs(busy)
         val gapNs = totalInclusiveNs(gaps)
-        val windowNsValue = window?.takeUnless { it.isEmpty() }
+        val windowNsValue = effectiveWindow
         val windowMs = if (windowNsValue == null) 0.0 else inclusiveLengthNs(windowNsValue) / NS_PER_MS
         val busyMs = busyNs / NS_PER_MS
         val gapMs = gapNs / NS_PER_MS
@@ -120,17 +129,29 @@ object NsysTransportBridge {
         )
     }
 
-    /** Inclusive length in nanoseconds; empty range contributes 0. */
+    /**
+     * Inclusive length in nanoseconds; empty range contributes 0.
+     *
+     * Saturates at [Long.MAX_VALUE] when the span exceeds it (`Long.MIN_VALUE..Long.MAX_VALUE`),
+     * so callers never observe a wrapped negative length.
+     */
     fun inclusiveLengthNs(range: LongRange): Long {
         if (range.isEmpty()) return 0L
-        return range.last - range.first + 1
+        val spanMinusOne = range.last - range.first
+        if (spanMinusOne < 0L || spanMinusOne == Long.MAX_VALUE) return Long.MAX_VALUE
+        return spanMinusOne + 1L
     }
 
-    /** Sum of inclusive nanosecond lengths (ranges are expected non-overlapping, e.g. gaps/merged busy). */
+    /**
+     * Sum of inclusive nanosecond lengths (ranges are expected non-overlapping, e.g. gaps/merged
+     * busy). Saturates at [Long.MAX_VALUE] instead of overflowing negative.
+     */
     fun totalInclusiveNs(ranges: List<LongRange>): Long {
         var total = 0L
         for (range in ranges) {
-            total += inclusiveLengthNs(range)
+            val length = inclusiveLengthNs(range)
+            if (length > Long.MAX_VALUE - total) return Long.MAX_VALUE
+            total += length
         }
         return total
     }
@@ -138,8 +159,12 @@ object NsysTransportBridge {
     private fun toInclusiveRange(event: NsysEvent): LongRange? {
         if (!isGpuWork(event)) return null
         // endNs is exclusive in effect (duration = end-start); convert to inclusive nanoseconds.
-        return event.startNs..(event.endNs - 1)
+        val inclusiveLast = inclusiveLastFromExclusive(event.endNs) ?: return null
+        return if (inclusiveLast >= event.startNs) event.startNs..inclusiveLast else null
     }
+
+    private fun inclusiveLastFromExclusive(endExclusive: Long): Long? =
+        if (endExclusive == Long.MIN_VALUE) null else endExclusive - 1L
 
     private fun clip(range: LongRange, window: LongRange): LongRange? {
         if (range.isEmpty()) return null
@@ -165,7 +190,8 @@ object NsysTransportBridge {
     }
 
     private fun touchesOrOverlaps(earlier: LongRange, later: LongRange): Boolean =
-        later.first <= earlier.last || later.first == earlier.last + 1
+        later.first <= earlier.last ||
+            (earlier.last != Long.MAX_VALUE && later.first == earlier.last + 1L)
 
     private const val NS_PER_MS: Double = 1_000_000.0
 }

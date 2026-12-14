@@ -13,6 +13,8 @@ enum class TimestampMode { NONE, ISO, MONOTONIC, EPOCH_MS }
  * Optional numbers stay `null` when the document omits them, so the UI can render a placeholder
  * instead of a made-up zero. [retransmits] and [retransmittedChunks] are non-null because the
  * report expresses "no retransmit" as `0` and `[]`; the parser substitutes those only on absence.
+ * [firstTokenMs] and [firstTokenLine] are optional non-negative measurements of when the first
+ * token appeared and the log line it was observed on; either may be absent independently.
  *
  * The shape mirrors the report schema one-to-one, which is why it exceeds the parameter threshold.
  */
@@ -26,7 +28,9 @@ data class TransportRequest(
     val retransmittedChunks: List<Int>,
     val chunksTotal: Int?,
     val importMs: Long?,
-    val logLine: Int?
+    val logLine: Int?,
+    val firstTokenMs: Long? = null,
+    val firstTokenLine: Int? = null
 )
 
 /** Log-scanning totals; an absent counter is zero, exactly as the report contract defines. */

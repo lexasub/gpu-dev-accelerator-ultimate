@@ -75,7 +75,7 @@ object TransportReportParser {
     }
 
     private fun readRequests(element: JsonElement?, generated: MutableList<String>): List<TransportRequest> {
-        if (isAbsent(element)) {
+        if ((element == null || element.isJsonNull)) {
             return emptyList()
         }
         val array = element as? JsonArray ?: fail("requests must be an array")
@@ -92,6 +92,10 @@ object TransportReportParser {
 
     private fun readRequest(element: JsonElement, path: String): TransportRequest {
         val obj = element as? JsonObject ?: fail("$path must be an object")
+        val firstTokenLine = optionalNonNegativeLong(obj, "first_token_line", path)?.let { value ->
+            if (value > Int.MAX_VALUE.toLong()) fail("$path.first_token_line must fit in 32 bits")
+            value.toInt()
+        }
         return TransportRequest(
             id = requiredString(obj, "request", path),
             kvBytes = optionalLong(obj, "kv_bytes", path),
@@ -101,12 +105,14 @@ object TransportReportParser {
             retransmittedChunks = readIntArray(obj.get("retransmitted_chunks"), "$path.retransmitted_chunks"),
             chunksTotal = optionalInt(obj, "chunks_total", path),
             importMs = optionalLong(obj, "import_ms", path),
-            logLine = optionalInt(obj, "log_line", path)
+            logLine = optionalInt(obj, "log_line", path),
+            firstTokenMs = optionalNonNegativeLong(obj, "first_token_ms", path),
+            firstTokenLine = firstTokenLine
         )
     }
 
     private fun readCounters(element: JsonElement?): TransportCounters {
-        if (isAbsent(element)) {
+        if ((element == null || element.isJsonNull)) {
             return TransportCounters(0, 0, 0, 0, emptyMap())
         }
         val obj = element as? JsonObject ?: fail("counters must be an object")
@@ -120,7 +126,7 @@ object TransportReportParser {
     }
 
     private fun readPhases(element: JsonElement?): List<TransportPhase> {
-        if (isAbsent(element)) {
+        if ((element == null || element.isJsonNull)) {
             return emptyList()
         }
         val array = element as? JsonArray ?: fail("phases must be an array")
@@ -134,7 +140,7 @@ object TransportReportParser {
     }
 
     private fun readEvidence(element: JsonElement?, generated: MutableList<String>): TransportEvidence {
-        if (isAbsent(element)) {
+        if ((element == null || element.isJsonNull)) {
             return TransportEvidence(TimestampMode.NONE, emptyMap())
         }
         val obj = element as? JsonObject ?: fail("evidence must be an object")
@@ -145,7 +151,7 @@ object TransportReportParser {
     }
 
     private fun readTimestamp(element: JsonElement?, generated: MutableList<String>): TimestampMode {
-        if (isAbsent(element)) {
+        if ((element == null || element.isJsonNull)) {
             return TimestampMode.NONE
         }
         return when (val raw = stringOf(element) ?: fail("evidence.timestamp must be a string")) {
@@ -168,8 +174,6 @@ private const val ROOT = ""
 private class ParseFailure(message: String) : RuntimeException(message)
 
 private fun fail(message: String): Nothing = throw ParseFailure(message)
-
-private fun isAbsent(element: JsonElement?): Boolean = element == null || element.isJsonNull
 
 private fun fieldPath(parent: String, name: String): String = if (parent.isEmpty()) name else "$parent.$name"
 
@@ -204,7 +208,7 @@ private fun intOf(element: JsonElement?): Int? {
 
 private fun requiredString(obj: JsonObject, name: String, parent: String): String {
     val element = obj.get(name)
-    if (isAbsent(element)) {
+    if ((element == null || element.isJsonNull)) {
         fail("${fieldPath(parent, name)} is required")
     }
     return stringOf(element) ?: fail("${fieldPath(parent, name)} must be a string")
@@ -212,7 +216,7 @@ private fun requiredString(obj: JsonObject, name: String, parent: String): Strin
 
 private fun optionalString(obj: JsonObject, name: String, parent: String): String? {
     val element = obj.get(name)
-    if (isAbsent(element)) {
+    if ((element == null || element.isJsonNull)) {
         return null
     }
     return stringOf(element) ?: fail("${fieldPath(parent, name)} must be a string")
@@ -220,7 +224,7 @@ private fun optionalString(obj: JsonObject, name: String, parent: String): Strin
 
 private fun optionalLong(obj: JsonObject, name: String, parent: String): Long? {
     val element = obj.get(name)
-    if (isAbsent(element)) {
+    if ((element == null || element.isJsonNull)) {
         return null
     }
     return integral(element) ?: fail("${fieldPath(parent, name)} must be an integer")
@@ -228,7 +232,7 @@ private fun optionalLong(obj: JsonObject, name: String, parent: String): Long? {
 
 private fun optionalInt(obj: JsonObject, name: String, parent: String): Int? {
     val element = obj.get(name)
-    if (isAbsent(element)) {
+    if ((element == null || element.isJsonNull)) {
         return null
     }
     val value = integral(element) ?: fail("${fieldPath(parent, name)} must be an integer")
@@ -238,8 +242,21 @@ private fun optionalInt(obj: JsonObject, name: String, parent: String): Int? {
     return value.toInt()
 }
 
+private fun optionalNonNegativeLong(obj: JsonObject, name: String, parent: String): Long? {
+    val element = obj.get(name)
+    if ((element == null || element.isJsonNull)) {
+        return null
+    }
+    val path = fieldPath(parent, name)
+    val value = integral(element) ?: fail("$path must be an integer")
+    if (value < 0) {
+        fail("$path must be non-negative")
+    }
+    return value
+}
+
 private fun readIntArray(element: JsonElement?, path: String): List<Int> {
-    if (isAbsent(element)) {
+    if ((element == null || element.isJsonNull)) {
         return emptyList()
     }
     val array = element as? JsonArray ?: fail("$path must be an array")
@@ -249,7 +266,7 @@ private fun readIntArray(element: JsonElement?, path: String): List<Int> {
 }
 
 private fun readIntMap(element: JsonElement?, path: String): Map<String, Int> {
-    if (isAbsent(element)) {
+    if ((element == null || element.isJsonNull)) {
         return emptyMap()
     }
     val obj = element as? JsonObject ?: fail("$path must be an object")
@@ -259,7 +276,7 @@ private fun readIntMap(element: JsonElement?, path: String): Map<String, Int> {
 }
 
 private fun readStringMap(element: JsonElement?, path: String): Map<String, String> {
-    if (isAbsent(element)) {
+    if ((element == null || element.isJsonNull)) {
         return emptyMap()
     }
     val obj = element as? JsonObject ?: fail("$path must be an object")
@@ -269,7 +286,7 @@ private fun readStringMap(element: JsonElement?, path: String): Map<String, Stri
 }
 
 private fun readStrings(element: JsonElement?, path: String): List<String> {
-    if (isAbsent(element)) {
+    if ((element == null || element.isJsonNull)) {
         return emptyList()
     }
     val array = element as? JsonArray ?: fail("$path must be an array")
