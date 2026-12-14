@@ -7,6 +7,7 @@ package com.gpudev.toolchain.debug.xdebugger
 import com.intellij.openapi.diagnostic.Logger
 import java.io.File
 import java.io.IOException
+import kotlin.jvm.Volatile
 
 /** One line-oriented GDB/MI transport. Implementations take care of process I/O only. */
 internal interface CudaMiChannel : AutoCloseable {
@@ -29,6 +30,7 @@ internal class CudaMiProcessChannel(
     }
 
     private val writeLock = Any()
+    @Volatile
     private var process: Process? = null
 
     override fun start(onLine: (String) -> Unit, onExit: () -> Unit) {
@@ -37,8 +39,17 @@ internal class CudaMiProcessChannel(
         val started = builder.start()
         process = started
         Thread({
-            started.inputStream.bufferedReader(Charsets.UTF_8).forEachLine(onLine)
-            onExit()
+            try {
+                started.inputStream.bufferedReader(Charsets.UTF_8).forEachLine(onLine)
+            } catch (e: Exception) {
+                LOG.debug("cuda-gdb MI reader stopped", e)
+            } finally {
+                try {
+                    onExit()
+                } catch (e: Exception) {
+                    LOG.warn("cuda-gdb MI exit handler failed", e)
+                }
+            }
         }, "cuda-gdb-mi-reader").apply {
             isDaemon = true
             start()

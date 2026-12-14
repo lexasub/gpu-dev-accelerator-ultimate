@@ -55,7 +55,7 @@ internal object CudaFocusParser {
         Regex("""\b""" + label + """ (\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull()
 
     private fun dim3After(text: String, label: String): CudaDim3? {
-        val match = Regex("""\b""" + label + """ \((\d+)(?:,(\d+))?(?:,(\d+))?\)""").find(text)
+        val match = Regex("""\b""" + label + """ \(\s*(\d+)(?:\s*,\s*(\d+))?(?:\s*,\s*(\d+))?\s*\)""").find(text)
             ?: return null
         return CudaDim3(
             x = match.groupValues[1].toIntOrNull() ?: return null,

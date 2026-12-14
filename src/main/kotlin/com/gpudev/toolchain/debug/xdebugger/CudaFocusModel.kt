@@ -25,6 +25,7 @@ internal data class CudaDim3(val x: Int, val y: Int = 1, val z: Int = 1) {
 
         /** Reads three consecutive regex groups starting at [firstGroup]. */
         fun fromGroups(match: MatchResult, firstGroup: Int): CudaDim3? {
+            if (firstGroup < 0 || firstGroup + 2 >= match.groupValues.size) return null
             val x = match.groupValues[firstGroup].toIntOrNull() ?: return null
             val y = match.groupValues[firstGroup + 1].toIntOrNull() ?: return null
             val z = match.groupValues[firstGroup + 2].toIntOrNull() ?: return null

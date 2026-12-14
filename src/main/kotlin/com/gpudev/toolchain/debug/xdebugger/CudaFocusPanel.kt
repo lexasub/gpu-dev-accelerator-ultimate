@@ -51,8 +51,12 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     private var lastSnapshot: CudaFocusSnapshot? = null
     private var lastSelectedFrame: Int? = null
 
+    private var disposed = false
+
     private val stateListener: (CudaFocusService.State) -> Unit = { state ->
-        ApplicationManager.getApplication().invokeLater { render(state) }
+        ApplicationManager.getApplication().invokeLater {
+            if (!disposed) render(state)
+        }
     }
 
     init {
@@ -153,6 +157,7 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     }
 
     private fun render(state: CudaFocusService.State) {
+        if (disposed) return
         if (!state.connected && configBar.isEmpty()) {
             // A configuration may have been added through Run | Edit Configurations while this tab was open.
             configBar.ensureLoaded()
@@ -222,6 +227,7 @@ internal class CudaFocusPanel(private val project: Project) : JPanel(BorderLayou
     }
 
     override fun dispose() {
+        disposed = true
         service.removeListener(stateListener)
     }
 

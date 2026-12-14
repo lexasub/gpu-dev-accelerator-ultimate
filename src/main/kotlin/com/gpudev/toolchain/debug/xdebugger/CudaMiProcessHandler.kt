@@ -31,15 +31,28 @@ internal class CudaMiProcessHandler(
     private val buffered = mutableListOf<String>()
     private var lineSink: ((String) -> Unit)? = null
     private var exitSink: (() -> Unit)? = null
-    private var process: Process? = null
+    private var terminated = false
+    @Volatile private var process: Process? = null
 
     override fun start(onLine: (String) -> Unit, onExit: () -> Unit) {
-        val replay = synchronized(lock) {
-            lineSink = onLine
+        val alreadyTerminated = synchronized(lock) {
             exitSink = onExit
-            buffered.toList().also { buffered.clear() }
+            terminated
         }
-        replay.forEach(onLine)
+        if (alreadyTerminated) {
+            onExit()
+            return
+        }
+        while (true) {
+            val replay = synchronized(lock) {
+                if (buffered.isEmpty()) {
+                    lineSink = onLine
+                    return
+                }
+                buffered.toList().also { buffered.clear() }
+            }
+            replay.forEach(onLine)
+        }
     }
 
     override fun startNotify() {
@@ -53,6 +66,11 @@ internal class CudaMiProcessHandler(
                 "Could not start ${argv.firstOrNull().orEmpty()}: ${e.localizedMessage}\n",
                 ProcessOutputTypes.STDERR
             )
+            val exit = synchronized(lock) {
+                terminated = true
+                exitSink
+            }
+            exit?.invoke()
             notifyProcessTerminated(-1)
             return
         }
@@ -65,18 +83,26 @@ internal class CudaMiProcessHandler(
         try {
             started.inputStream.bufferedReader(Charsets.UTF_8).forEachLine { line ->
                 notifyTextAvailable("$line\n", ProcessOutputTypes.STDOUT)
-                val sink = synchronized(lock) { lineSink }
-                if (sink == null) {
-                    synchronized(lock) { buffered += line }
-                } else {
-                    sink(line)
+                val sink = synchronized(lock) {
+                    val current = lineSink
+                    if (current == null) {
+                        buffered += line
+                        null
+                    } else {
+                        current
+                    }
                 }
+                sink?.invoke(line)
             }
         } catch (e: IOException) {
             LOG.debug("cuda-gdb MI stream closed", e)
         } finally {
             val exitCode = runCatching { started.waitFor() }.getOrDefault(-1)
-            synchronized(lock) { exitSink }?.invoke()
+            val exit = synchronized(lock) {
+                terminated = true
+                exitSink
+            }
+            exit?.invoke()
             notifyProcessTerminated(exitCode)
         }
     }

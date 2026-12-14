@@ -34,7 +34,7 @@ internal object CudaMiLaunchPlanner {
     private const val INTERPRETER_ARGUMENT = "--interpreter=mi2"
 
     private val SHELL_GDB_TOKEN = Regex(
-        """'[^']*cuda-gdb[^']*'|"[^"]*cuda-gdb[^"]*"|[^\s]*cuda-gdb[^\s]*"""
+        """'[^']*cuda-gdb[^']*'|"[^"]*cuda-gdb[^"]*"|[^\s;|&()<>]*cuda-gdb[^\s;|&()<>]*"""
     )
 
     private val CUDA_GDB_EXECUTABLE = Regex("""cuda-gdb(\.exe)?""")
@@ -71,8 +71,13 @@ internal object CudaMiLaunchPlanner {
     }
 
     private fun injectIntoShell(shellCommand: String): String? {
-        val match = SHELL_GDB_TOKEN.find(shellCommand) ?: return null
+        val match = SHELL_GDB_TOKEN.findAll(shellCommand).firstOrNull { isShellCudaGdbToken(it.value) } ?: return null
         val end = match.range.last + 1
         return shellCommand.substring(0, end) + " " + INTERPRETER_ARGUMENT + shellCommand.substring(end)
+    }
+
+    private fun isShellCudaGdbToken(token: String): Boolean {
+        val unquoted = token.removeSurrounding("'", "'").removeSurrounding("\"", "\"")
+        return isCudaGdbToken(unquoted)
     }
 }

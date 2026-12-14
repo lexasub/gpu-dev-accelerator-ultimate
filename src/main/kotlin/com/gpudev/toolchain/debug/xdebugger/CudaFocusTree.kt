@@ -95,7 +95,7 @@ internal object CudaFocusTreeBuilder {
         kernel: CudaKernelInfo,
         snapshot: CudaFocusSnapshot
     ): List<CudaFocusNode> {
-        val warps = snapshot.warps.filter { warpBelongsTo(it, kernel, snapshot) }.sortedBy { it.index }
+        val warps = snapshot.warps.filter { belongsToKernel(it.kernel, kernel, snapshot) }.sortedBy { it.index }
         if (warps.isNotEmpty()) {
             val knownWarps = warps.map { Triple(it.device, it.sm, it.index) }.toSet()
             val orphanLanes = snapshot.lanes
@@ -104,7 +104,9 @@ internal object CudaFocusTreeBuilder {
                 .map { laneNode(kernel, null, it.warp, it) }
             return warps.map { warpNode(kernel, it.blockIdx, it, snapshot) } + orphanLanes
         }
-        val threads = snapshot.threads.filter { it.kernel == kernel.index }.sortedBy { it.lane ?: 0 }
+        val threads = snapshot.threads
+            .filter { belongsToKernel(it.kernel, kernel, snapshot) }
+            .sortedBy { it.lane ?: it.threadIdx.x }
         if (threads.isNotEmpty()) {
             return threads.map { threadNode(kernel, it.blockIdx, it.warp ?: 0, it) }
         }
@@ -118,7 +120,7 @@ internal object CudaFocusTreeBuilder {
         snapshot: CudaFocusSnapshot
     ): CudaFocusNode {
         val warps = snapshot.warps
-            .filter { it.kernel == kernel.index && it.blockIdx == block.blockIdx }
+            .filter { belongsToKernel(it.kernel, kernel, snapshot) && it.blockIdx == block.blockIdx }
             .sortedBy { it.index }
         val detail = buildList {
             add(block.state)
@@ -126,6 +128,14 @@ internal object CudaFocusTreeBuilder {
             block.device?.let { add("dev $it") }
             block.sm?.let { add("SM $it") }
         }.joinToString(" · ")
+        val children = if (warps.isNotEmpty()) {
+            warps.map { warpNode(kernel, block.blockIdx, it, snapshot) }
+        } else {
+            snapshot.threads
+                .filter { belongsToKernel(it.kernel, kernel, snapshot) && it.blockIdx == block.blockIdx }
+                .sortedBy { it.lane ?: it.threadIdx.x }
+                .map { threadNode(kernel, block.blockIdx, it.warp ?: 0, it) }
+        }
         return CudaFocusNode(
             kind = CudaFocusNodeKind.BLOCK,
             label = "Block ${block.blockIdx}",
@@ -136,7 +146,7 @@ internal object CudaFocusTreeBuilder {
                 device = block.device,
                 sm = block.sm
             ),
-            children = warps.map { warpNode(kernel, block.blockIdx, it, snapshot) }
+            children = children
         )
     }
 
@@ -148,7 +158,7 @@ internal object CudaFocusTreeBuilder {
     ): CudaFocusNode {
         val threads = snapshot.threads
             .filter {
-                it.kernel == kernel.index && it.warp == warp.index &&
+                belongsToKernel(it.kernel, kernel, snapshot) && it.warp == warp.index &&
                     (block == null || it.blockIdx == block)
             }
             .sortedBy { it.lane ?: it.threadIdx.x }
@@ -220,11 +230,11 @@ internal object CudaFocusTreeBuilder {
         )
     )
 
-    private fun warpBelongsTo(
-        warp: CudaWarpInfo,
+    private fun belongsToKernel(
+        itemKernel: Int?,
         kernel: CudaKernelInfo,
         snapshot: CudaFocusSnapshot
-    ): Boolean = warp.kernel == kernel.index || (warp.kernel == null && snapshot.kernels.size == 1)
+    ): Boolean = itemKernel == kernel.index || (itemKernel == null && snapshot.kernels.size == 1)
 
     private fun sourceLocation(fileName: String, line: Int?): String? {
         if (fileName.isBlank()) return null

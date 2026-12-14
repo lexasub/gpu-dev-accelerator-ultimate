@@ -191,9 +191,11 @@ internal object CudaMiInfoParser {
     private fun splitInvocation(token: String, trailing: String): Pair<String, String> {
         val open = token.indexOf('(')
         if (open < 0) return token to trailing.trim()
-        val name = token.substring(0, open)
-        val inside = token.substring(open + 1).removeSuffix(")")
-        val raw = if (inside.isBlank()) trailing else inside
+        // When args contain spaces the regex splits the invocation across token/trailing; rejoin.
+        val whole = if (!token.endsWith(")") && trailing.isNotEmpty()) "$token $trailing" else token
+        val name = whole.substring(0, open)
+        val inside = whole.substring(open + 1).removeSuffix(")")
+        val raw = if (inside.isBlank()) trailing.trim() else inside
         return name to renderInvocationArguments(raw)
     }
 
@@ -201,16 +203,20 @@ internal object CudaMiInfoParser {
         val text = raw.trim().removePrefix(",").trim()
         val listStart = text.indexOf("args=")
         if (listStart >= 0) {
-            val value = CudaMiValueParser.parseValue(text.substring(listStart + "args=".length))
-            if (value is CudaMiValue.Sequence) {
-                return value.values.joinToString(", ") { item ->
-                    val fields = item as? CudaMiValue.Tuple
-                    if (fields == null) {
-                        (item as? CudaMiValue.Text)?.value.orEmpty()
-                    } else {
-                        fields.text("name") + "=" + fields.text("value").orEmpty()
+            try {
+                val value = CudaMiValueParser.parseValue(text.substring(listStart + "args=".length))
+                if (value is CudaMiValue.Sequence) {
+                    return value.values.joinToString(", ") { item ->
+                        val fields = item as? CudaMiValue.Tuple
+                        if (fields == null) {
+                            (item as? CudaMiValue.Text)?.value.orEmpty()
+                        } else {
+                            "${fields.text("name") ?: "arg"}=${fields.text("value").orEmpty()}"
+                        }
                     }
                 }
+            } catch (_: RuntimeException) {
+                return text
             }
         }
         return text

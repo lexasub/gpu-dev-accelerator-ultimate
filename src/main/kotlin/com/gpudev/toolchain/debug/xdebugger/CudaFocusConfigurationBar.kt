@@ -82,6 +82,7 @@ internal class CudaFocusConfigurationBar(
     /** Opens the Run Manager on a fresh CUDA GDB configuration and selects the result. */
     fun createConfiguration() {
         val before = service.configurations().toSet()
+        val selectedBefore = selectedConfiguration()
         val type = ConfigurationTypeUtil.findConfigurationType(CudaGdbRunConfigurationType.ID)
         val factory = type?.configurationFactories?.firstOrNull()
         if (factory == null) {
@@ -90,8 +91,8 @@ internal class CudaFocusConfigurationBar(
         }
         EditConfigurationsDialog(project, factory).show()
         val after = service.configurations()
-        val created = after.firstOrNull { it !in before } ?: after.lastOrNull()
-        refresh(created)
+        val created = after.firstOrNull { it !in before }
+        refresh(created ?: selectedBefore)
         created?.let(service::select)
     }
 

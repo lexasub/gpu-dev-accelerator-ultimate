@@ -60,9 +60,13 @@ private class Parser(private val text: String) {
     }
 
     private fun readField(fields: MutableList<CudaMiValue.Tuple.Field>): Boolean {
+        val start = index
         val key = readKey() ?: return false
         skipSpaces()
-        if (peek() != '=') return false
+        if (peek() != '=') {
+            index = start
+            return false
+        }
         index++
         fields += CudaMiValue.Tuple.Field(key, parseValue())
         skipSpaces()

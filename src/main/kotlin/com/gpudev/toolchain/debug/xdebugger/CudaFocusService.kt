@@ -75,38 +75,54 @@ internal class CudaFocusService(private val project: Project) : Disposable {
     /** Starts [configuration] (or the selected one) as an MI session; returns an error message. */
     fun start(configuration: CudaGdbRunConfiguration? = null): String? {
         if (synchronized(lock) { session != null }) return "A cuda-gdb MI session is already running"
-        val configuration = configuration ?: selectedConfiguration()
+        val target = configuration ?: selectedConfiguration()
             ?: return "No CUDA GDB configuration yet — click New… in the GPU CUDA Debug tool window"
-        val plan = CudaMiSessionStarter.plan(project, configuration.toSpec())
-        val ready = when (plan) {
+        val ready = when (val plan = CudaMiSessionStarter.plan(project, target.toSpec())) {
             is CudaMiLaunchPlan.Failure -> return plan.message
             is CudaMiLaunchPlan.Ready -> plan
         }
+        return startSession(ready)
+    }
+
+    private fun startSession(ready: CudaMiLaunchPlan.Ready): String? {
+        var holder: CudaMiSession? = null
         val newSession = CudaMiSession(
-            CudaMiProcessChannel(ready.argv, ready.workDirectory),
-            ::onEvent
-        )
+            CudaMiProcessChannel(ready.argv, ready.workDirectory)
+        ) { event -> onEvent(checkNotNull(holder), event) }
+        holder = newSession
         synchronized(lock) { session = newSession }
         return try {
             newSession.start()
-            val attached = synchronized(lock) { session === newSession }
-            if (!attached) return "cuda-gdb exited during startup"
-            val next = state.copy(
-                connected = true,
-                message = ready.header ?: "cuda-gdb MI session for ${ready.title}"
-            )
-            synchronized(lock) { state = next }
-            listeners.forEach { it(next) }
-            null
+            publishStarted(newSession, ready)
         } catch (e: Exception) {
             newSession.close()
-            synchronized(lock) { if (session === newSession) session = null }
-            val message = e.localizedMessage ?: "Could not start cuda-gdb in MI mode"
-            val next = state.copy(connected = false, running = false, message = message)
-            synchronized(lock) { state = next }
-            listeners.forEach { it(next) }
-            message
+            publishStartFailure(newSession, e.localizedMessage ?: "Could not start cuda-gdb in MI mode")
         }
+    }
+
+    private fun publishStarted(newSession: CudaMiSession, ready: CudaMiLaunchPlan.Ready): String? {
+        val next = synchronized(lock) {
+            if (session !== newSession) return@synchronized null
+            state.copy(
+                connected = true,
+                message = ready.header ?: "cuda-gdb MI session for ${ready.title}"
+            ).also { state = it }
+        }
+        if (next == null) {
+            newSession.close()
+            return "cuda-gdb exited during startup"
+        }
+        listeners.forEach { it(next) }
+        return null
+    }
+
+    private fun publishStartFailure(newSession: CudaMiSession, message: String): String {
+        val next = synchronized(lock) {
+            if (session === newSession) session = null
+            state.copy(connected = false, running = false, message = message).also { state = it }
+        }
+        listeners.forEach { it(next) }
+        return next.message
     }
 
     fun stop() {
@@ -178,8 +194,9 @@ internal class CudaFocusService(private val project: Project) : Disposable {
         stop()
     }
 
-    private fun onEvent(event: CudaMiEvent) {
+    private fun onEvent(source: CudaMiSession, event: CudaMiEvent) {
         val next = synchronized(lock) {
+            if (source !== session) return
             state = when (event) {
                 is CudaMiEvent.Snapshot -> state.copy(connected = true, snapshot = event.snapshot)
                 is CudaMiEvent.Message -> state.copy(connected = true, message = event.text)

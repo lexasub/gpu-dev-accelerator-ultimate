@@ -159,11 +159,101 @@ internal object CudaMiRecords {
 
     /** Reads one top-level `key=value` field from an MI record body. */
     fun field(body: String, key: String): String? {
-        val pattern = Regex("(?:^|,)\\s*" + Regex.escape(key) + "=(\"(?:\\\\.|[^\"\\\\])*\"|[^,]*)")
-        val match = pattern.find(body) ?: return null
-        val value = match.groupValues[1]
+        val value = topLevelValue(body, key) ?: return null
         if (!value.startsWith("\"")) return value
         return CudaMiText.decode(value.substring(1, value.length - 1))
+    }
+
+    private fun topLevelValue(body: String, key: String): String? {
+        var index = 0
+        while (index < body.length) {
+            index = skipSpaces(body, index)
+            if (index >= body.length) return null
+            if (matchesTopLevelKey(body, index, key)) {
+                return readTopLevelValue(body, index + key.length + 1)
+            }
+            index = nextTopLevelFieldStart(body, index)
+            if (index < 0) return null
+        }
+        return null
+    }
+
+    private fun matchesTopLevelKey(body: String, index: Int, key: String): Boolean {
+        if (!isFieldBoundary(body, index)) return false
+        if (!body.regionMatches(index, key, 0, key.length)) return false
+        val separator = index + key.length
+        return separator < body.length && body[separator] == '='
+    }
+
+    private fun isFieldBoundary(body: String, index: Int): Boolean {
+        if (index == 0) return true
+        var previous = index - 1
+        while (previous >= 0 && body[previous].isWhitespace()) previous--
+        return previous < 0 || body[previous] == ','
+    }
+
+    private fun nextTopLevelFieldStart(body: String, index: Int): Int {
+        var i = index
+        var depth = 0
+        var inString = false
+        var escape = false
+        while (i < body.length) {
+            val ch = body[i]
+            if (inString) {
+                if (escape) {
+                    escape = false
+                } else if (ch == '\\') {
+                    escape = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                i++
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{', '[' -> depth++
+                '}', ']' -> if (depth > 0) depth--
+                ',' -> if (depth == 0) return i + 1
+            }
+            i++
+        }
+        return -1
+    }
+
+    private fun readTopLevelValue(body: String, start: Int): String {
+        var i = start
+        var depth = 0
+        var inString = false
+        var escape = false
+        while (i < body.length) {
+            val ch = body[i]
+            if (inString) {
+                if (escape) {
+                    escape = false
+                } else if (ch == '\\') {
+                    escape = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                i++
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{', '[' -> depth++
+                '}', ']' -> if (depth > 0) depth--
+                ',' -> if (depth == 0) return body.substring(start, i)
+            }
+            i++
+        }
+        return body.substring(start, i)
+    }
+
+    private fun skipSpaces(body: String, start: Int): Int {
+        var index = start
+        while (index < body.length && body[index].isWhitespace()) index++
+        return index
     }
 }
 

@@ -20,7 +20,7 @@ internal object CudaMiSessionStarter {
 
     fun plan(project: Project, spec: CudaGdbRunSpec): CudaMiLaunchPlan {
         val resolved = ToolchainResolver.resolve(project)
-        val gdb = GpuToolchain.cudaGdb(project)
+        val gdb = if (spec.gdbPath.isNotBlank()) null else GpuToolchain.cudaGdb(project)
         return when (val resolution = spec.resolve(resolved, gdb)) {
             is CudaGdbRunSpec.Resolution.Failure -> CudaMiLaunchPlan.Failure(resolution.message)
             is CudaGdbRunSpec.Resolution.Ready -> CudaMiLaunchPlanner.plan(resolution.request)

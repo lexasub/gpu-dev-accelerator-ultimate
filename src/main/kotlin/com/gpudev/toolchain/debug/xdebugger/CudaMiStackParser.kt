@@ -72,17 +72,18 @@ internal object CudaMiStackParser {
     /** `@local`, `@generic`, `@register`, `@parameter` and future address spaces. */
     private val ADDRESS_SPACE = Regex("""@[A-Za-z_][A-Za-z0-9_]*""")
 
-    private val CV_QUALIFIER = Regex("""\b(?:const|volatile|restrict|__restrict__)\b""")
+    private val CV_QUALIFIER = Regex("""\b(?:const|volatile|__restrict__|__restrict|restrict)\b""")
 
     private val WHITESPACE = Regex("""\s+""")
 
     /**
      * A bare type that is not a C/CUDA primitive is a user-defined aggregate. cuda-gdb prints
      * structs without the `struct` keyword in CUDA/C++ sources (`@local Point`), while primitives
-     * and typedefs stay lowercase (`int`, `size_t`, `cudaError_t`).
+     * and typedefs stay lowercase (`int`, `size_t`, `cudaError_t`). Qualified names (`ns::Point`,
+     * `thrust::device_vector<int>`) are treated as aggregates too.
      */
     private fun isUserDefinedType(normalized: String): Boolean =
-        USER_DEFINED_TYPE.matches(normalized)
+        normalized.contains("::") || USER_DEFINED_TYPE.matches(normalized)
 
     private val USER_DEFINED_TYPE = Regex("""[A-Z][A-Za-z0-9_]*(?:<.*>)?(?: \*)?$""")
 

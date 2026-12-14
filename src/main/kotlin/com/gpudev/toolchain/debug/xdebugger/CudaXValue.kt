@@ -36,8 +36,13 @@ internal class CudaXValue(
             requestExpansion(node)
             return
         }
-        val children = XValueChildrenList(variable.children.size)
-        variable.children.flatMap(::membersOf).forEach { member ->
+        val members = variable.children.flatMap(::membersOf)
+        if (members.isEmpty()) {
+            requestExpansion(node)
+            return
+        }
+        val children = XValueChildrenList(members.size)
+        members.forEach { member ->
             children.add(member.name, CudaXValue(member, level, "$expression.${member.name}", expand))
         }
         node.addChildren(children, true)
@@ -49,7 +54,10 @@ internal class CudaXValue(
 
     /** Nothing is known yet: ask the session for the children and show the placeholder meanwhile. */
     private fun requestExpansion(node: XCompositeNode) {
-        if (!hasChildren) return
+        if (!hasChildren) {
+            node.addChildren(XValueChildrenList.EMPTY, true)
+            return
+        }
         expand(CudaVariableRef(level, expression, variable.varObj))
         node.setMessage("Loading…", null, SimpleTextAttributes.GRAYED_ATTRIBUTES, null)
     }
