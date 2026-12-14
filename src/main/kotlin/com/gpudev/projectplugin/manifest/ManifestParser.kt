@@ -45,20 +45,17 @@ class ManifestParser {
 
     /** Reads [path] and parses it. A missing, oversized or unreadable file is a failure, never an exception. */
     fun parseFile(path: Path, maxBytes: Long = MAX_MANIFEST_BYTES): ManifestParseResult {
-        val text = try {
-            if (!Files.isRegularFile(path)) {
-                return ManifestParseResult.Failed(listOf(issue(ROOT, "cannot read $path: not a regular file")))
-            }
-            if (Files.size(path) > maxBytes) {
-                return ManifestParseResult.Failed(listOf(issue(ROOT, "cannot read $path: file is too large")))
-            }
+        val text = runCatching {
+            if (!Files.isRegularFile(path)) throw IOException("not a regular file")
+            if (Files.size(path) > maxBytes) throw IOException("file is too large")
             Files.readString(path)
-        } catch (_: NoSuchFileException) {
-            return ManifestParseResult.Failed(listOf(issue(ROOT, "cannot read $path: no such file")))
-        } catch (e: IOException) {
-            return ManifestParseResult.Failed(listOf(issue(ROOT, "cannot read $path: ${e.message ?: "unknown error"}")))
-        } catch (_: SecurityException) {
-            return ManifestParseResult.Failed(listOf(issue(ROOT, "cannot read $path: access denied")))
+        }.getOrElse { failure ->
+            val reason = when (failure) {
+                is NoSuchFileException -> "no such file"
+                is SecurityException -> "access denied"
+                else -> failure.message ?: "unknown error"
+            }
+            return ManifestParseResult.Failed(listOf(issue(ROOT, "cannot read $path: $reason")))
         }
         return parse(text)
     }

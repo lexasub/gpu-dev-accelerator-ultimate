@@ -5,6 +5,7 @@
 package com.gpudev.transport.ui
 
 import com.gpudev.profiler.import.ImportedNsysReport
+import com.gpudev.projectplugin.manifest.PluginManifest
 import com.gpudev.projectplugin.load.PluginStatus
 import com.gpudev.projectplugin.load.ProcessCommandRunner
 import com.gpudev.projectplugin.load.ProjectPluginService
@@ -34,131 +35,135 @@ import javax.swing.SwingUtilities
  * are invented from transport data.
  */
 object TransportTab {
-    private const val MAX_REPORT_BYTES: Long = 4L * 1024L * 1024L
-
     internal fun create(
         project: Project,
         nsysReport: () -> ImportedNsysReport? = { null }
-    ): JComponent {
-        val panel = TransportPanel()
-        val status = JBLabel()
-        val service = ProjectPluginService.getInstance(project)
-        val runner = TransportReportRunner(runner = ProcessCommandRunner(), tempDirectory = TransportTempDirectory.SYSTEM)
-        val busy = AtomicBoolean(false)
+    ): JComponent = TransportTabController(project, nsysReport).component()
+}
 
-        lateinit var attach: JButton
-        lateinit var reload: JButton
-        lateinit var detach: JButton
-        lateinit var run: JButton
+private class TransportTabController(
+    private val project: Project,
+    private val nsysReport: () -> ImportedNsysReport?
+) {
+    private val service = ProjectPluginService.getInstance(project)
+    private val runner = TransportReportRunner(
+        runner = ProcessCommandRunner(),
+        tempDirectory = TransportTempDirectory.SYSTEM
+    )
+    private val panel = TransportPanel()
+    private val status = JBLabel()
+    private val busy = AtomicBoolean(false)
 
-        fun setBusy(value: Boolean, message: String? = null) {
-            busy.set(value)
-            attach.isEnabled = !value
-            reload.isEnabled = !value
-            detach.isEnabled = !value
-            run.isEnabled = !value
-            if (message != null) status.text = message
-        }
+    private val attachButton = actionButton(
+        "Attach plugin…",
+        "Choose a plugin directory (folder containing plugin.json)"
+    ) { chooseAndAttach() }
+    private val reloadButton = actionButton(
+        "Reload",
+        "Re-read and re-validate the attached plugin"
+    ) { reloadPlugin() }
+    private val detachButton = actionButton(
+        "Detach",
+        "Detach the plugin from this project"
+    ) { detachPlugin() }
+    private val runButton = actionButton(
+        "Run transport-report",
+        "Run the plugin's transport-report command and load its report"
+    ) { runTransportReport() }
 
-        fun runBackground(message: String, task: () -> String) {
-            if (!busy.compareAndSet(false, true)) return
-            setBusy(true, message)
-            val thread = Thread({
-                val result = try {
-                    task()
-                } catch (failure: Exception) {
-                    "Plugin operation failed: ${failure.message ?: failure::class.java.name}"
-                }
-                SwingUtilities.invokeLater {
-                    setBusy(false)
-                    status.text = result
-                }
-            }, "gpudev-transport-plugin")
-            thread.isDaemon = true
-            thread.start()
-        }
-
-        attach = JButton("Attach plugin…").apply {
-            toolTipText = "Choose a plugin directory (folder containing plugin.json)"
-            addActionListener {
-                val descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor()
-                    .withTitle("Attach Project Plugin")
-                    .withDescription("Select the plugin directory (contains plugin.json)")
-                val dir = FileChooser.chooseFile(descriptor, project, null) ?: return@addActionListener
-                val selected = dir.toNioPath()
-                runBackground("Attaching plugin…") {
-                    statusSummary(service.attach(selected))
-                }
-            }
-        }
-        reload = JButton("Reload").apply {
-            toolTipText = "Re-read and re-validate the attached plugin"
-            addActionListener {
-                runBackground("Reloading plugin…") {
-                    val pluginStatus = service.reload()
-                    if (pluginStatus == null) "No plugin attached" else statusSummary(pluginStatus)
-                }
-            }
-        }
-        detach = JButton("Detach").apply {
-            toolTipText = "Detach the plugin from this project"
-            addActionListener {
-                if (busy.get()) return@addActionListener
-                service.detach()
-                status.text = "No plugin attached"
-            }
-        }
-        run = JButton("Run transport-report").apply {
-            toolTipText = "Run the plugin's transport-report command and load its report"
-            addActionListener {
-                runTransportReport(project, service, runner, panel, status, ::runBackground)
-            }
-        }
-        val load = JButton("Load JSON…").apply {
-            toolTipText = "Open the JSON written by the plugin's transport-report command"
-            addActionListener { loadJson(project, panel, status) }
-        }
-        val nsys = JButton("Refresh NSYS bubbles").apply {
-            toolTipText = "Show GPU busy/idle bubbles derived from the current NSYS report"
-            addActionListener { refreshNsys(nsysReport, panel, status) }
-        }
-
+    fun component(): JComponent {
+        val load = actionButton(
+            "Load JSON…",
+            "Open the JSON written by the plugin's transport-report command"
+        ) { loadJson() }
+        val nsys = actionButton(
+            "Refresh NSYS bubbles",
+            "Show GPU busy/idle bubbles derived from the current NSYS report"
+        ) { refreshNsys() }
         val toolbar = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
-            add(attach)
-            add(reload)
-            add(detach)
-            add(run)
+            add(attachButton)
+            add(reloadButton)
+            add(detachButton)
+            add(runButton)
             add(load)
             add(nsys)
             add(status)
         }
-
-        val existing = service.status()
-        if (existing != null) {
-            showStatus(existing, status)
-        } else if (service.pluginDir() != null) {
-            runBackground("Loading attached plugin…") {
-                val loaded = service.reload()
-                if (loaded == null) "No plugin attached" else statusSummary(loaded)
-            }
-        } else {
-            status.text = "No plugin attached"
-        }
-
+        restoreOnOpen()
         return JPanel(BorderLayout()).apply {
             add(toolbar, BorderLayout.NORTH)
             add(panel.component, BorderLayout.CENTER)
         }
     }
 
-    private fun runTransportReport(
-        project: Project,
-        service: ProjectPluginService,
-        runner: TransportReportRunner,
-        panel: TransportPanel,
-        status: JBLabel,
-        runBackground: (String, () -> String) -> Unit
-    ) {
+    private fun actionButton(label: String, tooltip: String, action: () -> Unit): JButton =
+        JButton(label).apply {
+            toolTipText = tooltip
+            addActionListener { action() }
+        }
+
+    private fun setBusy(value: Boolean) {
+        busy.set(value)
+        attachButton.isEnabled = !value
+        reloadButton.isEnabled = !value
+        detachButton.isEnabled = !value
+        runButton.isEnabled = !value
+    }
+
+    private fun runBackground(message: String, task: () -> String) {
+        if (!busy.compareAndSet(false, true)) return
+        setBusy(true)
+        status.text = message
+        val thread = Thread({
+            val result = try {
+                task()
+            } catch (failure: Exception) {
+                "Plugin operation failed: ${failure.message ?: failure::class.java.name}"
+            }
+            SwingUtilities.invokeLater {
+                setBusy(false)
+                status.text = result
+            }
+        }, "gpudev-transport-plugin")
+        thread.isDaemon = true
+        thread.start()
+    }
+
+    private fun restoreOnOpen() {
+        val existing = service.status()
+        when {
+            existing != null -> status.text = statusSummary(existing)
+            service.pluginDir() != null -> runBackground("Loading attached plugin…") {
+                val loaded = service.reload()
+                if (loaded == null) "No plugin attached" else statusSummary(loaded)
+            }
+            else -> status.text = "No plugin attached"
+        }
+    }
+
+    private fun chooseAndAttach() {
+        val descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor()
+            .withTitle("Attach Project Plugin")
+            .withDescription("Select the plugin directory (contains plugin.json)")
+        val dir = FileChooser.chooseFile(descriptor, project, null) ?: return
+        val selected = dir.toNioPath()
+        runBackground("Attaching plugin…") { statusSummary(service.attach(selected)) }
+    }
+
+    private fun reloadPlugin() {
+        runBackground("Reloading plugin…") {
+            val pluginStatus = service.reload()
+            if (pluginStatus == null) "No plugin attached" else statusSummary(pluginStatus)
+        }
+    }
+
+    private fun detachPlugin() {
+        if (busy.get()) return
+        service.detach()
+        status.text = "No plugin attached"
+    }
+
+    private fun runTransportReport() {
         val pluginStatus = service.status()
         if (pluginStatus == null) {
             status.text = "No plugin attached. Use Attach plugin… first."
@@ -168,18 +173,13 @@ object TransportTab {
             status.text = "Plugin is not valid: ${statusSummary(pluginStatus)}"
             return
         }
-        val manifest = pluginStatus.manifest ?: run {
+        val manifest = pluginStatus.manifest
+        if (manifest == null) {
             status.text = "Plugin manifest is missing."
             return
         }
-        val command = manifest.commands[TRANSPORT_COMMAND]
-        if (command == null) {
-            val names = manifest.commands.keys.sorted().joinToString(", ")
-            status.text = if (names.isEmpty()) {
-                "Plugin declares no commands (expected '$TRANSPORT_COMMAND')."
-            } else {
-                "Plugin has no '$TRANSPORT_COMMAND' command (available: $names)."
-            }
+        if (TRANSPORT_COMMAND !in manifest.commands) {
+            status.text = missingCommandMessage(manifest)
             return
         }
         val basePath = project.basePath?.let { Path.of(it) }
@@ -204,20 +204,19 @@ object TransportTab {
         }
     }
 
-    private fun loadJson(project: Project, panel: TransportPanel, status: JBLabel) {
+    private fun missingCommandMessage(manifest: PluginManifest): String {
+        val names = manifest.commands.keys.sorted().joinToString(", ")
+        return if (names.isEmpty()) {
+            "Plugin declares no commands (expected '$TRANSPORT_COMMAND')."
+        } else {
+            "Plugin has no '$TRANSPORT_COMMAND' command (available: $names)."
+        }
+    }
+
+    private fun loadJson() {
         val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor("json")
         val file = FileChooser.chooseFile(descriptor, project, null) ?: return
-        val path = file.toNioPath()
-        val text = try {
-            if (!Files.isRegularFile(path) || Files.size(path) > MAX_REPORT_BYTES) {
-                status.text = "Cannot read ${file.name}: file is missing or too large"
-                return
-            }
-            Files.readString(path)
-        } catch (failure: Exception) {
-            status.text = "Cannot read ${file.name}: ${failure.message}"
-            return
-        }
+        val text = readJson(file.toNioPath()) ?: return
         when (val result = TransportReportParser.parse(text)) {
             is TransportParseResult.Ok -> {
                 panel.showReport(result.report)
@@ -230,11 +229,21 @@ object TransportTab {
         }
     }
 
-    private fun refreshNsys(
-        nsysReport: () -> ImportedNsysReport?,
-        panel: TransportPanel,
-        status: JBLabel
-    ) {
+    private fun readJson(path: Path): String? {
+        val name = path.fileName?.toString() ?: path.toString()
+        return try {
+            if (!Files.isRegularFile(path) || Files.size(path) > MAX_REPORT_BYTES) {
+                status.text = "Cannot read $name: file is missing or too large"
+                return null
+            }
+            Files.readString(path)
+        } catch (failure: Exception) {
+            status.text = "Cannot read $name: ${failure.message}"
+            null
+        }
+    }
+
+    private fun refreshNsys() {
         val imported = nsysReport()
         if (imported == null) {
             panel.showNsysSummary(null)
@@ -246,12 +255,9 @@ object TransportTab {
         status.text = if (summary.windowNs == null) {
             "NSYS report has no GPU work events; no bubbles to show."
         } else {
-            "NSYS bubbles: busy ${formatMs(summary.gpuBusyMs)} ms, idle ${formatMs(summary.gpuGapMs)} ms"
+            "NSYS bubbles: busy ${"%.3f".format(java.util.Locale.US, summary.gpuBusyMs)} ms, " +
+                "idle ${"%.3f".format(java.util.Locale.US, summary.gpuGapMs)} ms"
         }
-    }
-
-    private fun showStatus(pluginStatus: PluginStatus?, status: JBLabel) {
-        status.text = statusSummary(pluginStatus)
     }
 
     private fun statusSummary(pluginStatus: PluginStatus?): String {
@@ -273,7 +279,8 @@ object TransportTab {
         }
     }
 
-    private fun formatMs(value: Double): String = String.format(java.util.Locale.US, "%.3f", value)
-
-    private const val TRANSPORT_COMMAND = "transport-report"
+    private companion object {
+        const val TRANSPORT_COMMAND = "transport-report"
+        const val MAX_REPORT_BYTES: Long = 4L * 1024L * 1024L
+    }
 }

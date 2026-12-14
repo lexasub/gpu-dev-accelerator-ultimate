@@ -57,7 +57,21 @@ class PluginValidator {
         issues: MutableList<ValidationIssue>
     ): PluginManifest? {
         val manifestPath = directory.manifestPath()
-            ?: return missingManifest(directory, issues)
+        if (manifestPath == null) {
+            val lexical = runCatching {
+                directory.root.toAbsolutePath().normalize().resolve(PluginManifest.FILE_NAME)
+            }.getOrNull()
+            val exists = lexical != null && Files.exists(lexical, LinkOption.NOFOLLOW_LINKS)
+            issues += error(
+                MANIFEST_PATH,
+                if (exists) {
+                    "plugin manifest escapes the plugin directory or is not a readable regular file"
+                } else {
+                    "cannot read plugin.json: no such file"
+                }
+            )
+            return null
+        }
         return when (val result = ManifestParser().parseFile(manifestPath)) {
             is ManifestParseResult.Ok -> result.manifest
             is ManifestParseResult.Failed -> {
@@ -65,21 +79,6 @@ class PluginValidator {
                 null
             }
         }
-    }
-
-    private fun missingManifest(
-        directory: PluginDirectory,
-        issues: MutableList<ValidationIssue>
-    ): PluginManifest? {
-        val lexical = runCatching { directory.root.toAbsolutePath().normalize().resolve(PluginManifest.FILE_NAME) }.getOrNull()
-        val exists = lexical != null && java.nio.file.Files.exists(lexical, java.nio.file.LinkOption.NOFOLLOW_LINKS)
-        val message = if (exists) {
-            "plugin manifest escapes the plugin directory or is not a readable regular file"
-        } else {
-            "cannot read plugin.json: no such file"
-        }
-        issues += error(MANIFEST_PATH, message)
-        return null
     }
 
     private fun validateFields(manifest: PluginManifest, issues: MutableList<ValidationIssue>) {
