@@ -239,4 +239,22 @@ class CudaMiInfoParserTest {
         assertTrue(CudaMiInfoParser.parseDevices("").isEmpty())
         assertNull(CudaFocusParser.parse(""))
     }
+
+    @Test
+    fun `rejoins invocation args containing spaces and tolerates malformed args`() {
+        val text = """
+              Kernel Parent Dev Grid Status   SMs Mask   GridDim  BlockDim      Name Args
+            *      0      -   0    1 Active 0x00ffffff (1,1,1) (1,1,1) probeKernel(,args=[{name="out",value="0x7fffd1400000"}, {name="n",value="42"}])
+                   1      -   0    1 Active 0x00ffffff (1,1,1) (1,1,1) broken(,args=[{name="out",value= }])
+        """.trimIndent()
+
+        val kernels = CudaMiInfoParser.parseKernels(text)
+
+        assertEquals(2, kernels.size)
+        assertEquals("probeKernel", kernels[0].name)
+        assertEquals("out=0x7fffd1400000, n=42", kernels[0].args)
+        assertEquals("broken", kernels[1].name)
+        // malformed args must not throw; parser may return a best-effort/partial decode
+        assertTrue(kernels[1].args.isNotBlank())
+    }
 }

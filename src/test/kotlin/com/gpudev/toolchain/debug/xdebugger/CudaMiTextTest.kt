@@ -84,4 +84,20 @@ class CudaMiTextTest {
         assertEquals(CudaMiRecord.Other("(cuda-gdb)"), CudaMiRecords.parse("(cuda-gdb)"))
         assertEquals(CudaMiRecord.Other(""), CudaMiRecords.parse(""))
     }
+
+    @Test
+    fun `field parsing keeps quoted commas inside a value`() {
+        val record = CudaMiRecords.parse("^error,msg=\"a,b,c\",code=\"2\"") as CudaMiRecord.Result
+
+        assertEquals("a,b,c", record.message)
+        assertEquals("2", CudaMiRecords.field("msg=\"a,b,c\",code=\"2\"", "code"))
+    }
+
+    @Test
+    fun `field parsing ignores key-like text inside quoted values`() {
+        val body = "msg=\"reason=not-this\",reason=\"real\""
+
+        assertEquals("real", CudaMiRecords.field(body, "reason"))
+        assertEquals("reason=not-this", CudaMiRecords.field(body, "msg"))
+    }
 }

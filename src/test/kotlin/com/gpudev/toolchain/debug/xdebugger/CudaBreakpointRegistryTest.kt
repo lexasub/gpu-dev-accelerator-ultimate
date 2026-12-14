@@ -82,6 +82,19 @@ class CudaBreakpointRegistryTest {
     }
 
     @Test
+    fun `forgetting a pending insert stops it from claiming the next reply`() {
+        val registry = CudaBreakpointRegistry()
+
+        registry.expect(first)
+        registry.forget(first)
+
+        registry.expect(second)
+        assertEquals(second, registry.acceptResponse(reply(7)))
+        assertNull(registry.numberFor(first))
+        assertEquals(7L, registry.numberFor(second))
+    }
+
+    @Test
     fun `reject with no pending insert returns null`() {
         val registry = CudaBreakpointRegistry()
 

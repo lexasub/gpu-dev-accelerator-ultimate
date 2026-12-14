@@ -55,6 +55,24 @@ class CudaMiLaunchPlannerTest {
     }
 
     @Test
+    fun `shell injection skips cuda-gdb-wrapper false positive and picks real cuda-gdb`() {
+        val remote =
+            "cd '/ws' && exec '/usr/bin/cuda-gdb-wrapper' '--shim' && '/opt/cuda/bin/cuda-gdb' '--args' '/ws/app'"
+        val injected = CudaMiLaunchPlanner.inject(listOf("ssh", "-tt", "gpu.example", remote))
+
+        assertEquals(
+            listOf(
+                "ssh",
+                "-tt",
+                "gpu.example",
+                "cd '/ws' && exec '/usr/bin/cuda-gdb-wrapper' '--shim' && " +
+                    "'/opt/cuda/bin/cuda-gdb' --interpreter=mi2 '--args' '/ws/app'"
+            ),
+            injected
+        )
+    }
+
+    @Test
     fun `does not add the flag twice`() {
         val command = listOf("cuda-gdb", "--interpreter=mi2", "--args", "/app")
         assertEquals(command, CudaMiLaunchPlanner.inject(command))

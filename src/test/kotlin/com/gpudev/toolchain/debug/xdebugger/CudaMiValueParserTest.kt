@@ -75,4 +75,22 @@ class CudaMiValueParserTest {
         assertEquals("var1", (value as CudaMiValue.Tuple).text("name"))
         assertNull(CudaMiValueParser.parseValue(""))
     }
+
+    @Test
+    fun `malformed tuple key without equals keeps parsed prefix`() {
+        val value = CudaMiValueParser.parseValue("{name=\"ok\",broken other=\"x\"}") as CudaMiValue.Tuple
+
+        assertEquals(1, value.fields.size)
+        assertEquals("ok", value.text("name"))
+        assertNull(value.text("other"))
+    }
+
+    @Test
+    fun `malformed top-level key without equals does not consume following field`() {
+        val fields = CudaMiValueParser.parseFields("name=\"ok\",broken other=\"x\"")
+
+        assertEquals(1, fields.fields.size)
+        assertEquals("ok", fields.text("name"))
+        assertNull(fields.text("other"))
+    }
 }

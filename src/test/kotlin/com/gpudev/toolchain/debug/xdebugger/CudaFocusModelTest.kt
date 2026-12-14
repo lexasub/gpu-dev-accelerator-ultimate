@@ -117,6 +117,14 @@ class CudaFocusModelTest {
     }
 
     @Test
+    fun `fromGroups returns null when group range is out of bounds`() {
+        val match = Regex("""(\d+) (\d+) (\d+)""").find("7 2 3")!!
+
+        assertNull(CudaDim3.fromGroups(match, -1))
+        assertNull(CudaDim3.fromGroups(match, 2))
+    }
+
+    @Test
     fun `the default focus path is empty and has no text`() {
         val path = CudaFocusPath()
 

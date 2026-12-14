@@ -82,6 +82,19 @@ class CudaMiStackParserTest {
     }
 
     @Test
+    fun `__restrict pointers and qualified or template names are expandable`() {
+        assertTrue(CudaMiStackParser.canExpand(0, "float * __restrict"))
+        assertTrue(CudaMiStackParser.canExpand(0, "const float * __restrict"))
+        assertTrue(CudaMiStackParser.canExpand(0, "__restrict__ float *"))
+        assertTrue(CudaMiStackParser.canExpand(0, "@generic float * __restrict"))
+
+        assertTrue(CudaMiStackParser.canExpand(0, "ns::Point"))
+        assertTrue(CudaMiStackParser.canExpand(0, "my::nested::Type"))
+        assertTrue(CudaMiStackParser.canExpand(0, "MyContainer<int>"))
+        assertTrue(CudaMiStackParser.canExpand(0, "ns::Vec<int>"))
+    }
+
+    @Test
     fun `malformed rows are skipped`() {
         assertTrue(CudaMiStackParser.parseFrames("stack=[frame={func=\"main\"},frame={level=\"x\"}]").isEmpty())
         assertTrue(CudaMiStackParser.parseVariables("variables=[{type=\"int\"},garbage]").isEmpty())

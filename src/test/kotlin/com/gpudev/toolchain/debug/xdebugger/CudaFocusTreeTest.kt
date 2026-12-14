@@ -208,6 +208,24 @@ class CudaFocusTreeTest {
     }
 
     @Test
+    fun `block with threads but no warp rows renders thread children`() {
+        val roots = CudaFocusTreeBuilder.build(
+            CudaFocusSnapshot(
+                devices = listOf(device),
+                kernels = listOf(kernel),
+                blocks = listOf(block),
+                threads = listOf(thread)
+            )
+        )
+
+        val blockNode = roots.single().children.single().children.single()
+        assertEquals(CudaFocusNodeKind.BLOCK, blockNode.kind)
+        val laneNode = blockNode.children.single()
+        assertEquals("Lane 3", laneNode.label)
+        assertEquals(CudaDim3(3, 0, 0), laneNode.focus.thread)
+    }
+
+    @Test
     fun `plain gdb snapshots carry no CUDA nodes`() {
         val roots = CudaFocusTreeBuilder.build(
             CudaFocusSnapshot(
