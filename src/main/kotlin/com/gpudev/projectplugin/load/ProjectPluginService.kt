@@ -1,0 +1,98 @@
+/*
+ * Copyright (c) 2026 Alex (github.com/lexasub).
+ * Licensed under the Apache License, Version 2.0. See LICENSE for details.
+ */
+package com.gpudev.projectplugin.load
+
+import com.gpudev.projectplugin.manifest.ManifestParseResult
+import com.gpudev.projectplugin.manifest.ManifestParser
+import com.gpudev.projectplugin.settings.ProjectPluginSettings
+import com.gpudev.projectplugin.validate.PluginValidator
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.project.Project
+import java.nio.file.Path
+
+/**
+ * Pure load/attach logic for a project plugin.
+ *
+ * Kept free of IntelliJ [Project] fixtures so tests can exercise real manifest parsing and
+ * validation against temp directories. [ProjectPluginService] delegates to it.
+ */
+class ProjectPluginLoader(
+    private val validator: PluginValidator = PluginValidator(),
+    private val manifestParser: ManifestParser = ManifestParser(),
+    private val registry: PluginRegistry = PluginRegistry()
+) {
+
+    fun status(pluginDir: String?): PluginStatus? = key(pluginDir)?.let { registry.status(it) }
+
+    fun pluginDir(pluginDir: String?): Path? = key(pluginDir)?.let { Path.of(it) }
+
+    fun attach(state: ProjectPluginSettings.State, dir: Path): PluginStatus {
+        val normalized = normalize(dir)
+        val status = load(normalized)
+        registry.clear()
+        registry.attach(normalized.toString(), status)
+        state.pluginDir = normalized.toString()
+        return status
+    }
+
+    fun detach(state: ProjectPluginSettings.State) {
+        registry.clear()
+        state.pluginDir = null
+    }
+
+    fun reload(state: ProjectPluginSettings.State): PluginStatus? {
+        val dir = pluginDir(state.pluginDir) ?: return null
+        val status = load(dir)
+        registry.clear()
+        registry.attach(dir.toString(), status)
+        return status
+    }
+
+    internal fun load(dir: Path): PluginStatus {
+        val normalized = normalize(dir)
+        val report = validator.validate(normalized)
+        val manifest = when (val result = manifestParser.parseFile(PluginDirectory(normalized).manifestPath())) {
+            is ManifestParseResult.Ok -> result.manifest
+            is ManifestParseResult.Failed -> null
+        }
+        return PluginStatus(normalized, manifest, report)
+    }
+
+    private fun key(pluginDir: String?): String? {
+        val raw = pluginDir?.takeIf { it.isNotBlank() } ?: return null
+        return normalize(Path.of(raw)).toString()
+    }
+
+    private fun normalize(dir: Path): Path = dir.toAbsolutePath().normalize()
+}
+
+/**
+ * Project-level owner of the attached plugin. Persists the plugin directory in
+ * [ProjectPluginSettings] and keeps the loaded [PluginStatus] in a [PluginRegistry].
+ */
+@Service(Service.Level.PROJECT)
+class ProjectPluginService(private val project: Project) {
+
+    private val loader = ProjectPluginLoader()
+
+    fun status(): PluginStatus? = loader.status(settings().pluginDir)
+
+    fun pluginDir(): Path? = loader.pluginDir(settings().pluginDir)
+
+    fun attach(dir: Path): PluginStatus = loader.attach(settings(), dir)
+
+    fun detach() {
+        loader.detach(settings())
+    }
+
+    fun reload(): PluginStatus? = loader.reload(settings())
+
+    private fun settings(): ProjectPluginSettings.State = ProjectPluginSettings.getInstance(project).state
+
+    companion object {
+        fun getInstance(project: Project): ProjectPluginService =
+            project.getService(ProjectPluginService::class.java)
+    }
+}
