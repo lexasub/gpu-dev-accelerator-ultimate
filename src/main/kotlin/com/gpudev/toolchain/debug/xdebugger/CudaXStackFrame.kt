@@ -8,6 +8,7 @@ import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.ui.ColoredTextContainer
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.xdebugger.XSourcePosition
+import com.intellij.xdebugger.evaluation.XDebuggerEvaluator
 import com.intellij.xdebugger.frame.XCompositeNode
 import com.intellij.xdebugger.frame.XStackFrame
 import com.intellij.xdebugger.frame.XValueChildrenList
@@ -26,7 +27,8 @@ internal class CudaXStackFrame(
     private val variables: List<CudaVariable>,
     private val localPath: (String) -> String?,
     private val expand: (CudaVariableRef) -> Unit,
-    private val select: () -> Unit
+    private val select: () -> Unit,
+    private val evaluateExpr: (String, XDebuggerEvaluator.XEvaluationCallback) -> Unit
 ) : XStackFrame() {
 
     private var selectionRequested = false
@@ -38,6 +40,17 @@ internal class CudaXStackFrame(
         val local = localPath(printed) ?: printed
         val file = LocalFileSystem.getInstance().findFileByPath(local) ?: return null
         return XSourcePositionImpl.create(file, (line - 1).coerceAtLeast(0))
+    }
+
+    /** Evaluation is delegated to the session/MI side; the frame only adapts the platform callback. */
+    override fun getEvaluator(): XDebuggerEvaluator? = object : XDebuggerEvaluator() {
+        override fun evaluate(
+            expression: String,
+            callback: XDebuggerEvaluator.XEvaluationCallback,
+            expressionPosition: XSourcePosition?
+        ) {
+            evaluateExpr(expression, callback)
+        }
     }
 
     override fun customizePresentation(component: ColoredTextContainer) {

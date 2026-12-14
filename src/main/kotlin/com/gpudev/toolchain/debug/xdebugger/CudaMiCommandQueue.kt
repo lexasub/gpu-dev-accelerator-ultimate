@@ -29,6 +29,16 @@ internal sealed interface CudaMiTask {
     data class CreateVariable(val level: Int, val expression: String) : CudaMiTask
 
     data class VariableChildren(val varObj: String) : CudaMiTask
+
+    /**
+     * One `-data-evaluate-expression`. Its callbacks are invoked by the session when the result
+     * record arrives; [expression] travels with the task so the request stays self-describing.
+     */
+    data class Evaluate(
+        val expression: String,
+        val onResult: (String?) -> Unit,
+        val onError: (String) -> Unit
+    ) : CudaMiTask
 }
 
 /**

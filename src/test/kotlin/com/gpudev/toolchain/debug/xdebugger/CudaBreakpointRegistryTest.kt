@@ -20,8 +20,9 @@ class CudaBreakpointRegistryTest {
         val registry = CudaBreakpointRegistry()
 
         registry.expect(first)
-        registry.acceptResponse(reply(1))
+        val accepted = registry.acceptResponse(reply(1))
 
+        assertEquals(first, accepted)
         assertEquals(1L, registry.numberFor(first))
     }
 
@@ -31,8 +32,9 @@ class CudaBreakpointRegistryTest {
 
         registry.expect(first)
         registry.expect(second)
-        registry.acceptResponse(reply(5))
-        registry.acceptResponse(reply(6))
+
+        assertEquals(first, registry.acceptResponse(reply(5)))
+        assertEquals(second, registry.acceptResponse(reply(6)))
 
         assertEquals(5L, registry.numberFor(first))
         assertEquals(6L, registry.numberFor(second))
@@ -44,9 +46,11 @@ class CudaBreakpointRegistryTest {
 
         registry.expect(first)
         registry.expect(second)
-        registry.rejectResponse()
-        registry.acceptResponse(reply(9))
 
+        assertEquals(first, registry.rejectResponse())
+        val accepted = registry.acceptResponse(reply(9))
+
+        assertEquals(second, accepted)
         assertNull(registry.numberFor(first))
         assertEquals(9L, registry.numberFor(second))
     }
@@ -56,8 +60,8 @@ class CudaBreakpointRegistryTest {
         val registry = CudaBreakpointRegistry()
 
         registry.expect(first)
-        registry.acceptResponse("stopped-threads=\"all\"")
-        registry.acceptResponse(reply(3))
+        assertNull(registry.acceptResponse("stopped-threads=\"all\""))
+        assertEquals(first, registry.acceptResponse(reply(3)))
 
         assertEquals(3L, registry.numberFor(first))
     }
@@ -73,7 +77,14 @@ class CudaBreakpointRegistryTest {
         assertNull(registry.numberFor(first))
         // The forgotten site is no longer waiting, so the next reply belongs to the next insert.
         registry.expect(second)
-        registry.acceptResponse(reply(2))
+        assertEquals(second, registry.acceptResponse(reply(2)))
         assertEquals(2L, registry.numberFor(second))
+    }
+
+    @Test
+    fun `reject with no pending insert returns null`() {
+        val registry = CudaBreakpointRegistry()
+
+        assertNull(registry.rejectResponse())
     }
 }

@@ -6,6 +6,7 @@ package com.gpudev.toolchain.debug.xdebugger
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -328,5 +329,45 @@ class CudaMiSessionTest {
         assertEquals("main", snapshot.frames.single().function)
         assertTrue(snapshot.devices.isEmpty())
         assertFalse(CudaFocusTreeBuilder.build(snapshot).any { it.kind != CudaFocusNodeKind.STACK })
+    }
+
+    @Test
+    fun `evaluate queues an MI command and delivers the parsed value`() {
+        val channel = FakeChannel()
+        val session = CudaMiSession(channel) { }
+        session.start()
+        ready(channel)
+        drain(channel)
+
+        var value: String? = null
+        var error: String? = null
+        session.evaluate("x + 1", { value = it }, { error = it })
+
+        assertEquals(CudaFocusCommands.evaluate("x + 1"), channel.sent.last())
+
+        channel.sink("^done,value=\"0x0000000000000003\"")
+
+        assertEquals("0x0000000000000003", value)
+        assertNull(error)
+    }
+
+    @Test
+    fun `a rejected evaluation reports the MI error to its callback`() {
+        val events = mutableListOf<CudaMiEvent>()
+        val channel = FakeChannel()
+        val session = CudaMiSession(channel) { events += it }
+        session.start()
+        ready(channel)
+        drain(channel)
+
+        var value: String? = null
+        var error: String? = null
+        session.evaluate("missing", { value = it }, { error = it })
+
+        channel.sink("^error,msg=\"No symbol \\\"missing\\\" in current context\"")
+
+        assertEquals("No symbol \"missing\" in current context", error)
+        assertNull(value)
+        assertTrue(events.none { it is CudaMiEvent.Message && it.text.contains("No symbol") })
     }
 }

@@ -45,6 +45,15 @@ class CudaFocusCommandsTest {
     }
 
     @Test
+    fun `builds an MI evaluate-expression command with a quoted expression`() {
+        assertEquals("-data-evaluate-expression \"x + 1\"", CudaFocusCommands.evaluate("x + 1"))
+        assertEquals(
+            "-data-evaluate-expression \"a\\\"b\"",
+            CudaFocusCommands.evaluate("a\"b")
+        )
+    }
+
+    @Test
     fun `prefers the most specific focus path`() {
         assertEquals(
             "cuda device 1 sm 2 warp 3 lane 4",

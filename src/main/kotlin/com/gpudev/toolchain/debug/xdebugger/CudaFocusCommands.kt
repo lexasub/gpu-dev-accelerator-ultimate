@@ -48,6 +48,10 @@ internal object CudaFocusCommands {
     fun varListChildren(varObj: String): String =
         "-var-list-children --all-values \"${CudaMiText.escape(varObj)}\""
 
+    /** `-data-evaluate-expression "<expr>"`; the expression is MI-quoted like [varCreate]. */
+    fun evaluate(expression: String): String =
+        "-data-evaluate-expression \"${CudaMiText.escape(expression)}\""
+
     /**
      * Picks the most specific legal focus switch for [path].
      *

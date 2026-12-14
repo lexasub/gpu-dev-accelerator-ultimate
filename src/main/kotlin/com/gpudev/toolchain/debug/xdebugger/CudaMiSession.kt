@@ -127,6 +127,32 @@ internal class CudaMiSession(
         events.forEach(listener)
     }
 
+    /**
+     * Evaluates an expression in the selected frame.
+     *
+     * Evaluation is only legal while the inferior is stopped, just like frame/variable inspection;
+     * a running target gets the same user-facing message and a callback error so the UI can finish.
+     */
+    fun evaluate(expression: String, onResult: (String?) -> Unit, onError: (String) -> Unit) {
+        val events = mutableListOf<CudaMiEvent>()
+        synchronized(lock) {
+            if (closed) return
+            if (running) {
+                val message = "Interrupt cuda-gdb before evaluating expressions"
+                events += CudaMiEvent.Message(message)
+                onError(message)
+            } else {
+                queue.enqueue(
+                    CudaMiRequest(
+                        CudaFocusCommands.evaluate(expression),
+                        CudaMiTask.Evaluate(expression, onResult, onError)
+                    )
+                )
+            }
+        }
+        events.forEach(listener)
+    }
+
     /** Sends one MI command; UI focus switches use this with a wrapped console command. */
     fun execute(line: String) {
         if (running && line != CudaMiExecution.INTERRUPT) {
@@ -268,13 +294,9 @@ internal class CudaMiSession(
                 events += CudaMiEvent.Refreshed
             }
 
-            is CudaMiTask.CreateVariable -> {
-                val created = assembler.acceptVarObject(task.level, task.expression, body)
-                events += CudaMiEvent.Snapshot(assembler.build())
-                if (created != null && created.numChildren > 0) {
-                    enqueueExpansionLocked(CudaVariableRef(task.level, task.expression, created.name))
-                }
-            }
+            is CudaMiTask.CreateVariable -> handleCreateVariableLocked(task, body, events)
+
+            is CudaMiTask.Evaluate -> handleEvaluateLocked(task, body)
 
             is CudaMiTask.VariableChildren -> {
                 val wrapper = assembler.acceptVarChildren(task.varObj, body)
@@ -300,6 +322,24 @@ internal class CudaMiSession(
             assembler.reset()
             requestedExpansions.clear()
             enqueueRefreshLocked()
+        }
+    }
+
+    /** Publishes the `value="…"` field of a successful `-data-evaluate-expression` reply. */
+    private fun handleEvaluateLocked(task: CudaMiTask.Evaluate, body: String) {
+        task.onResult(CudaMiValueParser.parseFields(body).text("value"))
+    }
+
+    /** Keeps [acceptLocked] below the detekt complexity limit without changing expansion order. */
+    private fun handleCreateVariableLocked(
+        task: CudaMiTask.CreateVariable,
+        body: String,
+        events: MutableList<CudaMiEvent>
+    ) {
+        val created = assembler.acceptVarObject(task.level, task.expression, body)
+        events += CudaMiEvent.Snapshot(assembler.build())
+        if (created != null && created.numChildren > 0) {
+            enqueueExpansionLocked(CudaVariableRef(task.level, task.expression, created.name))
         }
     }
 
@@ -336,6 +376,8 @@ internal class CudaMiSession(
             }
 
             is CudaMiTask.Ready -> events += CudaMiEvent.Message(message)
+
+            is CudaMiTask.Evaluate -> task.onError(message)
 
             is CudaMiTask.CreateVariable -> {
                 requestedExpansions.remove("${task.level}:${task.expression}")

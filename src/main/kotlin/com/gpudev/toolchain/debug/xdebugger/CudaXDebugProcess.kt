@@ -18,8 +18,12 @@ import com.intellij.xdebugger.XDebugSession
 import com.intellij.xdebugger.XExpression
 import com.intellij.xdebugger.XSourcePosition
 import com.intellij.xdebugger.breakpoints.XBreakpointHandler
+import com.intellij.xdebugger.breakpoints.XLineBreakpoint
 import com.intellij.xdebugger.evaluation.EvaluationMode
 import com.intellij.xdebugger.evaluation.XDebuggerEditorsProvider
+import com.intellij.xdebugger.frame.XValue
+import com.intellij.xdebugger.frame.XValueNode
+import com.intellij.xdebugger.frame.XValuePlace
 
 /**
  * The native cuda-gdb session in the platform Debug tool window.
@@ -78,7 +82,7 @@ internal class CudaXDebugProcess(
  * asks of it and nothing about how they talk, and the callbacks are bound in one place.
  */
 internal class CudaXSessionWiring(
-    session: XDebugSession,
+    private val session: XDebugSession,
     plan: CudaMiLaunchPlan.Ready
 ) {
 
@@ -90,13 +94,15 @@ internal class CudaXSessionWiring(
     val breakpointHandler = CudaXBreakpointHandler(
         send = mi::sendBreakpointCommand,
         registry = registry,
-        toDebuggerPath = { path -> plan.mapper?.toRemote(path) ?: path }
+        toDebuggerPath = { path -> plan.mapper?.toRemote(path) ?: path },
+        verify = ::markVerified,
+        invalidate = ::markInvalid
     )
 
     init {
         bridge.attach(mi)
-        mi.onCommandResult = registry::acceptResponse
-        mi.onCommandError = { registry.rejectResponse() }
+        mi.onCommandResult = { body -> breakpointHandler.markVerified(registry.acceptResponse(body)) }
+        mi.onCommandError = { message -> breakpointHandler.markInvalid(registry.rejectResponse(), message) }
     }
 
     fun processHandler(): ProcessHandler = channel
@@ -119,6 +125,23 @@ internal class CudaXSessionWiring(
     fun stop() = mi.close()
 
     fun stateMessage(): String = bridge.stateMessage()
+
+    private fun markVerified(breakpoint: XLineBreakpoint<*>) {
+        runOnEdt { session.setBreakpointVerified(breakpoint) }
+    }
+
+    private fun markInvalid(breakpoint: XLineBreakpoint<*>, message: String) {
+        runOnEdt { session.setBreakpointInvalid(breakpoint, message.ifBlank { "cuda-gdb rejected breakpoint" }) }
+    }
+
+    private fun runOnEdt(action: () -> Unit) {
+        val application = ApplicationManager.getApplication()
+        if (application == null || application.isDispatchThread) {
+            action()
+        } else {
+            application.invokeLater(action)
+        }
+    }
 }
 
 /**
@@ -143,6 +166,9 @@ internal class CudaXSessionBridge(
 
     private var select: (Int) -> Unit = {}
 
+    private var evaluate: (String, com.intellij.xdebugger.evaluation.XDebuggerEvaluator.XEvaluationCallback) -> Unit =
+        { _, callback -> callback.errorOccurred("Expression evaluation is not available") }
+
     /**
      * Binds the MI actions a published stop needs. Called once from [CudaXSessionWiring]'s
      * constructor, before [CudaMiSession.start], so no stop can reach an unbound bridge.
@@ -150,6 +176,13 @@ internal class CudaXSessionBridge(
     fun attach(mi: CudaMiSession) {
         expand = mi::expandVariable
         select = mi::selectFrame
+        evaluate = { expression, callback ->
+            mi.evaluate(
+                expression,
+                { value -> callback.evaluated(CudaXEvaluationValue(expression, value ?: "<no value>")) },
+                callback::errorOccurred
+            )
+        }
     }
 
     fun stateMessage(): String = snapshot.warnings.firstOrNull() ?: if (suspended) "Stopped" else "Running"
@@ -164,7 +197,7 @@ internal class CudaXSessionBridge(
             }
 
             CudaMiEvent.Refreshed -> if (suspended) {
-                val context = CudaXStacks.suspendContext(snapshot, toLocalPath, expand, select)
+                val context = CudaXStacks.suspendContext(snapshot, toLocalPath, expand, select, evaluate)
                 onEdt { session.positionReached(context) }
             }
 
@@ -180,12 +213,21 @@ internal class CudaXSessionBridge(
     }
 }
 
+/** Renders one `-data-evaluate-expression` result as a read-only XValue. */
+internal class CudaXEvaluationValue(
+    private val expression: String,
+    private val value: String
+) : XValue() {
+    override fun computePresentation(node: XValueNode, place: XValuePlace) {
+        node.setPresentation(null, "result", value, false)
+    }
+}
+
 /**
  * Evaluate-expression editor for the Debug tool window.
  *
- * cuda-gdb expressions are plain text; the provider exists so the platform can show the evaluate
- * field at all. Evaluation itself is intentionally not wired yet: it needs a request/reply channel
- * that the focus session does not expose, and a wrong cached value is worse than no field.
+ * cuda-gdb expressions are plain text; the provider shows the evaluate field and frames delegate
+ * evaluation to the MI session via [CudaMiSession.evaluate].
  */
 internal object CudaXEditorsProvider : XDebuggerEditorsProvider() {
 

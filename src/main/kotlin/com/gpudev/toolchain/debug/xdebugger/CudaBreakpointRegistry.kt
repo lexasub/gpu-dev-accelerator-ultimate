@@ -25,18 +25,19 @@ internal class CudaBreakpointRegistry {
         pending.addLast(site)
     }
 
-    /** Attaches the number from a `^done` body to the oldest waiting site. */
+    /** Attaches the number from a `^done` body to the oldest waiting site and returns it. */
     @Synchronized
-    fun acceptResponse(body: String) {
-        val number = CudaBreakpointCommands.breakpointNumber(body) ?: return
-        val site = pending.removeFirstOrNull() ?: return
+    fun acceptResponse(body: String): CudaBreakpointSite? {
+        val number = CudaBreakpointCommands.breakpointNumber(body) ?: return null
+        val site = pending.removeFirstOrNull() ?: return null
         numbers[site] = number
+        return site
     }
 
-    /** Drops the oldest waiting site when cuda-gdb rejected its insert. */
+    /** Drops the oldest waiting site when cuda-gdb rejected its insert and returns it. */
     @Synchronized
-    fun rejectResponse() {
-        pending.removeFirstOrNull()
+    fun rejectResponse(): CudaBreakpointSite? {
+        return pending.removeFirstOrNull()
     }
 
     @Synchronized
