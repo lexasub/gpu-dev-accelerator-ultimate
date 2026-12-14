@@ -149,6 +149,44 @@ class PluginValidatorTest {
     }
 
     @Test
+    fun `a workdir pointing to a regular file is an error`(@TempDir dir: Path) {
+        writePlugin(dir, VALID_MANIFEST.replace("\"workdir\": \".\"", "\"workdir\": \"not-a-dir\""))
+        write(dir, "not-a-dir", "content")
+        val report = validator.validate(dir)
+        assertError(report, "commands:dump", "existing directory inside the plugin directory")
+    }
+
+    @Test
+    fun `a workdir symlink escaping the plugin root is an error`(@TempDir dir: Path, @TempDir outside: Path) {
+        writePlugin(dir)
+        Files.createSymbolicLink(dir.resolve("escape"), outside)
+        writePlugin(dir, VALID_MANIFEST.replace("\"workdir\": \".\"", "\"workdir\": \"escape\""))
+        val report = validator.validate(dir)
+        assertError(report, "commands:dump", "existing directory inside the plugin directory")
+    }
+
+    @Test
+    fun `a blank output is an error`(@TempDir dir: Path) {
+        writePlugin(dir, VALID_MANIFEST.replace("[\"dump.json\"]", "[\"   \"]"))
+        val report = validator.validate(dir)
+        assertError(report, "commands:dump", "output name must not be blank")
+    }
+
+    @Test
+    fun `an output containing a path separator is an error`(@TempDir dir: Path) {
+        writePlugin(dir, VALID_MANIFEST.replace("[\"dump.json\"]", "[\"sub/dump.json\"]"))
+        val report = validator.validate(dir)
+        assertError(report, "commands:dump", "without path separators")
+    }
+
+    @Test
+    fun `duplicate outputs in one command are an error`(@TempDir dir: Path) {
+        writePlugin(dir, VALID_MANIFEST.replace("[\"dump.json\"]", "[\"dump.json\", \"dump.json\"]"))
+        val report = validator.validate(dir)
+        assertError(report, "commands:dump", "duplicate output 'dump.json'")
+    }
+
+    @Test
     fun `kernels payload schema rejects blank strings and a blank pattern source`(@TempDir dir: Path) {
         writePlugin(dir)
         write(dir, "data/kernels.json", KERNELS_WITH_INVALID_ENTRIES)

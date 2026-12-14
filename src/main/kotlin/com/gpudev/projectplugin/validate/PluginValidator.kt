@@ -188,23 +188,8 @@ class PluginValidator {
         if (command.argv.isEmpty()) {
             issues += error(path, "argv must not be empty")
         }
-        if (command.workdir.isBlank()) {
-            issues += error(path, "workdir must not be blank")
-        } else {
-            val workdir = try {
-                Path.of(command.workdir)
-            } catch (failure: InvalidPathException) {
-                issues += error(path, "workdir is not a usable path: ${failure.reason}")
-                null
-            }
-            if (workdir != null) {
-                if (workdir.isAbsolute || workdir.normalize().startsWith("..")) {
-                    issues += error(path, "workdir must be a relative path inside the plugin directory")
-                } else if (directory.resolve(command.workdir) == null) {
-                    issues += error(path, "workdir must resolve to an existing directory inside the plugin directory")
-                }
-            }
-        }
+        validateWorkdir(directory, path, command.workdir, issues)
+        validateOutputs(path, command.outputs, issues)
         val unknown = CommandTemplate.placeholders(command.argv) - CommandTemplate.ALLOWED_PLACEHOLDERS
         for (placeholder in unknown) {
             issues += error(path, "unknown placeholder '{$placeholder}'")
@@ -431,3 +416,43 @@ private fun jsonString(element: JsonElement?): String? =
 
 private fun error(path: String, message: String): ValidationIssue =
     ValidationIssue(Severity.ERROR, path, message)
+
+private fun validateWorkdir(
+    directory: PluginDirectory,
+    path: String,
+    workdir: String,
+    issues: MutableList<ValidationIssue>
+) {
+    if (workdir.isBlank()) {
+        issues += error(path, "workdir must not be blank")
+        return
+    }
+    val parsed = try {
+        Path.of(workdir)
+    } catch (failure: InvalidPathException) {
+        issues += error(path, "workdir is not a usable path: ${failure.reason}")
+        return
+    }
+    if (parsed.isAbsolute || parsed.normalize().startsWith("..")) {
+        issues += error(path, "workdir must be a relative path inside the plugin directory")
+        return
+    }
+    val resolved = directory.resolve(workdir)
+    if (resolved == null || !Files.isDirectory(resolved)) {
+        issues += error(path, "workdir must resolve to an existing directory inside the plugin directory")
+    }
+}
+
+private fun validateOutputs(path: String, outputs: List<String>, issues: MutableList<ValidationIssue>) {
+    val seen = mutableSetOf<String>()
+    for (output in outputs) {
+        when {
+            output.isBlank() -> issues += error(path, "output name must not be blank")
+            output == "." || output == ".." ->
+                issues += error(path, "output '$output' must be a file name, not a directory reference")
+            output.contains('/') || output.contains('\\') ->
+                issues += error(path, "output '$output' must be a file name without path separators")
+            !seen.add(output) -> issues += error(path, "duplicate output '$output'")
+        }
+    }
+}
