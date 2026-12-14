@@ -62,7 +62,7 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
             addTab("Overview", empty)
             addTab("Nsight Compute", ncu)
             addTab("Nsight Systems", nsys)
-            addTab("KV Transport", TransportTab.create(project))
+            addTab("KV Transport", TransportTab.create(project) { service.currentNsys() })
         }
         val toolbar = createToolbar(project)
         val listener: () -> Unit = {
