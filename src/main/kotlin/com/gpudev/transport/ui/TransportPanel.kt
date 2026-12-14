@@ -18,6 +18,7 @@ import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.CardLayout
 import java.awt.Color
+import java.awt.Component
 import java.awt.Dimension
 import java.awt.Font
 import java.awt.Graphics
@@ -29,10 +30,12 @@ import javax.swing.Box
 import javax.swing.BoxLayout
 import javax.swing.JComponent
 import javax.swing.JPanel
+import javax.swing.JTable
 import javax.swing.ListSelectionModel
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.table.AbstractTableModel
+import javax.swing.table.DefaultTableCellRenderer
 import kotlin.math.round
 
 /** Placeholder for a value the report does not carry. Never render an unknown as `0`. */
@@ -202,7 +205,11 @@ class TransportPanel {
         table.fillsViewportHeight = true
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         REQUEST_COLUMN_WIDTHS.forEachIndexed { index, width ->
-            table.columnModel.getColumn(index).preferredWidth = JBUI.scale(width)
+            val column = table.columnModel.getColumn(index)
+            column.preferredWidth = JBUI.scale(width)
+            if (TransportTableColumns.isNumeric(index)) {
+                column.cellRenderer = RequestValueRenderer(index)
+            }
         }
     }
 
@@ -256,23 +263,53 @@ internal data class TransportReportView(
     val fractions: List<Double>
 )
 
-/** One rendered table row; every field is display text so an unknown can never become `0`. */
+/**
+ * One rendered table row. Raw numeric values stay nullable behind formatted properties so missing
+ * data renders as [DASH] and never as a fake zero, while the table can sort numerically.
+ */
 internal data class TransportRequestRow(
     val request: String,
-    val kvBytes: String,
-    val chunks: String,
-    val retransmits: String,
-    val importMs: String,
-    val credits: String,
-    val logLine: String,
+    val kvBytesRaw: Long?,
+    val chunksRaw: Int?,
+    val retransmitsRaw: Int,
+    val importMsRaw: Long?,
+    val creditsRaw: Int?,
+    val logLineRaw: Int?,
     val firstToken: String
 ) {
+    val kvBytes: String get() = formatBytes(kvBytesRaw)
+    val chunks: String get() = numberText(chunksRaw)
+    val retransmits: String get() = numberText(retransmitsRaw)
+    val importMs: String get() = numberText(importMsRaw)
+    val credits: String get() = numberText(creditsRaw)
+    val logLine: String get() = numberText(logLineRaw)
+
     fun cells(): List<String> = listOf(request, kvBytes, chunks, retransmits, importMs, credits, logLine)
 }
 
 /** Column order of the request table; kept as data so tests can pin it. */
 internal object TransportTableColumns {
     val names: List<String> = listOf("Request", "KV bytes", "Chunks", "Retx", "Import (ms)", "Credits", "Log line")
+
+    const val MISSING_SORT_KEY = Long.MIN_VALUE
+
+    fun isNumeric(column: Int): Boolean = column in 1 until names.size
+
+    /**
+     * Comparable value used by the table sorter. Numeric columns return [Long] (so `8 MiB` sorts
+     * above `512 B`); missing or invalid bytes map to [MISSING_SORT_KEY] and therefore sort as the
+     * minimum (first in ascending order), never as zero.
+     */
+    fun sortValue(row: TransportRequestRow, column: Int): Comparable<*> = when (column) {
+        0 -> row.request
+        1 -> row.kvBytesRaw?.takeIf { it >= 0L } ?: MISSING_SORT_KEY
+        2 -> row.chunksRaw?.toLong() ?: MISSING_SORT_KEY
+        3 -> row.retransmitsRaw.toLong()
+        4 -> row.importMsRaw ?: MISSING_SORT_KEY
+        5 -> row.creditsRaw?.toLong() ?: MISSING_SORT_KEY
+        6 -> row.logLineRaw?.toLong() ?: MISSING_SORT_KEY
+        else -> error("Unknown request column: $column")
+    }
 }
 
 internal fun reportView(report: TransportReport): TransportReportView {
@@ -322,12 +359,12 @@ internal fun gpuBubbleView(summary: NsysBubbleSummary?): GpuBubbleView {
 
 internal fun rowValues(request: TransportRequest): TransportRequestRow = TransportRequestRow(
     request = request.id.ifBlank { DASH },
-    kvBytes = formatBytes(request.kvBytes),
-    chunks = numberText(request.chunksTotal),
-    retransmits = numberText(request.retransmits),
-    importMs = numberText(request.importMs),
-    credits = numberText(request.credits),
-    logLine = numberText(request.logLine),
+    kvBytesRaw = request.kvBytes,
+    chunksRaw = request.chunksTotal,
+    retransmitsRaw = request.retransmits,
+    importMsRaw = request.importMs,
+    creditsRaw = request.credits,
+    logLineRaw = request.logLine,
     firstToken = firstTokenText(request.firstTokenMs)
 )
 
@@ -556,6 +593,26 @@ private class RequestBarRow(row: TransportRequestRow, fraction: Double) : JPanel
     }
 }
 
+/** Formats raw sort keys back to the exact table text, including [DASH] for missing values. */
+private class RequestValueRenderer(private val column: Int) : DefaultTableCellRenderer() {
+    override fun getTableCellRendererComponent(
+        table: JTable?,
+        value: Any?,
+        isSelected: Boolean,
+        hasFocus: Boolean,
+        row: Int,
+        column: Int
+    ): Component {
+        val numeric = value as? Long
+        val text = when {
+            numeric == null || numeric == TransportTableColumns.MISSING_SORT_KEY -> DASH
+            this.column == 1 -> formatBytes(numeric)
+            else -> numeric.toString()
+        }
+        return super.getTableCellRendererComponent(table, text, isSelected, hasFocus, row, column)
+    }
+}
+
 private class RequestTableModel : AbstractTableModel() {
     private var rows: List<TransportRequestRow> = emptyList()
 
@@ -570,9 +627,11 @@ private class RequestTableModel : AbstractTableModel() {
 
     override fun getColumnName(column: Int): String = TransportTableColumns.names[column]
 
-    override fun getColumnClass(columnIndex: Int): Class<*> = String::class.java
+    override fun getColumnClass(columnIndex: Int): Class<*> =
+        if (TransportTableColumns.isNumeric(columnIndex)) Long::class.java else String::class.java
 
-    override fun getValueAt(rowIndex: Int, columnIndex: Int): Any = rows[rowIndex].cells()[columnIndex]
+    override fun getValueAt(rowIndex: Int, columnIndex: Int): Any =
+        TransportTableColumns.sortValue(rows[rowIndex], columnIndex)
 
     override fun isCellEditable(rowIndex: Int, columnIndex: Int): Boolean = false
 }

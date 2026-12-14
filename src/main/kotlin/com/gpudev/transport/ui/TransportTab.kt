@@ -7,6 +7,8 @@ package com.gpudev.transport.ui
 import com.gpudev.profiler.actions.importNsysReport
 import com.gpudev.profiler.import.ImportedNsysReport
 import com.gpudev.profiler.ui.ProfilerUiService
+import com.gpudev.projectplugin.command.PluginCommandRunResult
+import com.gpudev.projectplugin.command.PluginCommandRunner
 import com.gpudev.projectplugin.load.CommandTemplate
 import com.gpudev.projectplugin.manifest.PluginManifest
 import com.gpudev.projectplugin.load.PluginStatus
@@ -27,6 +29,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JButton
+import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JPanel
 import javax.swing.SwingUtilities
@@ -55,9 +58,24 @@ private class TransportTabController(
         runner = ProcessCommandRunner(),
         tempDirectory = TransportTempDirectory.SYSTEM
     )
+    private val commandRunner = PluginCommandRunner(ProcessCommandRunner())
     private val panel = TransportPanel()
     private val status = JBLabel()
     private val busy = AtomicBoolean(false)
+    private val commandSelector = JComboBox<String>().apply {
+        toolTipText = "Commands declared by the attached plugin"
+        prototypeDisplayValue = "Commands…"
+    }
+    private val syncCommands: () -> Unit = {
+        val selected = commandSelector.selectedItem as? String
+        val names = service.status()?.manifest?.commands?.keys?.sorted().orEmpty()
+        commandSelector.removeAllItems()
+        names.forEach { commandSelector.addItem(it) }
+        when {
+            selected != null && selected in names -> commandSelector.selectedItem = selected
+            names.isNotEmpty() -> commandSelector.selectedIndex = 0
+        }
+    }
 
     private val attachButton = actionButton(
         "Attach plugin…",
@@ -75,6 +93,54 @@ private class TransportTabController(
         "Run transport-report",
         "Run the plugin's transport-report command and load its report"
     ) { runTransportReport() }
+    private val runCommandButton = actionButton(
+        "Run command",
+        "Run the selected plugin command and show its exit code and output summary"
+    ) {
+        val commandName = commandSelector.selectedItem as? String
+        val pluginStatus = service.status()
+        val logPath = service.logFile()
+        val basePath = project.basePath?.let { Path.of(it) }
+        val problem = if (commandName == null) {
+            "No command selected. Choose a command first."
+        } else {
+            preflightProblem(commandName, pluginStatus, logPath, basePath)
+        }
+        if (problem != null) {
+            status.text = problem
+            status.toolTipText = pluginStatus?.let { attached ->
+                attached.dir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
+            } ?: logPath?.toString()
+        } else if (commandName != null) {
+            val manifest = pluginStatus?.manifest
+            val pluginDir = pluginStatus?.dir
+            if (manifest != null && pluginDir != null) {
+                basePath?.let { projectPath ->
+                    val command = manifest.commands[commandName]
+                    if (command != null) {
+                        status.toolTipText = pluginDir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
+                        runBackground("Running $commandName…") {
+                            when (val result = commandRunner.run(pluginDir, commandName, command, projectPath, logPath)) {
+                                is PluginCommandRunResult.Ok -> {
+                                    val summarize: (String) -> String = { text ->
+                                        val flat = text.trim().replace(Regex("\\s+"), " ")
+                                        when {
+                                            flat.isEmpty() -> "<empty>"
+                                            flat.length > 200 -> flat.take(200) + "..."
+                                            else -> flat
+                                        }
+                                    }
+                                    "Ran $commandName (exit ${result.exitCode}); " +
+                                        "stdout: ${summarize(result.stdout)}; stderr: ${summarize(result.stderr)}"
+                                }
+                                is PluginCommandRunResult.Failed -> result.message
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fun component(): JComponent {
         val log = actionButton(
@@ -93,11 +159,15 @@ private class TransportTabController(
             "Refresh NSYS bubbles",
             "Recompute GPU busy/idle bubbles from the current NSYS report"
         ) { refreshNsys() }
+        val commandsLabel = JBLabel("Commands…")
         val toolbar = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
             add(attachButton)
             add(reloadButton)
             add(detachButton)
             add(runButton)
+            add(commandsLabel)
+            add(commandSelector)
+            add(runCommandButton)
             add(log)
             add(load)
             add(importNsys)
@@ -108,6 +178,7 @@ private class TransportTabController(
         val listener: () -> Unit = { refreshNsys(silent = true) }
         serviceUi.addListener(listener)
         Disposer.register(project, Disposable { serviceUi.removeListener(listener) })
+        syncCommands()
         restoreOnOpen()
         return JPanel(BorderLayout()).apply {
             add(toolbar, BorderLayout.NORTH)
@@ -127,6 +198,8 @@ private class TransportTabController(
         reloadButton.isEnabled = false
         detachButton.isEnabled = false
         runButton.isEnabled = false
+        commandSelector.isEnabled = false
+        runCommandButton.isEnabled = false
         status.text = message
         val thread = Thread({
             var result = "Cannot complete plugin operation"
@@ -142,6 +215,9 @@ private class TransportTabController(
                     reloadButton.isEnabled = true
                     detachButton.isEnabled = true
                     runButton.isEnabled = true
+                    commandSelector.isEnabled = true
+                    runCommandButton.isEnabled = true
+                    syncCommands()
                     status.text = completion
                 }
             }
@@ -217,6 +293,7 @@ private class TransportTabController(
     private fun detachPlugin() {
         if (busy.get()) return
         service.detach()
+        syncCommands()
         panel.showEmpty("No plugin attached. Attach a plugin to run transport-report.")
         status.text = "No plugin attached"
         status.toolTipText = null
@@ -226,7 +303,7 @@ private class TransportTabController(
         val pluginStatus = service.status()
         val logPath = service.logFile()
         val basePath = project.basePath?.let { Path.of(it) }
-        val problem = preflightProblem(pluginStatus, logPath, basePath)
+        val problem = preflightProblem(TRANSPORT_COMMAND, pluginStatus, logPath, basePath)
         if (problem != null) {
             status.text = problem
             status.toolTipText = pluginStatus?.let { attached ->
@@ -255,18 +332,23 @@ private class TransportTabController(
         }
     }
 
-    /** Returns why transport-report cannot run now, or `null` when prerequisites are satisfied. */
-    private fun preflightProblem(pluginStatus: PluginStatus?, logPath: Path?, basePath: Path?): String? {
+    /** Returns why [commandName] cannot run now, or `null` when prerequisites are satisfied. */
+    private fun preflightProblem(
+        commandName: String,
+        pluginStatus: PluginStatus?,
+        logPath: Path?,
+        basePath: Path?
+    ): String? {
         val manifest = pluginStatus?.manifest
-        val command = manifest?.commands?.get(TRANSPORT_COMMAND)
+        val command = manifest?.commands?.get(commandName)
         return when {
             pluginStatus == null -> "No plugin attached. Use Attach plugin… first."
-            !pluginStatus.loaded -> "Cannot run $TRANSPORT_COMMAND: plugin is not valid — ${statusSummary(pluginStatus)}"
-            manifest == null -> "Cannot run $TRANSPORT_COMMAND: plugin manifest is missing."
-            command == null -> missingCommandMessageText(manifest)
+            !pluginStatus.loaded -> "Cannot run $commandName: plugin is not valid — ${statusSummary(pluginStatus)}"
+            manifest == null -> "Cannot run $commandName: plugin manifest is missing."
+            command == null -> missingCommandMessageText(manifest, commandName)
             "log" in CommandTemplate.placeholders(command.argv) && logPath == null ->
-                "Cannot run $TRANSPORT_COMMAND: it needs a log file. Choose one with Log file… first"
-            basePath == null -> "Cannot run $TRANSPORT_COMMAND: project base path is unavailable."
+                "Cannot run $commandName: it needs a log file. Choose one with Log file… first"
+            basePath == null -> "Cannot run $commandName: project base path is unavailable."
             else -> null
         }
     }
@@ -374,11 +456,11 @@ internal fun readReportJson(path: Path): JsonRead {
     }
 }
 
-private fun missingCommandMessageText(manifest: PluginManifest): String {
+private fun missingCommandMessageText(manifest: PluginManifest, commandName: String): String {
     val names = manifest.commands.keys.sorted().joinToString(", ")
     return if (names.isEmpty()) {
-        "No commands declared (expected 'transport-report')."
+        "No commands declared (expected '$commandName')."
     } else {
-        "No 'transport-report' command declared (available: $names)."
+        "No '$commandName' command declared (available: $names)."
     }
 }

@@ -88,6 +88,28 @@ class TransportBudgetTest {
         assertTrue(slices.none { it.percent.isNaN() })
     }
 
+    @Test
+    fun `slices with Long MAX phases saturate the total and keep percents finite in range`() {
+        val slices = TransportBudget.slices(
+            listOf(phase("a", Long.MAX_VALUE), phase("b", Long.MAX_VALUE))
+        )
+        assertEquals(listOf(Long.MAX_VALUE, Long.MAX_VALUE), slices.map { it.ms })
+        assertEquals(listOf(100.0, 100.0), slices.map { it.percent })
+        assertTrue(slices.all { it.percent.isFinite() && it.percent in 0.0..100.0 })
+    }
+
+    @Test
+    fun `single Long MAX phase is the whole budget and Long MIN clamps to zero`() {
+        val slices = TransportBudget.slices(
+            listOf(phase("max", Long.MAX_VALUE), phase("min", Long.MIN_VALUE))
+        )
+        assertEquals(listOf(Long.MAX_VALUE, 0L), slices.map { it.ms })
+        assertEquals(100.0, slices[0].percent, 1e-9)
+        assertEquals(0.0, slices[1].percent, 0.0)
+        assertTrue(slices.none { it.percent.isNaN() || it.percent.isInfinite() })
+        assertTrue(slices.all { it.percent in 0.0..100.0 })
+    }
+
     // ---- dominant ---------------------------------------------------------------------------
 
     @Test
@@ -236,6 +258,45 @@ class TransportBudgetTest {
         assertTrue(TransportBubbles.gaps(5L..5L, listOf(5L..5L)).isEmpty())
     }
 
+    @Test
+    fun `gaps handles a window ending at Long MAX`() {
+        assertEquals(
+            listOf(0L..9L, 20L..Long.MAX_VALUE),
+            TransportBubbles.gaps(0L..Long.MAX_VALUE, listOf(10L..19L))
+        )
+        assertTrue(
+            TransportBubbles.gaps(0L..Long.MAX_VALUE, listOf(0L..Long.MAX_VALUE)).isEmpty()
+        )
+        assertEquals(
+            listOf(Long.MAX_VALUE..Long.MAX_VALUE),
+            TransportBubbles.gaps(Long.MAX_VALUE..Long.MAX_VALUE, emptyList())
+        )
+    }
+
+    @Test
+    fun `gaps handles busy range ending at Long MAX without cursor overflow`() {
+        val window = (Long.MAX_VALUE - 5L)..Long.MAX_VALUE
+        assertEquals(
+            listOf((Long.MAX_VALUE - 5L)..(Long.MAX_VALUE - 1L)),
+            TransportBubbles.gaps(window, listOf(Long.MAX_VALUE..Long.MAX_VALUE))
+        )
+        assertEquals(
+            listOf((Long.MAX_VALUE - 5L)..(Long.MAX_VALUE - 2L)),
+            TransportBubbles.gaps(
+                window,
+                listOf((Long.MAX_VALUE - 1L)..Long.MAX_VALUE, Long.MAX_VALUE..Long.MAX_VALUE)
+            )
+        )
+    }
+
+    @Test
+    fun `gaps of a full Long range window is the whole range when nothing is busy`() {
+        assertEquals(
+            listOf(Long.MIN_VALUE..Long.MAX_VALUE),
+            TransportBubbles.gaps(Long.MIN_VALUE..Long.MAX_VALUE, emptyList())
+        )
+    }
+
     // ---- totalMs ----------------------------------------------------------------------------
 
     @Test
@@ -248,5 +309,33 @@ class TransportBudgetTest {
     fun `totalMs is zero for an empty list or empty ranges`() {
         assertEquals(0L, TransportBubbles.totalMs(emptyList()))
         assertEquals(0L, TransportBubbles.totalMs(listOf(5L..4L)))
+    }
+
+    @Test
+    fun `totalMs saturates for ranges spanning Long MAX`() {
+        assertEquals(Long.MAX_VALUE, TransportBubbles.totalMs(listOf(0L..Long.MAX_VALUE)))
+        assertEquals(Long.MAX_VALUE, TransportBubbles.totalMs(listOf(0L..(Long.MAX_VALUE - 1L))))
+    }
+
+    @Test
+    fun `totalMs saturates for a range spanning from Long MIN to Long MAX`() {
+        assertEquals(
+            Long.MAX_VALUE,
+            TransportBubbles.totalMs(listOf(Long.MIN_VALUE..Long.MAX_VALUE))
+        )
+        assertEquals(
+            Long.MAX_VALUE,
+            TransportBubbles.totalMs(listOf(Long.MIN_VALUE..(-1L)))
+        )
+    }
+
+    @Test
+    fun `totalMs saturates instead of wrapping when lengths add past Long MAX`() {
+        val half = 0L..(Long.MAX_VALUE / 2L)
+        assertEquals(Long.MAX_VALUE, TransportBubbles.totalMs(listOf(half, half)))
+        assertEquals(
+            Long.MAX_VALUE,
+            TransportBubbles.totalMs(listOf(half, half, 0L..0L))
+        )
     }
 }

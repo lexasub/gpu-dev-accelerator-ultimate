@@ -119,7 +119,9 @@ object TransportBubbles {
     }
 
     /**
-     * Sum of inclusive lengths (`last - first + 1`), `0` for an empty list.
+     * Sum of inclusive lengths (`last - first + 1`), `0` for an empty list. The total saturates at
+     * [Long.MAX_VALUE] instead of overflowing, including for ranges spanning more than
+     * `Long.MAX_VALUE` milliseconds (`Long.MIN_VALUE..Long.MAX_VALUE`).
      *
      * Ranges are summed exactly as given: an empty range contributes `0`, and overlapping ranges
      * are counted twice, so feed this the output of [gaps].
@@ -128,9 +130,16 @@ object TransportBubbles {
         var total = 0L
         for (gap in gaps) {
             if (gap.isEmpty()) continue
-            total += gap.last - gap.first + 1
+            val length = saturatingLength(gap)
+            if (length > Long.MAX_VALUE - total) return Long.MAX_VALUE
+            total += length
         }
         return total
+    }
+
+    private fun saturatingLength(gap: LongRange): Long {
+        val span = gap.last - gap.first
+        return if (span < 0L || span == Long.MAX_VALUE) Long.MAX_VALUE else span + 1L
     }
 
     private fun clip(range: LongRange, window: LongRange): LongRange? {

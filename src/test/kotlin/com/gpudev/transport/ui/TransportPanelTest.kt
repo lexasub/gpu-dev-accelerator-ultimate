@@ -215,6 +215,53 @@ class TransportPanelTest {
     }
 
     @Test
+    fun `table sort keys order numeric columns by value and missing as minimum`() {
+        val low = rowValues(
+            request(kvBytes = 512L, chunksTotal = 2, retransmits = 1, importMs = 5L).copy(credits = 2, logLine = 9)
+        )
+        val high = rowValues(
+            request(
+                kvBytes = 2L * 1024 * 1024,
+                chunksTotal = 10,
+                retransmits = 2,
+                importMs = 100L
+            ).copy(credits = 10, logLine = 100)
+        )
+        assertEquals("512 B", low.kvBytes)
+        assertEquals("2 MiB", high.kvBytes)
+        assertEquals("1", TransportTableColumns.sortValue(low, 0))
+        for (column in 1 until TransportTableColumns.names.size) {
+            assertEquals(true, TransportTableColumns.isNumeric(column))
+            val sorted = listOf(high, low).sortedBy {
+                TransportTableColumns.sortValue(it, column) as Long
+            }
+            assertEquals(listOf(low, high), sorted)
+        }
+
+        val missing = rowValues(
+            request(kvBytes = null, chunksTotal = null, importMs = null).copy(credits = null, logLine = null)
+        )
+        assertEquals(DASH, missing.kvBytes)
+        for (column in listOf(1, 2, 4, 5, 6)) {
+            assertEquals(
+                TransportTableColumns.MISSING_SORT_KEY,
+                TransportTableColumns.sortValue(missing, column) as Long
+            )
+        }
+        assertEquals(0L, TransportTableColumns.sortValue(missing, 3))
+        assertEquals(
+            listOf(missing, high),
+            listOf(high, missing).sortedBy { TransportTableColumns.sortValue(it, 1) as Long }
+        )
+        val negative = rowValues(request(kvBytes = -1L))
+        assertEquals(DASH, negative.kvBytes)
+        assertEquals(
+            TransportTableColumns.MISSING_SORT_KEY,
+            TransportTableColumns.sortValue(negative, 1) as Long
+        )
+    }
+
+    @Test
     fun `gpuBubbleView stays honest without a summary or without a GPU work window`() {
         assertEquals(GpuBubbleView(GPU_NOTE_NO_REPORT, emptyList()), gpuBubbleView(null))
 
@@ -285,14 +332,20 @@ class TransportPanelTest {
         const val EPSILON = 1e-9
         const val MAX_BAR_ROWS_FOR_TEST = 8
 
-        fun request(importMs: Long? = 26L, firstTokenMs: Long? = null): TransportRequest = TransportRequest(
+        fun request(
+            importMs: Long? = 26L,
+            firstTokenMs: Long? = null,
+            kvBytes: Long? = 8_388_608L,
+            chunksTotal: Int? = 1,
+            retransmits: Int = 0
+        ): TransportRequest = TransportRequest(
             id = "1",
-            kvBytes = 8_388_608L,
+            kvBytes = kvBytes,
             credits = 4,
             importedTokens = 32,
-            retransmits = 0,
+            retransmits = retransmits,
             retransmittedChunks = emptyList(),
-            chunksTotal = 1,
+            chunksTotal = chunksTotal,
             importMs = importMs,
             logLine = 129,
             firstTokenMs = firstTokenMs

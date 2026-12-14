@@ -105,6 +105,22 @@ object GpuBubbleGeometry {
 }
 
 /**
+ * Honest label for the GPU bubble strip. Never invents numbers: without a real NSYS window it
+ * explains why there is nothing to show.
+ */
+internal fun summaryLabel(summary: NsysBubbleSummary?): String {
+    if (summary == null) return "No NSYS report"
+    val window = summary.windowNs
+    if (window == null || window.isEmpty()) return "No GPU work events in NSYS report"
+    val msText: (Double) -> String = { value ->
+        if (value.isFinite()) String.format(Locale.ROOT, "%.3f", value) else DASH
+    }
+    val ratio = GpuBubbleGeometry.bubbleRatioText(summary.bubbleRatio)
+    return "GPU bubbles (from NSYS): busy ${msText(summary.gpuBusyMs)} ms · " +
+        "idle ${msText(summary.gpuGapMs)} ms · $ratio"
+}
+
+/**
  * Horizontal strip showing real NSYS GPU busy and gap ranges.
  *
  * Without a summary window it paints nothing. [showSummary] must be called on the EDT.
@@ -119,13 +135,7 @@ class GpuBubbleStrip : JComponent() {
     /** Replaces the displayed summary; call from the EDT. `null` clears the strip. */
     fun showSummary(summary: NsysBubbleSummary?) {
         this.summary = summary
-        val window = summary?.windowNs
-        toolTipText = if (summary != null && window != null && !window.isEmpty()) {
-            val ratio = GpuBubbleGeometry.bubbleRatioText(summary.bubbleRatio)
-            "GPU bubble ratio: $ratio"
-        } else {
-            null
-        }
+        toolTipText = summaryLabel(summary)
         repaint()
     }
 

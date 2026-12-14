@@ -4,6 +4,7 @@
  */
 package com.gpudev.transport.ui
 
+import com.gpudev.transport.model.NsysBubbleSummary
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -120,5 +121,55 @@ class GpuBubbleStripTest {
         assertEquals("0.0%", GpuBubbleGeometry.bubbleRatioText(-0.5))
         assertEquals("0.0%", GpuBubbleGeometry.bubbleRatioText(Double.NaN))
         assertEquals("0.0%", GpuBubbleGeometry.bubbleRatioText(Double.POSITIVE_INFINITY))
+    }
+
+    @Test
+    fun `summary label is honest for missing report or missing GPU work window`() {
+        assertEquals("No NSYS report", summaryLabel(null))
+
+        val noWork = NsysBubbleSummary(
+            windowNs = null,
+            busyRangesNs = emptyList(),
+            gapRangesNs = emptyList(),
+            gpuBusyMs = 0.0,
+            gpuGapMs = 0.0,
+            bubbleRatio = 0.0
+        )
+        assertEquals("No GPU work events in NSYS report", summaryLabel(noWork))
+        assertEquals("No GPU work events in NSYS report", summaryLabel(noWork.copy(gpuBusyMs = 99.0, gpuGapMs = 99.0)))
+    }
+
+    @Test
+    fun `summary label prints real nsys numbers for a real window`() {
+        val summary = NsysBubbleSummary(
+            windowNs = 1_000_000L..2_000_000L,
+            busyRangesNs = listOf(1_000_000L..1_500_000L, 1_800_000L..2_000_000L),
+            gapRangesNs = listOf(1_500_001L..1_799_999L),
+            gpuBusyMs = 0.7,
+            gpuGapMs = 0.3,
+            bubbleRatio = 0.3
+        )
+
+        assertEquals(
+            "GPU bubbles (from NSYS): busy 0.700 ms · idle 0.300 ms · 30.0%",
+            summaryLabel(summary)
+        )
+    }
+
+    @Test
+    fun `summary label clamps non-finite ratio and dashes non-finite durations`() {
+        val summary = NsysBubbleSummary(
+            windowNs = 0L..999L,
+            busyRangesNs = emptyList(),
+            gapRangesNs = emptyList(),
+            gpuBusyMs = Double.NaN,
+            gpuGapMs = Double.POSITIVE_INFINITY,
+            bubbleRatio = Double.NaN
+        )
+
+        assertEquals(
+            "GPU bubbles (from NSYS): busy — ms · idle — ms · 0.0%",
+            summaryLabel(summary)
+        )
     }
 }
