@@ -13,6 +13,7 @@ package com.gpudev.toolchain.debug.xdebugger
  * the debugger is plain gdb, the first `Undefined info command` marks CUDA unavailable and the
  * following CUDA rejections are folded into one warning instead of flooding the status line.
  */
+@Suppress("TooManyFunctions")
 internal class CudaSnapshotAssembler {
 
     private var devices: List<CudaDeviceInfo> = emptyList()
@@ -28,6 +29,7 @@ internal class CudaSnapshotAssembler {
     private var selectedFrame: Int? = null
     private var variablesByFrame: Map<Int, List<CudaVariable>> = emptyMap()
     private var expansions: Map<String, List<CudaVariable>> = emptyMap()
+    private var registers: List<CudaRegister> = emptyList()
     private var cudaAvailable = true
 
     private val warnings = mutableListOf<String>()
@@ -75,6 +77,10 @@ internal class CudaSnapshotAssembler {
         selectedFrame = level
     }
 
+    fun acceptRegisters(text: String) {
+        registers = CudaRegisterParser.parse(text)
+    }
+
     /** Applies a `-var-create` result to the matching top-level variable, returning the handle. */
     fun acceptVarObject(level: Int, expression: String, body: String): CudaVarObject? {
         val created = CudaMiStackParser.parseVarCreate(body) ?: return null
@@ -114,6 +120,10 @@ internal class CudaSnapshotAssembler {
         expansions = emptyMap()
     }
 
+    fun forgetRegisters() {
+        registers = emptyList()
+    }
+
     fun reject(kind: CudaInfoKind, message: String) {
         if (kind == CudaInfoKind.FOCUS) return
         if (!cudaAvailable) return
@@ -139,6 +149,7 @@ internal class CudaSnapshotAssembler {
         selectedFrame = null
         variablesByFrame = emptyMap()
         expansions = emptyMap()
+        registers = emptyList()
         cudaAvailable = true
         warnings.clear()
     }
@@ -154,6 +165,7 @@ internal class CudaSnapshotAssembler {
         frames = frames,
         selectedFrame = selectedFrame,
         variables = selectedVariables(),
+        registers = registers,
         cudaAvailable = cudaAvailable,
         warnings = warnings.toList()
     )

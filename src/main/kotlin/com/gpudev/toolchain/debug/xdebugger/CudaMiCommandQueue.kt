@@ -26,6 +26,9 @@ internal sealed interface CudaMiTask {
 
     data class FrameVariables(val level: Int) : CudaMiTask
 
+    /** Console `info registers` for the current lane/focus. */
+    data object Registers : CudaMiTask
+
     data class CreateVariable(val level: Int, val expression: String) : CudaMiTask
 
     data class VariableChildren(val varObj: String) : CudaMiTask

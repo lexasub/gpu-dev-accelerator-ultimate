@@ -233,6 +233,9 @@ class CudaMiSessionTest {
             "^done,variables=[{name=\"x\",arg=\"1\",type=\"int\",value=\"3\"}," +
                 "{name=\"buf\",type=\"float *\",value=\"0x0\"}]"
         )
+        assertTrue(channel.sent.last().contains("info registers"))
+        console(channel, "R0             0x0     0\nR1             0x1     1\n")
+        channel.sink("^done")
         val snapshot = events.filterIsInstance<CudaMiEvent.Snapshot>().last().snapshot
 
         assertEquals(listOf(0, 1), snapshot.frames.map { it.level })
@@ -241,6 +244,7 @@ class CudaMiSessionTest {
         assertEquals(listOf("x", "buf"), snapshot.variables.map { it.name })
         assertTrue(snapshot.variables[0].isArgument)
         assertTrue(snapshot.variables[1].expandable)
+        assertEquals(listOf("R0", "R1"), snapshot.registers.map { it.name })
     }
 
     @Test
@@ -256,6 +260,8 @@ class CudaMiSessionTest {
         channel.sink("^done,stack=[frame={level=\"0\",func=\"main\",line=\"12\"}]")
         channel.sink("^done")
         channel.sink("^done,variables=[{name=\"buf\",type=\"float *\",value=\"0x0\"}]")
+        assertTrue(channel.sent.last().contains("info registers"))
+        channel.sink("^done")
 
         session.expandVariable(CudaVariableRef(level = 0, expression = "buf"))
         assertTrue(channel.sent.last().contains("-var-create - @ \"buf\""))
@@ -287,6 +293,8 @@ class CudaMiSessionTest {
         channel.sink("^done,stack=[frame={level=\"0\",func=\"probeKernel\",line=\"19\"}]")
         channel.sink("^done")
         channel.sink("^done,variables=[{name=\"local\",type=\"@local Point\"}]")
+        assertTrue(channel.sent.last().contains("info registers"))
+        channel.sink("^done")
 
         session.expandVariable(CudaVariableRef(level = 0, expression = "local"))
         channel.sink("^done,name=\"var1\",numchild=\"1\",value=\"{...}\",type=\"@local Point\"")

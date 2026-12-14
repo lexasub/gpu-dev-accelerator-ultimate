@@ -23,6 +23,7 @@ internal object CudaFocusCommands {
 
     const val STACK_FRAMES = "-stack-list-frames"
     const val FRAME_VARIABLES = "-stack-list-variables --simple-values"
+    const val INFO_REGISTERS = "info registers"
 
     fun miConsole(command: String): String =
         "-interpreter-exec console \"${CudaMiText.escape(command)}\""

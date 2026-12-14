@@ -15,12 +15,13 @@ internal object CudaStackTreeBuilder {
     fun build(snapshot: CudaFocusSnapshot): CudaFocusNode? {
         if (snapshot.frames.isEmpty()) return null
         val selected = snapshot.selectedFrame
+        val registerNodes = registerNodes(snapshot.registers)
         return CudaFocusNode(
             kind = CudaFocusNodeKind.STACK,
             label = "Stack",
             detail = "${snapshot.frames.size} frame(s)",
             expanded = true,
-            children = snapshot.frames.map { frameNode(it, selected, snapshot.variables) }
+            children = registerNodes + snapshot.frames.map { frameNode(it, selected, snapshot.variables) }
         )
     }
 
@@ -47,5 +48,25 @@ internal object CudaStackTreeBuilder {
         expandable = variable.expandable,
         expanded = variable.children.isNotEmpty(),
         children = variable.children.map { variableNode(level, it) }
+    )
+
+    private fun registerNodes(registers: List<CudaRegister>): List<CudaFocusNode> {
+        if (registers.isEmpty()) return emptyList()
+        return listOf(
+            CudaFocusNode(
+                kind = CudaFocusNodeKind.REGISTER,
+                label = "Registers",
+                detail = "${registers.size}",
+                expanded = false,
+                children = registers.map(::registerNode)
+            )
+        )
+    }
+
+    private fun registerNode(register: CudaRegister): CudaFocusNode = CudaFocusNode(
+        kind = CudaFocusNodeKind.VARIABLE,
+        label = "${register.name} = ${register.displayValue}",
+        detail = "",
+        expandable = false
     )
 }

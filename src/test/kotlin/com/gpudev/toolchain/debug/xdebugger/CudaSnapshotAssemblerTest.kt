@@ -138,4 +138,17 @@ class CudaSnapshotAssemblerTest {
         assertEquals(1, snapshot.warnings.size)
         assertTrue(snapshot.warnings.single().startsWith("CUDA commands unavailable"))
     }
+
+    @Test
+    fun `registers are parsed and reset clears them`() {
+        val assembler = CudaSnapshotAssembler()
+        assembler.acceptRegisters("R0  0x1  1\npc  0x2  0x2 <f>\n")
+
+        val snapshot = assembler.build()
+        assertEquals(listOf("R0", "pc"), snapshot.registers.map { it.name })
+        assertEquals("0x1 1", snapshot.registers.first().displayValue)
+
+        assembler.reset()
+        assertTrue(assembler.build().registers.isEmpty())
+    }
 }

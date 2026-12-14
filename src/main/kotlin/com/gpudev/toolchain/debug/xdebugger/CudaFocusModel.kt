@@ -169,6 +169,7 @@ internal data class CudaFocusSnapshot(
     val frames: List<CudaStackFrame> = emptyList(),
     val selectedFrame: Int? = null,
     val variables: List<CudaVariable> = emptyList(),
+    val registers: List<CudaRegister> = emptyList(),
     val cudaAvailable: Boolean = true,
     val warnings: List<String> = emptyList()
 ) {

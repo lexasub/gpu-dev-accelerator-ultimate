@@ -70,4 +70,14 @@ internal data class CudaVariableRef(
     val varObj: String = ""
 )
 
+/** One register row from `info registers` for the current lane/focus. */
+internal data class CudaRegister(
+    val name: String,
+    val hexValue: String,
+    val decoded: String = ""
+) {
+    val displayValue: String
+        get() = listOf(hexValue, decoded).filter { it.isNotBlank() }.joinToString(" ")
+}
+
 private val ACCESS_SPECIFIERS = setOf("public", "private", "protected")

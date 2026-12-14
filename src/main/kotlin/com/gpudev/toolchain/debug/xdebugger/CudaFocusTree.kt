@@ -13,7 +13,8 @@ internal enum class CudaFocusNodeKind {
     LANE,
     STACK,
     FRAME,
-    VARIABLE
+    VARIABLE,
+    REGISTER
 }
 
 /**

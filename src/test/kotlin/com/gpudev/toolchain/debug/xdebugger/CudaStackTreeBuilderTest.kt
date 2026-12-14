@@ -148,4 +148,23 @@ class CudaStackTreeBuilderTest {
         assertFalse(nodes[2].expanded)
         assertFalse(nodes[3].expandable)
     }
+
+    @Test
+    fun `registers are shown as a top stack node with register rows`() {
+        val snapshot = CudaFocusSnapshot(
+            frames = listOf(frame(0, "kernel")),
+            selectedFrame = 0,
+            registers = listOf(CudaRegister("R0", "0x0", "0"), CudaRegister("pc", "0x10", "<f>"))
+        )
+
+        val stack = build(snapshot)
+        val registers = stack.children.first()
+        val frame = stack.children.last()
+
+        assertEquals(CudaFocusNodeKind.REGISTER, registers.kind)
+        assertEquals("Registers", registers.label)
+        assertEquals("2", registers.detail)
+        assertEquals(listOf("R0 = 0x0 0", "pc = 0x10 <f>"), registers.children.map { it.label })
+        assertEquals("#0 kernel", frame.label)
+    }
 }

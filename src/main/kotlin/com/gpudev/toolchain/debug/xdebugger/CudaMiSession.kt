@@ -202,6 +202,12 @@ internal class CudaMiSession(
         queue.enqueue(CudaMiRequest(CudaFocusCommands.FRAME_VARIABLES, CudaMiTask.FrameVariables(level)))
     }
 
+    private fun enqueueRegistersLocked() {
+        queue.enqueue(
+            CudaMiRequest(CudaFocusCommands.miConsole(CudaFocusCommands.INFO_REGISTERS), CudaMiTask.Registers)
+        )
+    }
+
     private fun enqueueExpansionLocked(ref: CudaVariableRef) {
         if (ref.varObj.isNotBlank()) {
             if (requestedExpansions.add(ref.varObj)) {
@@ -284,12 +290,23 @@ internal class CudaMiSession(
             is CudaMiTask.StackFrames -> {
                 assembler.acceptFrames(body)
                 events += CudaMiEvent.Snapshot(assembler.build())
-                assembler.selectedLevel?.let { enqueueFrameVariablesLocked(it) }
+                val level = assembler.selectedLevel
+                if (level != null) {
+                    enqueueFrameVariablesLocked(level)
+                } else {
+                    enqueueRegistersLocked()
+                }
             }
 
             is CudaMiTask.SelectFrame -> Unit
             is CudaMiTask.FrameVariables -> {
                 assembler.acceptVariables(task.level, body)
+                events += CudaMiEvent.Snapshot(assembler.build())
+                enqueueRegistersLocked()
+            }
+
+            is CudaMiTask.Registers -> {
+                assembler.acceptRegisters(collector.text())
                 events += CudaMiEvent.Snapshot(assembler.build())
                 events += CudaMiEvent.Refreshed
             }
@@ -362,17 +379,26 @@ internal class CudaMiSession(
             is CudaMiTask.StackFrames -> {
                 assembler.acceptFrames("")
                 events += CudaMiEvent.Snapshot(assembler.build())
-                events += CudaMiEvent.Refreshed
                 if (!message.contains("No stack", ignoreCase = true)) {
                     events += CudaMiEvent.Message("Stack unavailable: $message")
                 }
+                enqueueRegistersLocked()
             }
 
             is CudaMiTask.SelectFrame -> events += CudaMiEvent.Message(message)
             is CudaMiTask.FrameVariables -> {
                 assembler.acceptVariables(task.level, "")
                 events += CudaMiEvent.Snapshot(assembler.build())
+                enqueueRegistersLocked()
+            }
+
+            is CudaMiTask.Registers -> {
+                assembler.acceptRegisters("")
+                events += CudaMiEvent.Snapshot(assembler.build())
                 events += CudaMiEvent.Refreshed
+                if (!message.contains("not available", ignoreCase = true)) {
+                    events += CudaMiEvent.Message("Registers unavailable: $message")
+                }
             }
 
             is CudaMiTask.Ready -> events += CudaMiEvent.Message(message)
@@ -409,6 +435,7 @@ internal class CudaMiSession(
                 running = true
                 started = true
                 assembler.forgetVariables()
+                assembler.forgetRegisters()
                 requestedExpansions.clear()
                 events += CudaMiEvent.Running
             }

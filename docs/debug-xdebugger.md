@@ -20,8 +20,11 @@ focus tree. The DAP adapter remains the generic transport; both are exercised ag
 - Breakpoints are `CudaLineBreakpointType` (`.cu`, `.cuh`, `.c`, `.h`, `.cpp`, `.cc`, …). Each one
   becomes `-break-insert -f "<path>:<line>"` (pending, 1-based line) and a removal becomes
   `-break-delete <number>`; `CudaBreakpointRegistry` matches the asynchronous `bkpt={number=…}`
-  replies to the inserts in send order, so a rejected insert cannot shift the queue. Under the
-  plugin SSH backend the path is translated to the remote tree before it is sent.
+  replies to the inserts in send order, so a rejected insert cannot shift the queue. MI
+  `done`/`error` replies report verification back to the platform
+  (`setBreakpointVerified`/`setBreakpointInvalid`), so invalid or pending inserts are surfaced
+  instead of staying as plain breakpoint state. Under the plugin SSH backend the path is
+  translated to the remote tree before it is sent.
 - Startup probes the target (`-gdb-show language`) before refreshing the tables. A `run` startup
   preset therefore no longer produces a batch of "target is running" warnings: the tables are
   refreshed by the first stop instead.
@@ -44,6 +47,9 @@ focus tree. The DAP adapter remains the generic transport; both are exercised ag
   normalized across address spaces (`@local`, `@generic`, `@register`, `@parameter`) and cv-qualifiers,
   so structs and pointers are expandable. gdb's synthetic `public` node is auto-expanded and flattened to the real
   members.
+- Read-only expression evaluation is wired through the frame evaluator / MI session
+  (`-data-evaluate-expression`), so the Debug tool window can evaluate expressions against the
+  selected frame.
 - Coalesced and per-thread (`set cuda coalescing off`) output are both accepted. Warps without
   `info cuda threads` rows fall back to `info cuda lanes`.
 
@@ -99,14 +105,9 @@ covered by `src/test/kotlin/com/gpudev/toolchain/debug/xdebugger/`.
 
 ## Deferred / not implemented
 
-- **Evaluate expression.** The Debug tool window shows an evaluate field (the editors provider is
-  registered), but evaluation is not wired to MI yet: it needs a request/reply channel the focus
-  session does not expose, and a stale cached value would be worse than no field.
 - **Frames/variables parity.** The Debugger tab shows the selected frame's variables and expands
   aggregates one level at a time through the session; the CUDA-specific focus tree remains the only
   place with warp/lane focus switching, and there is no per-lane register view.
-- **Breakpoint verification icons.** A breakpoint is sent with `-f` (pending), so the platform does
-  not mark it verified/hit; the gutter shows the plain breakpoint state.
 - **`local`-memory aggregate reads.** cuda-gdb's varobj occasionally returns empty member values for
   an `@local` struct; `-data-evaluate-expression` on the aggregate still works, and the DAP
   `evaluate` request is unaffected. This is a cuda-gdb limitation.
