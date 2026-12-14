@@ -245,10 +245,9 @@ code or pinned by a test.
    `data/*.json` payload.
 
 2. **`commands` is implicit.** The presence of the `commands` object declares the capability; it is
-   not required in `provides`. `provides` covers payload capabilities only (`kernels`, `presets`,
-   `transport`), and each listed capability must have its payload key, and vice versa. A redundant
-   `commands` entry in `provides` is tolerated while the `commands` object exists; the parser reports
-   it only when that object is missing.
+   not allowed in `provides`. `provides` covers payload capabilities only (`kernels`, `presets`,
+   `transport`), and each listed capability must have its payload key, and vice versa. A command-only
+   plugin may declare `"provides": []`.
 
 3. **Issue paths.** Every `ValidationIssue.path` points at the offending field: `plugin.json` for a
    document-level problem, `plugin.json:<field>` for a top-level field, `commands:<name>` for a

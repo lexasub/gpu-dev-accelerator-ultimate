@@ -82,7 +82,9 @@ class PluginValidator {
         val seen = mutableSetOf<String>()
         for (capability in manifest.provides) {
             when {
-                capability !in PluginManifest.KNOWN_CAPABILITIES && capability != COMMANDS_CAPABILITY ->
+                capability == COMMANDS_CAPABILITY ->
+                    issues += error("$MANIFEST_PATH:provides", "commands is declared by the commands key, not by provides")
+                capability !in PluginManifest.KNOWN_CAPABILITIES ->
                     issues += error("$MANIFEST_PATH:provides", "unknown capability '$capability'")
                 !seen.add(capability) ->
                     issues += error("$MANIFEST_PATH:provides", "duplicate capability '$capability'")

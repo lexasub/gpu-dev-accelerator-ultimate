@@ -30,7 +30,7 @@ class ManifestParserTest {
                   "name": "GPU demo plugin",
                   "apiVersion": 1,
                   "requiresGpuDev": "1.2.0",
-                  "provides": ["kernels", "presets", "transport", "commands"],
+                  "provides": ["kernels", "presets", "transport"],
                   "commands": {
                     "inspect": {
                       "argv": ["python3", "scripts/inspect.py", "{project}"],
@@ -51,7 +51,7 @@ class ManifestParserTest {
         assertEquals("GPU demo plugin", manifest.name)
         assertEquals(1, manifest.apiVersion)
         assertEquals("1.2.0", manifest.requiresGpuDev)
-        assertEquals(listOf("kernels", "presets", "transport", "commands"), manifest.provides)
+        assertEquals(listOf("kernels", "presets", "transport"), manifest.provides)
         assertEquals("data/kernels.json", manifest.kernels)
         assertEquals("data/presets.json", manifest.presets)
         assertEquals("data/transport.json", manifest.transport)
@@ -72,7 +72,7 @@ class ManifestParserTest {
                   "id": "tiny",
                   "name": "Tiny plugin",
                   "apiVersion": 1,
-                  "provides": ["commands"],
+                  "provides": [],
                   "commands": {"hello": {"argv": ["echo"], "timeoutMs": 1000}}
                 }
                 """.trimIndent()
@@ -84,7 +84,7 @@ class ManifestParserTest {
         assertNull(manifest.presets)
         assertNull(manifest.transport)
         assertEquals(setOf("hello"), manifest.commands.keys)
-        assertEquals(listOf("commands"), manifest.provides)
+        assertEquals(emptyList<String>(), manifest.provides)
     }
 
     @Test
@@ -96,7 +96,7 @@ class ManifestParserTest {
                   "id": "cmd-plugin",
                   "name": "Command plugin",
                   "apiVersion": 1,
-                  "provides": ["commands"],
+                  "provides": [],
                   "commands": {
                     "build": {"argv": ["make"], "timeoutMs": 30000},
                     "test": {
@@ -128,7 +128,7 @@ class ManifestParserTest {
             val issues = issuesOf(
                 parser.parse(
                     """
-                    {"id": "gpu-demo", "name": "Demo", "apiVersion": $version, "provides": ["commands"]}
+                    {"id": "gpu-demo", "name": "Demo", "apiVersion": $version, "provides": [], "commands": {"run":{"argv":["x"],"timeoutMs":1000}}}
                     """.trimIndent()
                 )
             )
@@ -165,7 +165,7 @@ class ManifestParserTest {
                   "id": "gpu-demo",
                   "name": "Demo",
                   "apiVersion": 1,
-                  "provides": ["commands"],
+                  "provides": [],
                   "commands": {
                     "run": {
                       "argv": ["true"],
@@ -197,7 +197,7 @@ class ManifestParserTest {
                   "id": "gpu-demo",
                   "name": "Demo",
                   "apiVersion": 1,
-                  "provides": ["commands"],
+                  "provides": [],
                   "foo": true
                 }
                 """.trimIndent()
@@ -212,7 +212,7 @@ class ManifestParserTest {
         val issues = issuesOf(
             parser.parse(
                 """
-                {"id": "gpu-demo", "name": "Demo", "apiVersion": "one", "provides": ["commands"]}
+                {"id": "gpu-demo", "name": "Demo", "apiVersion": "one", "provides": [], "commands": {"run":{"argv":["x"],"timeoutMs":1000}}}
                 """.trimIndent()
             )
         )
@@ -274,7 +274,7 @@ class ManifestParserTest {
     @Test
     fun `rejects a missing id`() {
         val issues = issuesOf(
-            parser.parse("""{"name": "Demo", "apiVersion": 1, "provides": ["commands"]}""")
+            parser.parse("""{"name": "Demo", "apiVersion": 1, "provides": [], "commands": {"run":{"argv":["x"],"timeoutMs":1000}}}""")
         )
 
         assertHasIssue(issues, "plugin.json:id", "id is required")
@@ -283,7 +283,10 @@ class ManifestParserTest {
     @Test
     fun `rejects a blank name`() {
         val issues = issuesOf(
-            parser.parse("""{"id": "gpu-demo", "name": "   ", "apiVersion": 1, "provides": ["commands"]}""")
+            parser.parse(
+                """{"id": "gpu-demo", "name": "   ", "apiVersion": 1, "provides": [], """ +
+                    """"commands": {"run":{"argv":["x"],"timeoutMs":1000}}}"""
+            )
         )
 
         assertHasIssue(issues, "plugin.json:name", "name must not be blank")
@@ -292,7 +295,10 @@ class ManifestParserTest {
     @Test
     fun `rejects an id that breaks the pattern`() {
         val issues = issuesOf(
-            parser.parse("""{"id": "My_Id", "name": "Demo", "apiVersion": 1, "provides": ["commands"]}""")
+            parser.parse(
+                """{"id": "My_Id", "name": "Demo", "apiVersion": 1, "provides": [], """ +
+                    """"commands": {"run":{"argv":["x"],"timeoutMs":1000}}}"""
+            )
         )
 
         assertHasIssue(issues, "plugin.json:id", "id must match [a-z0-9][a-z0-9-]{1,31}")
@@ -307,7 +313,7 @@ class ManifestParserTest {
                   "id": "gpu-demo",
                   "name": "Demo",
                   "apiVersion": 1,
-                  "provides": ["commands"],
+                  "provides": [],
                   "commands": {"run": {"argv": [], "timeoutMs": "soon"}}
                 }
                 """.trimIndent()
@@ -362,7 +368,7 @@ class ManifestParserTest {
               "id": "gpu-demo",
               "name": "Demo",
               "apiVersion": 1,
-              "provides": ["commands"],
+              "provides": [],
               "commands": {"run": {"argv": ["true"], "timeoutMs": 1000}}
             }
             """.trimIndent()

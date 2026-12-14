@@ -25,7 +25,7 @@ class ManifestStrictnessTest {
           "name": "GPU lab",
           "apiVersion": 1,
           "requiresGpuDev": ">=2026.10",
-          "provides": ["kernels", "commands"],
+          "provides": ["kernels"],
           "commands": {
             "run": {
               "argv": ["bin/run", "--once", "{out}"],
@@ -50,7 +50,7 @@ class ManifestStrictnessTest {
         assertEquals("GPU lab", manifest.name)
         assertEquals(PluginManifest.API_VERSION, manifest.apiVersion)
         assertEquals(">=2026.10", manifest.requiresGpuDev)
-        assertEquals(listOf("kernels", "commands"), manifest.provides)
+        assertEquals(listOf("kernels"), manifest.provides)
         assertEquals("data/kernels.json", manifest.kernels)
         assertTrue(manifest.presets == null, "presets should be absent")
         assertTrue(manifest.transport == null, "transport should be absent")
@@ -69,7 +69,7 @@ class ManifestStrictnessTest {
             stringField("id", "ab")
             stringField("name", "A")
             field("apiVersion", "1")
-            field("provides", """["commands"]""")
+            field("provides", "[]")
             field("commands", """{"run": {"argv": ["run"], "timeoutMs": 1000}}""")
         }
         val result = parse(text)
@@ -210,7 +210,12 @@ class ManifestStrictnessTest {
             stringField("name", "GPU lab")
             field("apiVersion", "1")
         }
-        val empty = manifestWithCommands(ManifestSpec(ECHO_COMMAND, provides = "[]"))
+        val empty = manifest {
+            stringField("id", "gpu-lab")
+            stringField("name", "GPU lab")
+            field("apiVersion", "1")
+            field("provides", "[]")
+        }
         for (text in listOf(missing, empty)) {
             val issues = rejection(text).issues
             assertTrue(
@@ -222,11 +227,21 @@ class ManifestStrictnessTest {
 
     @Test
     fun `duplicate capabilities are rejected`() {
-        val text = manifestWithCommands(ManifestSpec(ECHO_COMMAND, provides = """["commands", "commands"]"""))
+        val text = manifestWithCommands(ManifestSpec(ECHO_COMMAND, provides = """["kernels", "kernels"]"""))
         val issues = rejection(text).issues
         assertTrue(
             issues.any { it.path.startsWith("plugin.json:provides") && it.message.contains("duplicate") },
             "expected a duplicate error under plugin.json:provides: $issues"
+        )
+    }
+
+    @Test
+    fun `commands capability is implicit and rejected in provides`() {
+        val text = manifestWithCommands(ManifestSpec(ECHO_COMMAND, provides = """["commands"]"""))
+        val issues = rejection(text).issues
+        assertTrue(
+            issues.any { it.path == "plugin.json:commands" && it.message.contains("declared by the commands key") },
+            "expected commands-implicit error: $issues"
         )
     }
 
@@ -471,7 +486,7 @@ class ManifestStrictnessTest {
               "id": "second-lab",
               "name": "GPU lab",
               "apiVersion": 1,
-              "provides": ["commands"],
+              "provides": [],
               "commands": {"run": {"argv": ["true"], "timeoutMs": 1000}}
             }
         """.trimIndent()
@@ -546,7 +561,7 @@ class ManifestStrictnessTest {
      */
     private data class ManifestSpec(
         val commands: String? = ECHO_COMMAND,
-        val provides: String = """["commands"]""",
+        val provides: String = """[]""",
         val apiVersion: String = "1",
         val id: String = "gpu-lab",
         val name: String = "GPU lab"

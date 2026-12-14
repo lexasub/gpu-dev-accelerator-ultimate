@@ -138,8 +138,9 @@ class ManifestParser {
             reader.error(path, "provides must be an array of strings")
             return emptyList()
         }
-        if (element.size() == 0) {
-            reader.error(path, "provides must not be empty")
+        // "provides" covers payload capabilities only; a command-only plugin may declare an empty list.
+        if (element.size() == 0 && !root.has(COMMANDS_CAPABILITY)) {
+            reader.error(path, "provides must not be empty when no commands are declared")
             return emptyList()
         }
         val values = reader.stringArray(element, path, "provides")
@@ -255,8 +256,8 @@ class ManifestParser {
                 reader.error("$ROOT:$capability", "payload '$capability' is present but not listed in provides")
             }
         }
-        if (COMMANDS_CAPABILITY in provides && !root.has(COMMANDS_CAPABILITY)) {
-            reader.error("$ROOT:$COMMANDS_CAPABILITY", "provides lists 'commands' with no commands object")
+        if (COMMANDS_CAPABILITY in provides) {
+            reader.error("$ROOT:$COMMANDS_CAPABILITY", "commands is declared by the commands key, not by provides")
         }
     }
 
