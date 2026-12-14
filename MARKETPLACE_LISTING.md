@@ -13,7 +13,8 @@
 > CUDA, Vulkan, Metal and OpenCL support for IntelliJ-based IDEs: highlighting, completion and quick docs,
 > nvcc/glslc compilation with clickable errors, PTX/SASS and SPIR-V views, compute-sanitizer, Nsight
 > Compute/Systems and Vulkan validation layers, cuda-gdb debugging over DAP, GPU topology, kernel
-> heuristics, an occupancy calculator and kernel port starting points.
+> heuristics, an occupancy calculator, kernel port starting points, per-project plugins with strict
+> validation, and a KV Transport tab for budget and per-request reports.
 
 ## Full description
 

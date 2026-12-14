@@ -18,6 +18,21 @@
       "workdir": ".",
       "timeoutMs": 5000,
       "outputs": []
+    },
+    "transport-report": {
+      "argv": [
+        "python3",
+        "{plugin}/scripts/example_transport.py",
+        "--log",
+        "{log}",
+        "--out",
+        "{out}"
+      ],
+      "workdir": ".",
+      "timeoutMs": 5000,
+      "outputs": [
+        "transport-report.json"
+      ]
     }
   },
   "kernels": "data/kernels.json",

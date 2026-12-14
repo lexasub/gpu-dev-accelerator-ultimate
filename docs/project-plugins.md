@@ -80,8 +80,8 @@ rejected.
 | `id` | yes | `[a-z0-9][a-z0-9-]{1,31}`; unique per project |
 | `name` | yes | 1–80 characters, shown in the status line |
 | `apiVersion` | yes | must equal the loader's supported version (currently `1`) |
-| `requiresGpuDev` | no | compatibility string (for example a semver range); parsed and stored, not yet enforced at load time |
-| `provides` | yes | list of payload capability names (`kernels`, `presets`, `transport`); may be empty only when `commands` is declared |
+| `requiresGpuDev` | no | optional compatibility string; parsed and stored, **not enforced today** (no version check) |
+| `provides` | yes | list of payload capability names (`kernels`, `presets`, `transport`); may be empty only when the `commands` key is present |
 | `commands` | no | declared commands, see below; the `commands` capability is implicit and must not appear in `provides` |
 | `<capability>` | per `provides` | relative path to the capability payload |
 
@@ -144,8 +144,8 @@ Rules:
 
 - `runs` have a unique `id` and a non-blank `program`; relative programs are relative to the project
   root.
-- `profilers` have a unique `id`, a non-blank `target` naming a run, and `tool` equal to `ncu` or
-  `nsys`.
+- `profilers` have a unique `id`, a non-blank `target` naming a declared run `id`, and `tool`
+  equal to `ncu` or `nsys`.
 - Presets are declarative data: they never bypass the existing dialogs and never run on their own.
 
 ### `transport.json`
@@ -198,6 +198,136 @@ Rules:
 - Commands run as local child processes through `ProcessCommandRunner` (a direct `ProcessBuilder`
   argv, no shell). The `CommandRunner` interface keeps execution injectable; no SSH command adapter
   is wired yet.
+
+## Schema reference
+
+Compact field reference for the current v1 reader. All JSON is standard JSON with no comments;
+paths are relative to the plugin directory unless stated otherwise.
+
+### Manifest fields (`plugin.json`)
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `id` | yes | string matching `^[a-z0-9][a-z0-9-]{1,31}$` (2–32 characters) |
+| `name` | yes | non-blank string, 1–80 characters |
+| `apiVersion` | yes | integer, must equal `1` |
+| `requiresGpuDev` | no | optional string; parsed and stored, **not enforced today** (no version comparison) |
+| `provides` | yes | array of unique names from `kernels`, `presets`, `transport`; empty only with the `commands` key; `commands` is not allowed here |
+| `commands` | no | object of command definitions; its presence declares the implicit `commands` capability |
+| `kernels` | iff `kernels` in `provides` | string path to the kernels payload |
+| `presets` | iff `presets` in `provides` | string path to the presets payload |
+| `transport` | iff `transport` in `provides` | string path to the transport payload |
+
+- Unknown top-level manifest keys are errors. Every `provides` entry needs its payload key, and
+  every payload key must be listed in `provides`.
+- Every referenced path must exist and stay inside the plugin directory: absolute paths, `..`
+  escapes and symlinks leaving the directory are rejected.
+- `plugin.json` is read up to 2 MiB; a payload file is read up to 2 MiB.
+
+### Command fields (`commands.<name>`)
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `argv` | yes | non-empty array of strings; executed directly without a shell |
+| `workdir` | no | relative path; default `.`; must resolve to an existing directory inside the plugin directory |
+| `timeoutMs` | yes | integer in `1000..1800000` (1 s … 30 min); no default and no unlimited run |
+| `outputs` | no | array of plain file names: non-blank, not `.` or `..`, no `/` or `\`, no duplicates |
+
+- Unknown command keys are errors. The first `outputs` entry names the file reserved at `{out}`;
+  `transport-report` defaults to `transport-report.json` when `outputs` is absent or empty, and the
+  generic command runner defaults to `output.json`.
+- `workdir` cannot escape the plugin directory through `..` or a symlink. Only the key names above
+  are accepted inside a command object.
+
+### Placeholders
+
+| Placeholder | Value |
+| --- | --- |
+| `{out}` | absolute path of the reserved output file inside the per-run temp directory |
+| `{project}` | absolute normalized project root |
+| `{plugin}` | absolute normalized plugin directory |
+| `{temp}` | absolute path of the per-run temp directory; the transport runner removes it after the run |
+| `{log}` | absolute normalized path of the selected, readable, regular log file |
+
+- These five names are the only allowed placeholders in `argv`; any other `{name}` is a validation
+  error. `{log}` is required for commands that use it: the command refuses to run until a log file
+  is chosen with `Log file…`, and only a readable regular file is accepted.
+- Rendering leaves unknown or unresolved tokens verbatim. `{{` and `}}` are literal braces and are
+  not placeholders.
+
+### Payload schemas
+
+All three payloads are JSON objects. Unknown top-level keys are **warnings** (the plugin still
+loads); unknown nested keys are not reported. Missing or wrong-typed required fields are errors.
+
+#### `kernels.json`
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `sources` | yes | array of non-blank strings (globs relative to the project root) |
+| `artifacts` | yes | array of non-blank strings (globs relative to the project root) |
+| `patterns` | yes | array of objects, each with a non-blank `regex` (valid Java regex) and non-blank `source` |
+
+#### `presets.json`
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `runs` | yes | array of run objects |
+| `profilers` | yes | array of profiler objects |
+
+| Object | Field | Required | Rule |
+| --- | --- | --- | --- |
+| run | `id` | yes | non-blank, unique within `runs` |
+| run | `program` | yes | non-blank string; relative programs resolve from the project root |
+| run | `args` | no | array of non-blank strings (default empty) |
+| run | `cwd` | no | non-blank string |
+| profiler | `id` | yes | non-blank, unique within `profilers` |
+| profiler | `target` | yes | non-blank run `id`; the validator rejects an unknown target |
+| profiler | `tool` | yes | `ncu` or `nsys` |
+| profiler | `ncuSet` | no | non-blank string (ncu option) |
+| profiler | `nsysTrace` | no | non-blank string (nsys option) |
+
+The validator checks required ids, `program`/`target` (including that `target` names a run), `tool`
+and optional field types; `PresetCatalogParser` also enforces nested field types when presets are
+read.
+
+#### `transport.json`
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `roles` | yes | array of objects; each needs non-blank `id` and `host` (extra keys like `profile` are ignored) |
+| `budget` | yes | object whose values are non-blank strings that compile as Java regexes, keyed by budget/phase name |
+| `dataPathCidr` | no | non-blank string |
+| `managementCidr` | no | non-blank string |
+
+#### `transport-report.json` (command output)
+
+The `transport-report` command must write a UTF-8 JSON object to `{out}` and exit 0; the file is
+read up to 4 MiB. Absent optional fields are tolerated; wrong types fail the parse.
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `schema` | yes | integer, must equal `1` |
+| `source` | no | string |
+| `requests` | no | array of request objects; each needs a string `request` (see fields below) |
+| `counters` | no | object of counters; absent values default to `0` or `{}` |
+| `phases` | no | array of objects; each needs `name` (string) and `ms` (64-bit integer) |
+| `evidence` | no | object; optional `timestamp` and `patterns` (see below) |
+| `warnings` | no | array of strings; parser-generated warnings are appended |
+
+Optional request fields: `kv_bytes` (64-bit integer), `credits` (int), `imported_tokens` (int),
+`retransmits` (int, default `0`), `retransmitted_chunks` (int array, default `[]`), `chunks_total`
+(int), `import_ms` (64-bit integer), `log_line` (int), `first_token_ms` (non-negative 64-bit
+integer), `first_token_line` (non-negative int). Missing numbers stay `null` except
+`retransmits`/`retransmitted_chunks`.
+
+Counter fields: `lines_scanned`, `lines_matched`, `lines_unmatched` (64-bit integers), `requests`
+(int), `patterns` (object of int values). Evidence fields: `timestamp` is one of `none`, `iso`,
+`monotonic`, `epoch-ms` (an unknown value warns and becomes `none`); `patterns` is an object of
+string values.
+
+Unknown keys inside a report are ignored. Duplicate `request` ids produce a warning, not a parse
+failure. A non-object document or an unsupported `schema` fails.
 
 ## Lifecycle
 
@@ -260,6 +390,17 @@ The validator is the contract's executable form and runs in CI against the templ
 A deliberately broken manifest must produce an error naming the exact field. That case is part of the
 template's own test suite, so the documentation cannot rot.
 
+## Troubleshooting
+
+| Symptom | Likely cause and message | Fix |
+| --- | --- | --- |
+| Invalid plugin | strict JSON/comment, unknown manifest key, bad field or duplicate capability; the first issue path names the field | fix the named file/field (`plugin.json:id`, `data/kernels.json:patterns[0].regex`), then press `Reload` (no auto-reload) |
+| Capability/payload mismatch | `provides` and payload keys disagree, or a path is missing/escaping (`'kernels' is listed in provides but its payload is missing`, `file not found`) | align `provides` and payload keys; use an existing relative file inside the plugin; `Reload` |
+| `workdir` rejected | absolute/escaping/missing/non-directory path; messages name the required relative plugin directory | use an existing relative directory inside the plugin, or omit `workdir` to use `.` |
+| `{log}` refused | no log selected, or path missing, a directory, or unreadable (`log file does not exist or is not a regular file`, `log file is not readable`) | pick a readable regular file with `Log file…`; directories such as the project root are refused |
+| NSYS bubbles empty | report has no GPU work events (`GPU bubble: no GPU work events in NSYS report`); API-only and zero-duration rows are excluded | import NSYS with `KERNEL`/`MEMCPY`/`GPU_WORK` events, then press `Refresh NSYS bubbles` |
+| No transport report loaded | no run yet, invalid plugin/no command, missing `{log}`, failed command, missing/oversized/invalid `{out}`, or wrong `schema` | fix the error and press `Run transport-report`, or use `Load JSON…` on a valid report |
+
 ## Tier 3: in-IDE plugin code
 
 Out of scope for v1. Decided separately in `44x.5`. Default position: project knowledge that needs
@@ -271,7 +412,7 @@ returns, it is the vendor companion plugin (`depends optional="true"`), not a pe
 
 - This document and the quickstart are not packaged.
 - `src/main/resources/project-plugin-template/` is packaged: manifest skeleton, kernel/preset/transport
-  data examples, one stdlib-only script, a README, and a pointer example. `pointer.example` is not
+  data examples, stdlib-only example scripts, a README, and a pointer example. `pointer.example` is not
   read by the loader (pointer-file discovery is not implemented).
 - Nothing project-specific, ever.
 
@@ -365,8 +506,8 @@ src/main/kotlin/com/gpudev/transport/
   model/      TransportReport, TransportReportParser, TransportBudget, NsysTransportBridge
   ui/         TransportTab, TransportPanel, TransportReportRunner, TransportLogInput
 src/main/resources/project-plugin-template/
-  plugin.json, data/{kernels,presets,transport}.json, scripts/example.py,
-  README.md, pointer.example
+  plugin.json, data/{kernels,presets,transport}.json,
+  scripts/{example.py, example_transport.py}, README.md, pointer.example
 docs/
   project-plugins.md, project-plugins-quickstart.md
 ```

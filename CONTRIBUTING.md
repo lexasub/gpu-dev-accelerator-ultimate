@@ -107,7 +107,9 @@ gpu-dev-accelerator-ultimate/
 │   │   │   ├── gpu/                # Editor support, inspections, occupancy, GPU topology
 │   │   │   ├── languages/          # CUDA, Metal/OpenCL highlighting, SPIR-V compile/disasm
 │   │   │   ├── profiler/           # NCU/NSYS import and timeline
+│   │   │   ├── projectplugin/      # Per-project plugin manifest, validation, presets, kernels
 │   │   │   ├── toolchain/          # Profiles, resolvers, execution adapters, cuda-gdb
+│   │   │   ├── transport/          # KV Transport tab, report parser, budget model
 │   │   │   ├── vulkan/             # Validation layers, RenderDoc, SPIR-V, debug providers
 │   │   │   └── ui/                 # GPU Dev console, status bar
 │   │   └── resources/
