@@ -4,6 +4,8 @@
  */
 package com.gpudev.projectplugin.cli
 
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -91,16 +93,169 @@ class PluginValidatorCliTest {
     }
 
     @Test
+    fun `help flags print options and exit codes and return ok`() {
+        listOf("--help", "-h").forEach { flag ->
+            val result = runCli(flag)
+
+            assertEquals(PluginValidatorCli.EXIT_OK, result.code, flag)
+            assertTrue(result.text.contains("usage:"), result.text)
+            assertTrue(result.text.contains("--json"), result.text)
+            assertTrue(result.text.contains("--strict"), result.text)
+            assertTrue(result.text.contains("--quiet"), result.text)
+            assertTrue(result.text.contains("exit codes:"), result.text)
+        }
+    }
+
+    @Test
+    fun `unknown flag is a usage error`() {
+        val plugin = writePlugin("unknown-flag")
+
+        val result = runCli(plugin.toString(), "--bogus")
+
+        assertEquals(PluginValidatorCli.EXIT_USAGE, result.code)
+        assertTrue(result.text.contains("--bogus"), result.text)
+        assertTrue(result.text.contains("usage:"), result.text)
+    }
+
+    @Test
+    fun `json on a valid plugin reports ok with the expected schema`() {
+        val plugin = writePlugin("json-valid")
+
+        val result = runCli(plugin.toString(), "--json")
+
+        assertEquals(PluginValidatorCli.EXIT_OK, result.code)
+        val json = parseJson(result.text)
+        assertEquals("plugin-validator", json.get("tool").asString)
+        assertEquals(1, json.get("version").asInt)
+        assertEquals(plugin.toString(), json.get("directory").asString)
+        assertTrue(json.get("valid").asBoolean)
+        assertEquals(PluginValidatorCli.EXIT_OK, json.get("exitCode").asInt)
+        val summary = json.getAsJsonObject("summary")
+        assertEquals(0, summary.get("errors").asInt)
+        assertEquals(0, summary.get("warnings").asInt)
+        assertEquals(0, summary.get("issues").asInt)
+        assertEquals(0, json.getAsJsonArray("issues").size())
+    }
+
+    @Test
+    fun `json on warnings keeps ok unless strict is set`() {
+        val plugin = writePlugin("json-warn", extraKernelKey = "notes")
+
+        val normal = runCli(plugin.toString(), "--json")
+        val strict = runCli(plugin.toString(), "--json", "--strict")
+
+        assertEquals(PluginValidatorCli.EXIT_OK, normal.code)
+        val normalJson = parseJson(normal.text)
+        assertTrue(normalJson.get("valid").asBoolean)
+        assertEquals(PluginValidatorCli.EXIT_OK, normalJson.get("exitCode").asInt)
+        val summary = normalJson.getAsJsonObject("summary")
+        assertEquals(0, summary.get("errors").asInt)
+        assertTrue(summary.get("warnings").asInt > 0, normal.text)
+        assertTrue(summary.get("issues").asInt > 0, normal.text)
+        assertTrue(
+            normalJson.getAsJsonArray("issues").any { it.asJsonObject.get("severity").asString == "warning" },
+            normal.text
+        )
+
+        assertEquals(PluginValidatorCli.EXIT_INVALID, strict.code)
+        val strictJson = parseJson(strict.text)
+        assertFalse(strictJson.get("valid").asBoolean)
+        assertEquals(PluginValidatorCli.EXIT_INVALID, strictJson.get("exitCode").asInt)
+        assertEquals(0, strictJson.getAsJsonObject("summary").get("errors").asInt)
+    }
+
+    @Test
+    fun `strict text mode fails on warnings and keeps the summary format`() {
+        val plugin = writePlugin("strict-text", extraKernelKey = "notes")
+
+        val result = runCli(plugin.toString(), "--strict")
+
+        assertEquals(PluginValidatorCli.EXIT_INVALID, result.code)
+        assertTrue(lastLine(result.text).startsWith("failed: 0 error(s), "), result.text)
+    }
+
+    @Test
+    fun `json on an invalid plugin carries the issues`() {
+        val plugin = writePlugin("json-invalid", id = "Bad_ID")
+
+        val result = runCli(plugin.toString(), "--json")
+
+        assertEquals(PluginValidatorCli.EXIT_INVALID, result.code)
+        val json = parseJson(result.text)
+        assertFalse(json.get("valid").asBoolean)
+        assertEquals(PluginValidatorCli.EXIT_INVALID, json.get("exitCode").asInt)
+        assertEquals(plugin.toString(), json.get("directory").asString)
+        assertTrue(json.getAsJsonObject("summary").get("errors").asInt > 0, result.text)
+        assertTrue(
+            json.getAsJsonArray("issues").any {
+                val issue = it.asJsonObject
+                issue.get("severity").asString == "error" && issue.get("path").asString == "plugin.json:id"
+            },
+            result.text
+        )
+    }
+
+    @Test
+    fun `json on a missing directory is invalid with the error issue`() {
+        val missing = tempDir.resolve("does-not-exist")
+
+        val result = runCli(missing.toString(), "--json")
+
+        assertEquals(PluginValidatorCli.EXIT_INVALID, result.code)
+        val json = parseJson(result.text)
+        assertEquals(missing.toString(), json.get("directory").asString)
+        assertFalse(json.get("valid").asBoolean)
+        assertEquals(PluginValidatorCli.EXIT_INVALID, json.get("exitCode").asInt)
+        val issue = json.getAsJsonArray("issues")[0].asJsonObject
+        assertEquals("error", issue.get("severity").asString)
+        assertEquals(missing.toString(), issue.get("path").asString)
+        assertEquals("plugin directory does not exist", issue.get("message").asString)
+    }
+
+    @Test
+    fun `json on usage errors reports exit code two`() {
+        val noArgs = runCli("--json")
+        val unknown = runCli("--json", "--bogus")
+        val plugin = writePlugin("json-usage")
+        val twoDirs = runCli(plugin.toString(), plugin.toString(), "--json")
+
+        listOf(noArgs, unknown, twoDirs).forEach { result ->
+            assertEquals(PluginValidatorCli.EXIT_USAGE, result.code)
+            val json = parseJson(result.text)
+            assertEquals("plugin-validator", json.get("tool").asString)
+            assertEquals(1, json.get("version").asInt)
+            assertTrue(json.has("directory"), result.text)
+            assertFalse(json.get("valid").asBoolean)
+            assertEquals(PluginValidatorCli.EXIT_USAGE, json.get("exitCode").asInt)
+            assertTrue(json.getAsJsonObject("summary").get("errors").asInt >= 1, result.text)
+            assertTrue(json.getAsJsonArray("issues").size() >= 1, result.text)
+        }
+        assertTrue(
+            parseJson(unknown.text).getAsJsonArray("issues")[0].asJsonObject.get("message").asString
+                .contains("--bogus"),
+            unknown.text
+        )
+    }
+
+    @Test
     fun `run never throws on any command line`() {
         val plugin = writePlugin("never-throws")
         val missing = tempDir.resolve("absent")
         val cases = listOf(
             emptyList(),
             listOf("--quiet"),
+            listOf("--help"),
+            listOf("-h"),
+            listOf("--json"),
+            listOf("--strict"),
+            listOf("--bogus"),
             listOf(plugin.toString()),
             listOf(plugin.toString(), "--quiet"),
+            listOf(plugin.toString(), "--json"),
+            listOf(plugin.toString(), "--json", "--strict"),
             listOf(plugin.toString(), plugin.toString()),
             listOf(missing.toString()),
+            listOf(missing.toString(), "--json"),
         )
 
         cases.forEach { args ->
@@ -153,6 +308,9 @@ class PluginValidatorCliTest {
         }
         return base.removeSuffix("}").trimEnd() + ",\n  \"$extraKey\": \"note\"\n}"
     }
+
+    private fun parseJson(text: String): JsonObject =
+        JsonParser.parseString(text.trim()).asJsonObject
 
     private fun lastLine(text: String): String =
         text.trim().lines().last()
