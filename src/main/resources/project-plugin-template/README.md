@@ -27,7 +27,7 @@ Keep the pointer file out of version control: it names a machine-local path.
 - Regexes are Java regexes and must compile. `patterns` match the demangled kernel name, first match
   wins, order matters.
 - Every command has a mandatory `timeoutMs` (1 s … 30 min), runs without a shell, and must write one
-  JSON document to stdout. Placeholders are `{out}`, `{project}`, `{plugin}`, `{temp}`.
+  JSON document to stdout. Placeholders are `{out}`, `{project}`, `{plugin}`, `{temp}`, `{log}`.
 - The plugin never writes into the project repository and never accesses the network.
 
 ## Scripts

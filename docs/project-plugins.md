@@ -159,7 +159,7 @@ Rules:
 
 ### `commands`
 
-- `argv` is executed without a shell; placeholders are `{out}`, `{project}`, `{plugin}`, `{temp}`.
+- `argv` is executed without a shell; placeholders are `{out}`, `{project}`, `{plugin}`, `{temp}`, `{log}`.
 - `timeoutMs` is mandatory and bounded (1 s … 30 min).
 - The process must write one JSON document to stdout; anything else is an error that shows the
   command, the exit code and the stderr tail.
@@ -261,7 +261,7 @@ code or pinned by a test.
    returns `null` on any resolution, decoding or I/O problem, so a caller reports an issue instead of
    catching an exception.
 
-5. **Placeholders.** `{out}`, `{project}`, `{plugin}` and `{temp}` are the only names that can be
+5. **Placeholders.** `{out}`, `{project}`, `{plugin}`, `{temp}` and `{log}` are the only names that can be
    substituted. `placeholders()` reports every `{name}` it sees, unknown ones included, so the
    validator can reject a typo; `render()` replaces allowed names only and leaves an unknown or
    unresolved token verbatim, so a missing value stays visible in the argv instead of becoming an

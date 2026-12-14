@@ -17,7 +17,7 @@ class CommandTemplateTest {
 
     @Test
     fun `allowed placeholders are exactly the four documented names`() {
-        assertEquals(setOf("out", "project", "plugin", "temp"), CommandTemplate.ALLOWED_PLACEHOLDERS)
+        assertEquals(setOf("log", "out", "project", "plugin", "temp"), CommandTemplate.ALLOWED_PLACEHOLDERS)
     }
 
     @Test

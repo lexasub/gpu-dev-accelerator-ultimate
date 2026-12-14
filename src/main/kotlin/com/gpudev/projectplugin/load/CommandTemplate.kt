@@ -15,7 +15,7 @@ import java.util.LinkedHashSet
  */
 object CommandTemplate {
     /** The only placeholders a plugin may use in `commands.<name>.argv`. */
-    val ALLOWED_PLACEHOLDERS: Set<String> = linkedSetOf("out", "project", "plugin", "temp")
+    val ALLOWED_PLACEHOLDERS: Set<String> = linkedSetOf("log", "out", "project", "plugin", "temp")
 
     /** `{{` and `}}` literally, or a single `{name}` token whose name lands in group 1. */
     private val TOKEN: Regex = Regex("\\{\\{|\\}\\}|\\{([^{}]+)\\}")

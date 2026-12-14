@@ -100,7 +100,7 @@ class TransportReportRunnerTest {
         val recorder = RecordingRunner { CommandResult(0, "", "") }
 
         val result = TransportReportRunner(recorder, fixedTemp(work.resolve("tmp")))
-            .run(pluginDir, commands, work, "other")
+            .run(pluginDir, commands, work, commandName = "other")
 
         val failure = assertInstanceOf(TransportRunResult.Failed::class.java, result)
         assertTrue(failure.message.contains("other"), failure.message)
@@ -172,4 +172,47 @@ class TransportReportRunnerTest {
         }
         assertNull(recorder.captured)
     }
+    @Test
+    fun `requires a log file when argv uses the log placeholder`(@TempDir work: Path) {
+        val pluginDir = Files.createDirectories(work.resolve("plugin"))
+        val command = PluginCommand(
+            argv = listOf("report", "--log", "{log}", "--out", "{out}"),
+            workdir = ".",
+            timeoutMs = 5_000,
+            outputs = listOf("transport-report.json")
+        )
+        val recorder = RecordingRunner { CommandResult(0, "", "") }
+
+        val result = TransportReportRunner(recorder, fixedTemp(work.resolve("tmp")))
+            .run(pluginDir, mapOf(TransportReportRunner.DEFAULT_COMMAND to command), work)
+
+        val failure = assertInstanceOf(TransportRunResult.Failed::class.java, result)
+        assertTrue(failure.message.contains("log file"), failure.message)
+        assertNull(recorder.captured)
+    }
+
+    @Test
+    fun `renders the selected log path into argv`(@TempDir work: Path) {
+        val pluginDir = Files.createDirectories(work.resolve("plugin"))
+        val logFile = Files.writeString(work.resolve("decode.log"), "log line\n")
+        val command = PluginCommand(
+            argv = listOf("report", "--log", "{log}", "--out", "{out}"),
+            workdir = ".",
+            timeoutMs = 5_000,
+            outputs = listOf("transport-report.json")
+        )
+        val recorder = RecordingRunner { request ->
+            Files.writeString(outArg(request), REPORT_JSON)
+            CommandResult(0, "", "")
+        }
+
+        val result = TransportReportRunner(recorder, fixedTemp(work.resolve("tmp")))
+            .run(pluginDir, mapOf(TransportReportRunner.DEFAULT_COMMAND to command), work, logFile.toRealPath())
+
+        assertInstanceOf(TransportRunResult.Ok::class.java, result)
+        val request = recorder.captured!!
+        val logIndex = request.argv.indexOf("--log")
+        assertEquals(logFile.toRealPath().toString(), request.argv[logIndex + 1])
+    }
+
 }

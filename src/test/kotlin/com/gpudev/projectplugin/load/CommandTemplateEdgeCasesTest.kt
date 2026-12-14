@@ -24,8 +24,8 @@ class CommandTemplateEdgeCasesTest {
 
     @Test
     fun `allowed placeholder set is exactly the four documented names`() {
-        assertEquals(setOf("out", "project", "plugin", "temp"), CommandTemplate.ALLOWED_PLACEHOLDERS)
-        assertEquals(4, CommandTemplate.ALLOWED_PLACEHOLDERS.size)
+        assertEquals(setOf("log", "out", "project", "plugin", "temp"), CommandTemplate.ALLOWED_PLACEHOLDERS)
+        assertEquals(5, CommandTemplate.ALLOWED_PLACEHOLDERS.size)
         for (name in listOf("out", "project", "plugin", "temp")) {
             assertTrue(CommandTemplate.ALLOWED_PLACEHOLDERS.contains(name), "missing allowed placeholder {$name}")
         }

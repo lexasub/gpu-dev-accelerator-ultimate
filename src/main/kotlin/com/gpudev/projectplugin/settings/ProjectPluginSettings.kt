@@ -25,7 +25,9 @@ class ProjectPluginSettings : PersistentStateComponent<ProjectPluginSettings.Sta
 
     data class State(
         /** Absolute path to the attached plugin directory, or `null` when no plugin is attached. */
-        var pluginDir: String? = null
+        var pluginDir: String? = null,
+        /** Last transport log chosen for `{log}` commands, or `null` when none is chosen. */
+        var logFile: String? = null
     )
 
     private var myState = State()

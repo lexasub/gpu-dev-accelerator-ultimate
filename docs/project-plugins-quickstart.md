@@ -63,7 +63,8 @@ A command is the only way a plugin runs code. It is a process, not a plugin hook
 
 - `argv` is executed without a shell. There is no globbing, no pipes, no `&&`, no environment
   expansion. If you need a shell, invoke it explicitly as the first argument and own the quoting.
-- Four placeholders are substituted: `{out}`, `{project}`, `{plugin}`, `{temp}`. Anything else that
+- Placeholders are substituted: `{out}`, `{project}`, `{plugin}`, `{temp}`, and `{log}` (the selected
+  transport log; a command that uses it refuses to run until a log file is chosen). Anything else that
   looks like a placeholder is an error.
 - `argv` and `timeoutMs` are required. `timeoutMs` is milliseconds (1 s to 30 min), with no default and no unlimited run. `workdir` is optional (default `.`, relative, must stay inside the plugin directory). `outputs` is an optional list of declared output names.
 - The process must write exactly one JSON document to stdout. Diagnostic chatter belongs on stderr.

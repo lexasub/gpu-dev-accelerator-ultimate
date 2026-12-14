@@ -52,44 +52,91 @@ class TransportReportRunner(
      * @param pluginDir attached plugin directory; also used as `{plugin}`.
      * @param commands `PluginManifest.commands` from the loaded status.
      * @param projectPath value for `{project}`.
+     * @param logFile selected transport log for `{log}`; required when the command uses it.
      * @param commandName manifest key to execute.
      */
     fun run(
         pluginDir: Path,
         commands: Map<String, PluginCommand>,
         projectPath: Path,
+        logFile: Path? = null,
         commandName: String = DEFAULT_COMMAND
     ): TransportRunResult {
         val command = commands[commandName]
             ?: return TransportRunResult.Failed(missingCommandMessage(commandName, commands))
+        val plan = when (val prepared = planRun(command, commandName, pluginDir, logFile)) {
+            is RunPlan.Rejected -> return TransportRunResult.Failed(prepared.message)
+            is RunPlan.Ready -> prepared
+        }
+        val outFile = plan.tempDir.resolve(outputFileName(command))
+        val vars = mapOf(
+            "log" to plan.logValue,
+            "out" to outFile.toString(),
+            "project" to projectPath.toAbsolutePath().normalize().toString(),
+            "plugin" to plan.pluginRoot.toString(),
+            "temp" to plan.tempDir.toString()
+        )
+        val request = CommandRequest(
+            argv = CommandTemplate.render(command.argv, vars),
+            workdir = plan.workdir,
+            timeoutMs = command.timeoutMs
+        )
+        return runAndRead(commandName, request, outFile)
+    }
+
+    private sealed interface RunPlan {
+        data class Ready(val logValue: String, val workdir: Path, val pluginRoot: Path, val tempDir: Path) : RunPlan
+        data class Rejected(val message: String) : RunPlan
+    }
+
+    /** Resolves argv requirements, workdir and scratch directory before anything is executed. */
+    private fun planRun(
+        command: PluginCommand,
+        commandName: String,
+        pluginDir: Path,
+        logFile: Path?
+    ): RunPlan {
         if (command.argv.isEmpty()) {
-            return TransportRunResult.Failed("Command '$commandName' has an empty argv")
+            return RunPlan.Rejected("Command '$commandName' has an empty argv")
+        }
+        val logValue = when (val checked = resolveLog(command, commandName, logFile)) {
+            is TransportLogInput.Result.Ok -> checked.path.toString()
+            is TransportLogInput.Result.Failed -> return RunPlan.Rejected(checked.message)
         }
         val pluginRoot = pluginDir.toAbsolutePath().normalize()
         val workdir = PluginDirectory(pluginRoot).resolve(command.workdir)
-            ?: return TransportRunResult.Failed(workdirMessage(commandName, command, pluginRoot))
+            ?: return RunPlan.Rejected(workdirMessage(commandName, command, pluginRoot))
         val tempDir = try {
             val created = tempDirectory.create().toAbsolutePath().normalize()
             Files.createDirectories(created)
             created
         } catch (failure: Exception) {
-            return TransportRunResult.Failed(
+            return RunPlan.Rejected(
                 "Cannot create a temp directory for '$commandName': ${failure.message ?: failure::class.java.name}"
             )
         }
-        val outFile = tempDir.resolve(outputFileName(command))
-        val vars = mapOf(
-            "out" to outFile.toString(),
-            "project" to projectPath.toAbsolutePath().normalize().toString(),
-            "plugin" to pluginRoot.toString(),
-            "temp" to tempDir.toString()
-        )
-        val request = CommandRequest(
-            argv = CommandTemplate.render(command.argv, vars),
-            workdir = workdir,
-            timeoutMs = command.timeoutMs
-        )
-        return runAndRead(commandName, request, outFile)
+        return RunPlan.Ready(logValue, workdir, pluginRoot, tempDir)
+    }
+
+    /** Returns the normalized `{log}` value, or a user-facing message when it cannot be used. */
+    private fun resolveLog(
+        command: PluginCommand,
+        commandName: String,
+        logFile: Path?
+    ): TransportLogInput.Result {
+        if ("log" !in CommandTemplate.placeholders(command.argv)) {
+            return TransportLogInput.Result.Ok(logFile?.toAbsolutePath()?.normalize() ?: Path.of(""))
+        }
+        if (logFile == null) {
+            return TransportLogInput.Result.Failed(
+                "Command '$commandName' reads a log file; choose one with Log file… first"
+            )
+        }
+        return when (val checked = TransportLogInput.check(logFile)) {
+            is TransportLogInput.Result.Ok -> checked
+            is TransportLogInput.Result.Failed ->
+                TransportLogInput.Result.Failed("Command '$commandName' has no usable log: ${checked.message}")
+        }
     }
 
     private fun runAndRead(commandName: String, request: CommandRequest, outFile: Path): TransportRunResult {

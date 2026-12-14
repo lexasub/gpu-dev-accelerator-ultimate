@@ -95,6 +95,14 @@ class ProjectPluginService(private val project: Project) {
 
     fun reload(): PluginStatus? = loader.reload(settings())
 
+    fun logFile(): Path? = runCatching {
+        settings().logFile?.takeIf { it.isNotBlank() }?.let(Path::of)
+    }.getOrNull()
+
+    fun setLogFile(path: Path?) {
+        settings().logFile = path?.toAbsolutePath()?.normalize()?.toString()
+    }
+
     private fun settings(): ProjectPluginSettings.State = ProjectPluginSettings.getInstance(project).state
 
     companion object {

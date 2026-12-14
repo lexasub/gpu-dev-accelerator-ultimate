@@ -4,7 +4,10 @@
  */
 package com.gpudev.transport.ui
 
+import com.gpudev.profiler.actions.importNsysReport
 import com.gpudev.profiler.import.ImportedNsysReport
+import com.gpudev.profiler.ui.ProfilerUiService
+import com.gpudev.projectplugin.load.CommandTemplate
 import com.gpudev.projectplugin.manifest.PluginManifest
 import com.gpudev.projectplugin.load.PluginStatus
 import com.gpudev.projectplugin.load.ProcessCommandRunner
@@ -12,9 +15,11 @@ import com.gpudev.projectplugin.load.ProjectPluginService
 import com.gpudev.transport.model.NsysTransportBridge
 import com.gpudev.transport.model.TransportParseResult
 import com.gpudev.transport.model.TransportReportParser
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
 import com.intellij.ui.components.JBLabel
 import java.awt.BorderLayout
 import java.awt.FlowLayout
@@ -72,23 +77,37 @@ private class TransportTabController(
     ) { runTransportReport() }
 
     fun component(): JComponent {
+        val log = actionButton(
+            "Log file…",
+            "Choose the transport log passed to the plugin's {log} placeholder"
+        ) { chooseLog() }
         val load = actionButton(
             "Load JSON…",
             "Open the JSON written by the plugin's transport-report command"
         ) { loadJson() }
+        val importNsys = actionButton(
+            "Import NSYS…",
+            "Import an Nsight Systems report so GPU bubbles can be derived"
+        ) { importNsysReport(project) }
         val nsys = actionButton(
             "Refresh NSYS bubbles",
-            "Show GPU busy/idle bubbles derived from the current NSYS report"
+            "Recompute GPU busy/idle bubbles from the current NSYS report"
         ) { refreshNsys() }
         val toolbar = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
             add(attachButton)
             add(reloadButton)
             add(detachButton)
             add(runButton)
+            add(log)
             add(load)
+            add(importNsys)
             add(nsys)
             add(status)
         }
+        val serviceUi = ProfilerUiService.getInstance(project)
+        val listener: () -> Unit = { refreshNsys(silent = true) }
+        serviceUi.addListener(listener)
+        Disposer.register(project, Disposable { serviceUi.removeListener(listener) })
         restoreOnOpen()
         return JPanel(BorderLayout()).apply {
             add(toolbar, BorderLayout.NORTH)
@@ -102,17 +121,12 @@ private class TransportTabController(
             addActionListener { action() }
         }
 
-    private fun setBusy(value: Boolean) {
-        busy.set(value)
-        attachButton.isEnabled = !value
-        reloadButton.isEnabled = !value
-        detachButton.isEnabled = !value
-        runButton.isEnabled = !value
-    }
-
     private fun runBackground(message: String, task: () -> String) {
         if (!busy.compareAndSet(false, true)) return
-        setBusy(true)
+        attachButton.isEnabled = false
+        reloadButton.isEnabled = false
+        detachButton.isEnabled = false
+        runButton.isEnabled = false
         status.text = message
         val thread = Thread({
             val result = try {
@@ -121,7 +135,11 @@ private class TransportTabController(
                 "Plugin operation failed: ${failure.message ?: failure::class.java.name}"
             }
             SwingUtilities.invokeLater {
-                setBusy(false)
+                busy.set(false)
+                attachButton.isEnabled = true
+                reloadButton.isEnabled = true
+                detachButton.isEnabled = true
+                runButton.isEnabled = true
                 status.text = result
             }
         }, "gpudev-transport-plugin")
@@ -150,6 +168,20 @@ private class TransportTabController(
         runBackground("Attaching plugin…") { statusSummary(service.attach(selected)) }
     }
 
+    private fun chooseLog() {
+        val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor()
+            .withTitle("Transport Log")
+            .withDescription("Select the log file passed to the plugin's {log} placeholder")
+        val file = FileChooser.chooseFile(descriptor, project, null) ?: return
+        when (val checked = TransportLogInput.check(file.toNioPath())) {
+            is TransportLogInput.Result.Ok -> {
+                service.setLogFile(checked.path)
+                status.text = "Log: ${checked.path}"
+            }
+            is TransportLogInput.Result.Failed -> status.text = "Cannot use log: ${checked.message}"
+        }
+    }
+
     private fun reloadPlugin() {
         runBackground("Reloading plugin…") {
             val pluginStatus = service.reload()
@@ -165,31 +197,18 @@ private class TransportTabController(
 
     private fun runTransportReport() {
         val pluginStatus = service.status()
-        if (pluginStatus == null) {
-            status.text = "No plugin attached. Use Attach plugin… first."
-            return
-        }
-        if (!pluginStatus.loaded) {
-            status.text = "Plugin is not valid: ${statusSummary(pluginStatus)}"
-            return
-        }
-        val manifest = pluginStatus.manifest
-        if (manifest == null) {
-            status.text = "Plugin manifest is missing."
-            return
-        }
-        if (TRANSPORT_COMMAND !in manifest.commands) {
-            status.text = missingCommandMessage(manifest)
-            return
-        }
+        val logPath = service.logFile()
         val basePath = project.basePath?.let { Path.of(it) }
-        if (basePath == null) {
-            status.text = "Project base path is unavailable; cannot run transport-report."
+        val problem = preflightProblem(pluginStatus, logPath, basePath)
+        if (problem != null) {
+            status.text = problem
             return
         }
-        val pluginDir = pluginStatus.dir
+        val manifest = pluginStatus?.manifest ?: return
+        val pluginDir = pluginStatus?.dir ?: return
+        val projectPath = basePath ?: return
         runBackground("Running $TRANSPORT_COMMAND…") {
-            when (val result = runner.run(pluginDir, manifest.commands, basePath, TRANSPORT_COMMAND)) {
+            when (val result = runner.run(pluginDir, manifest.commands, projectPath, logPath, TRANSPORT_COMMAND)) {
                 is TransportRunResult.Ok -> {
                     SwingUtilities.invokeLater { panel.showReport(result.report) }
                     "Transport report loaded (${result.report.requests.size} request(s)) from $pluginDir"
@@ -204,12 +223,19 @@ private class TransportTabController(
         }
     }
 
-    private fun missingCommandMessage(manifest: PluginManifest): String {
-        val names = manifest.commands.keys.sorted().joinToString(", ")
-        return if (names.isEmpty()) {
-            "Plugin declares no commands (expected '$TRANSPORT_COMMAND')."
-        } else {
-            "Plugin has no '$TRANSPORT_COMMAND' command (available: $names)."
+    /** Returns why transport-report cannot run now, or `null` when prerequisites are satisfied. */
+    private fun preflightProblem(pluginStatus: PluginStatus?, logPath: Path?, basePath: Path?): String? {
+        val manifest = pluginStatus?.manifest
+        val command = manifest?.commands?.get(TRANSPORT_COMMAND)
+        return when {
+            pluginStatus == null -> "No plugin attached. Use Attach plugin… first."
+            !pluginStatus.loaded -> "Plugin is not valid: ${statusSummary(pluginStatus)}"
+            manifest == null -> "Plugin manifest is missing."
+            command == null -> missingCommandMessageText(manifest)
+            "log" in CommandTemplate.placeholders(command.argv) && logPath == null ->
+                "Command '$TRANSPORT_COMMAND' reads a log file; choose one with Log file… first"
+            basePath == null -> "Project base path is unavailable; cannot run transport-report."
+            else -> null
         }
     }
 
@@ -250,15 +276,16 @@ private class TransportTabController(
         }
     }
 
-    private fun refreshNsys() {
+    private fun refreshNsys(silent: Boolean = false) {
         val imported = nsysReport()
         if (imported == null) {
             panel.showNsysSummary(null)
-            status.text = "No NSYS report loaded."
+            if (!silent) status.text = "No NSYS report loaded."
             return
         }
         val summary = NsysTransportBridge.summarize(imported.model)
         panel.showNsysSummary(summary)
+        if (silent) return
         status.text = if (summary.windowNs == null) {
             "NSYS report has no GPU work events; no bubbles to show."
         } else {
@@ -289,5 +316,14 @@ private class TransportTabController(
     private companion object {
         const val TRANSPORT_COMMAND = "transport-report"
         const val MAX_REPORT_BYTES: Long = 4L * 1024L * 1024L
+    }
+}
+
+private fun missingCommandMessageText(manifest: PluginManifest): String {
+    val names = manifest.commands.keys.sorted().joinToString(", ")
+    return if (names.isEmpty()) {
+        "Plugin declares no commands (expected 'transport-report')."
+    } else {
+        "Plugin has no 'transport-report' command (available: $names)."
     }
 }
