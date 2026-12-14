@@ -15,7 +15,7 @@ path; the full schema, validation rules and failure model are in [project-plugin
 | copied from a template that ships with `gpu-dev` | downloaded, resolved or updated over the network |
 | data plus declared commands | code that runs inside the IDE |
 
-One project has at most one plugin path. Two paths is a configuration error, not a merge.
+One project has at most one attached plugin path. Attaching a different directory replaces the previous one.
 
 ## Five-minute path
 
@@ -24,12 +24,12 @@ One project has at most one plugin path. Two paths is a configuration error, not
    `README.md`.
 2. Open `plugin.json` and change `id` and `name`. The `id` must match `[a-z0-9][a-z0-9-]{1,31}` and
    be unique for the project. Leave `apiVersion` at the supported value; the template already does.
-3. Point the project at that directory in the GPU Dev settings, or commit a pointer file inside the
-   project that is listed in `.gitignore`. The pointer is a convenience, the setting wins.
-4. Look at the status line. It should name the plugin and say it loaded. If it says the directory is
-   not a plugin, `plugin.json` is missing or misnamed.
-5. Delete or rename a payload and watch the status line change without a restart. That is the reload
-   loop you will actually use.
+3. Point the project at that directory from the GPU Profiler tool window: open the `KV Transport` tab
+   and use `Attach plugin…` to pick the folder that contains `plugin.json`. The path is stored per project.
+4. The status line should name the plugin and show whether it is valid. If it says the directory is not
+   a plugin, `plugin.json` is missing, unreadable, or invalid.
+5. After editing the plugin on disk, click `Reload`. Delete or rename a payload, reload, and confirm the
+   status becomes invalid with a clear reason. Use `Detach` to stop using the plugin.
 
 ## Editing data
 
@@ -65,14 +65,14 @@ A command is the only way a plugin runs code. It is a process, not a plugin hook
   expansion. If you need a shell, invoke it explicitly as the first argument and own the quoting.
 - Four placeholders are substituted: `{out}`, `{project}`, `{plugin}`, `{temp}`. Anything else that
   looks like a placeholder is an error.
-- `timeoutMs` is mandatory and bounded (1 s to 30 min). There is no unlimited command.
+- `argv` and `timeoutMs` are required. `timeoutMs` is milliseconds (1 s to 30 min), with no default and no unlimited run. `workdir` is optional (default `.`, relative, must stay inside the plugin directory). `outputs` is an optional list of declared output names.
 - The process must write exactly one JSON document to stdout. Diagnostic chatter belongs on stderr.
 - On failure the error names the command, its exit code and the tail of stderr. Nothing is retried
   and nothing is guessed from partial output. The same `argv` runs locally or over SSH.
 
 ## Strictness
 
-JSON is parsed strictly: comments are refused and an unknown key is an error, never ignored.
+JSON is parsed strictly: comments are refused. Unknown manifest keys are errors; unknown top-level payload keys are warnings (fix them anyway).
 
 Errors name the file and the path inside it, so a message like
 
