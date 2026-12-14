@@ -44,15 +44,29 @@ class PluginDirectory(val root: Path) {
         return candidate.takeIf { it.startsWith(lexicalRoot) }
     }
 
-    /** Location of `plugin.json`. It may be missing; callers check existence themselves. */
-    fun manifestPath(): Path = resolve(PluginManifest.FILE_NAME) ?: lexicalRoot.resolve(PluginManifest.FILE_NAME)
+    /**
+     * Location of `plugin.json` when it exists inside the plugin root and passes the same boundary
+     * checks as [resolve]. Missing or escaping manifests return `null`.
+     */
+    fun manifestPath(): Path? = resolve(PluginManifest.FILE_NAME)
 
     /**
-     * Text of a file that [resolve] accepts, or `null` on any resolution, decoding or I/O problem.
-     * Callers get a validation issue instead of an exception.
+     * Text of a file that [resolve] accepts, or `null` on any resolution, decoding, size or I/O
+     * problem. Callers get a validation issue instead of an exception.
      */
-    fun readText(relative: String): String? {
+    fun readText(relative: String, maxBytes: Long = MAX_READ_BYTES): String? {
         val path = resolve(relative) ?: return null
-        return runCatching { Files.readString(path) }.getOrNull()
+        return readBounded(path, maxBytes)
+    }
+
+    /** Reads [path] only when it is a regular file within [maxBytes]. */
+    fun readBounded(path: Path, maxBytes: Long = MAX_READ_BYTES): String? = runCatching {
+        if (!Files.isRegularFile(path)) return null
+        if (Files.size(path) > maxBytes) return null
+        Files.readString(path)
+    }.getOrNull()
+
+    companion object {
+        const val MAX_READ_BYTES: Long = 2L * 1024L * 1024L
     }
 }

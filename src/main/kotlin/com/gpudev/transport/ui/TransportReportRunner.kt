@@ -108,11 +108,24 @@ class TransportReportRunner(
 
     private fun readReport(commandName: String, outFile: Path, result: CommandResult): TransportRunResult {
         val text = try {
+            if (!Files.isRegularFile(outFile)) {
+                return TransportRunResult.Failed(
+                    "Command '$commandName' output $outFile was not created",
+                    result.stdout,
+                    result.stderr
+                )
+            }
+            if (Files.size(outFile) > MAX_REPORT_BYTES) {
+                return TransportRunResult.Failed(
+                    "Command '$commandName' output $outFile is too large to read safely",
+                    result.stdout,
+                    result.stderr
+                )
+            }
             Files.readString(outFile)
         } catch (failure: Exception) {
-            val state = if (Files.isRegularFile(outFile)) "cannot be read" else "was not created"
             return TransportRunResult.Failed(
-                "Command '$commandName' output $outFile $state: ${failure.message ?: failure::class.java.name}",
+                "Command '$commandName' output $outFile cannot be read: ${failure.message ?: failure::class.java.name}",
                 result.stdout,
                 result.stderr
             )
@@ -160,6 +173,7 @@ class TransportReportRunner(
         const val DEFAULT_COMMAND: String = "transport-report"
         private const val DEFAULT_OUTPUT: String = "transport-report.json"
         private const val SUMMARY_LIMIT: Int = 200
+        private const val MAX_REPORT_BYTES: Long = 4L * 1024L * 1024L
         private val WHITESPACE = Regex("\\s+")
     }
 }

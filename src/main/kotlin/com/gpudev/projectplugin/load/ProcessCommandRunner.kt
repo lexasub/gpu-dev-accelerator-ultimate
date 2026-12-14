@@ -73,9 +73,19 @@ class ProcessCommandRunner : CommandRunner {
     /** Reads a process stream on a daemon thread so stdout/stderr cannot deadlock the caller. */
     private class StreamCapture(private val input: InputStream) {
         private val buffer = ByteArrayOutputStream()
+        private var truncated = false
         private val thread = Thread({
             try {
-                input.copyTo(buffer)
+                val chunk = ByteArray(8192)
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read < 0) break
+                    val remaining = MAX_CAPTURE_BYTES - buffer.size()
+                    if (remaining > 0) {
+                        buffer.write(chunk, 0, minOf(read, remaining))
+                    }
+                    if (read > remaining) truncated = true
+                }
             } catch (_: Throwable) {
                 // The process may be destroyed on timeout; partial output is still useful.
             } finally {
@@ -95,6 +105,13 @@ class ProcessCommandRunner : CommandRunner {
             thread.join(2_000)
         }
 
-        fun text(): String = buffer.toString(StandardCharsets.UTF_8)
+        fun text(): String {
+            val text = buffer.toString(StandardCharsets.UTF_8)
+            return if (truncated) "$text\n[output truncated]" else text
+        }
+    }
+
+    private companion object {
+        const val MAX_CAPTURE_BYTES: Int = 1024 * 1024
     }
 }

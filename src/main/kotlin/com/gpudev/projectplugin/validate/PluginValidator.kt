@@ -41,7 +41,7 @@ class PluginValidator {
             validateProvides(manifest, issues)
             validatePayloadPaths(directory, manifest, issues)
             for ((name, command) in manifest.commands) {
-                validateCommand(name, command, issues)
+                validateCommand(directory, name, command, issues)
             }
             manifest.kernels?.takeIf { it.isNotBlank() }?.let { validateKernels(directory, it, issues) }
             manifest.presets?.takeIf { it.isNotBlank() }?.let { validatePresets(directory, it, issues) }
@@ -55,12 +55,31 @@ class PluginValidator {
     private fun readManifest(
         directory: PluginDirectory,
         issues: MutableList<ValidationIssue>
-    ): PluginManifest? = when (val result = ManifestParser().parseFile(directory.manifestPath())) {
-        is ManifestParseResult.Ok -> result.manifest
-        is ManifestParseResult.Failed -> {
-            issues += result.issues
-            null
+    ): PluginManifest? {
+        val manifestPath = directory.manifestPath()
+            ?: return missingManifest(directory, issues)
+        return when (val result = ManifestParser().parseFile(manifestPath)) {
+            is ManifestParseResult.Ok -> result.manifest
+            is ManifestParseResult.Failed -> {
+                issues += result.issues
+                null
+            }
         }
+    }
+
+    private fun missingManifest(
+        directory: PluginDirectory,
+        issues: MutableList<ValidationIssue>
+    ): PluginManifest? {
+        val lexical = runCatching { directory.root.toAbsolutePath().normalize().resolve(PluginManifest.FILE_NAME) }.getOrNull()
+        val exists = lexical != null && java.nio.file.Files.exists(lexical, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+        val message = if (exists) {
+            "plugin manifest escapes the plugin directory or is not a readable regular file"
+        } else {
+            "cannot read plugin.json: no such file"
+        }
+        issues += error(MANIFEST_PATH, message)
+        return null
     }
 
     private fun validateFields(manifest: PluginManifest, issues: MutableList<ValidationIssue>) {
@@ -153,7 +172,12 @@ class PluginValidator {
         }
     }
 
-    private fun validateCommand(name: String, command: PluginCommand, issues: MutableList<ValidationIssue>) {
+    private fun validateCommand(
+        directory: PluginDirectory,
+        name: String,
+        command: PluginCommand,
+        issues: MutableList<ValidationIssue>
+    ) {
         val path = "commands:$name"
         if (command.timeoutMs !in PluginCommand.MIN_TIMEOUT_MS..PluginCommand.MAX_TIMEOUT_MS) {
             issues += error(
@@ -174,8 +198,12 @@ class PluginValidator {
                 issues += error(path, "workdir is not a usable path: ${failure.reason}")
                 null
             }
-            if (workdir != null && (workdir.isAbsolute || workdir.normalize().startsWith(".."))) {
-                issues += error(path, "workdir must be a relative path inside the plugin directory")
+            if (workdir != null) {
+                if (workdir.isAbsolute || workdir.normalize().startsWith("..")) {
+                    issues += error(path, "workdir must be a relative path inside the plugin directory")
+                } else if (directory.resolve(command.workdir) == null) {
+                    issues += error(path, "workdir must resolve to an existing directory inside the plugin directory")
+                }
             }
         }
         val unknown = CommandTemplate.placeholders(command.argv) - CommandTemplate.ALLOWED_PLACEHOLDERS

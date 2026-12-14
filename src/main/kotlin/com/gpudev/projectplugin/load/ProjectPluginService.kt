@@ -53,9 +53,14 @@ class ProjectPluginLoader(
     internal fun load(dir: Path): PluginStatus {
         val normalized = normalize(dir)
         val report = validator.validate(normalized)
-        val manifest = when (val result = manifestParser.parseFile(PluginDirectory(normalized).manifestPath())) {
-            is ManifestParseResult.Ok -> result.manifest
-            is ManifestParseResult.Failed -> null
+        val manifestPath = PluginDirectory(normalized).manifestPath()
+        val manifest = if (manifestPath == null) {
+            null
+        } else {
+            when (val result = manifestParser.parseFile(manifestPath)) {
+                is ManifestParseResult.Ok -> result.manifest
+                is ManifestParseResult.Failed -> null
+            }
         }
         return PluginStatus(normalized, manifest, report)
     }

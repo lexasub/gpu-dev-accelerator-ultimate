@@ -33,6 +33,8 @@ import javax.swing.SwingUtilities
  * are invented from transport data.
  */
 object TransportTab {
+    private const val MAX_REPORT_BYTES: Long = 4L * 1024L * 1024L
+
     internal fun create(
         project: Project,
         nsysReport: () -> ImportedNsysReport? = { null }
@@ -155,8 +157,13 @@ object TransportTab {
     private fun loadJson(project: Project, panel: TransportPanel, status: JBLabel) {
         val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor("json")
         val file = FileChooser.chooseFile(descriptor, project, null) ?: return
+        val path = file.toNioPath()
         val text = try {
-            Files.readString(file.toNioPath())
+            if (!Files.isRegularFile(path) || Files.size(path) > MAX_REPORT_BYTES) {
+                status.text = "Cannot read ${file.name}: file is missing or too large"
+                return
+            }
+            Files.readString(path)
         } catch (failure: Exception) {
             status.text = "Cannot read ${file.name}: ${failure.message}"
             return
