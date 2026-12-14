@@ -1,7 +1,8 @@
 # Project plugins
 
-Status: **contract draft** (issue `gpu-dev-accelerator-ultimate-44x.1`). No loader code is written until
-this document is reviewed.
+Status: **implemented** (issue `gpu-dev-accelerator-ultimate-44x.1`). The manifest model, validator,
+loader, settings service, validator CLI, command runners, shipped template and KV Transport view are
+in `gpu-dev`.
 
 ## What a project plugin is
 
@@ -24,11 +25,15 @@ it visibly separate from platform plugins.
 
 | Artifact | Lives in | Committed |
 | --- | --- | --- |
-| Loader, validator, manifest model, status UI | `gpu-dev` | yes |
+| Loader, validator, manifest model, settings, CLI, command runners, transport UI | `gpu-dev` | yes |
 | Skeleton template | `gpu-dev` (`src/main/resources/project-plugin-template/`) | yes |
-| Documentation (this file) | `gpu-dev` | yes |
+| Documentation (this file and the quickstart) | `gpu-dev` (`docs/`) | yes |
 | A real project plugin (for example `dissagr`) | its own directory and repository, outside `gpu-dev` | **no** |
-| Pointer to the plugin directory | IDE setting; optionally a git-ignored file inside the project | **no** |
+| Pointer to the plugin directory | Project-scoped IDE setting (`ProjectPluginSettings`, edited from the KV Transport tab) | **no** |
+
+Pointer-file discovery is not implemented: the loader reads only the project-scoped plugin directory
+setting written by **Attach plugin…**. The template's `pointer.example` is a leftover template file
+and is not scanned by the loader.
 
 A project-specific plugin inside the general plugin would confuse users and would leak one project's
 assumptions into everyone's install. The template is the only thing that ships.
@@ -73,17 +78,23 @@ rejected.
 | Field | Required | Rule |
 | --- | --- | --- |
 | `id` | yes | `[a-z0-9][a-z0-9-]{1,31}`; unique per project |
-| `name` | yes | 1–80 characters, shown in the status panel |
+| `name` | yes | 1–80 characters, shown in the status line |
 | `apiVersion` | yes | must equal the loader's supported version (currently `1`) |
-| `requiresGpuDev` | no | semver range; a mismatch is a refusal, not a warning |
-| `provides` | yes | non-empty list of capability names from the table below |
-| `commands` | no | declared commands, see below |
+| `requiresGpuDev` | no | compatibility string (for example a semver range); parsed and stored, not yet enforced at load time |
+| `provides` | yes | list of payload capability names (`kernels`, `presets`, `transport`); may be empty only when `commands` is declared |
+| `commands` | no | declared commands, see below; the `commands` capability is implicit and must not appear in `provides` |
 | `<capability>` | per `provides` | relative path to the capability payload |
 
 Rules:
 
-- **Unknown top-level keys are errors**, not ignored. A typo must not silently disable a capability.
+- **Unknown top-level manifest keys are errors**, not ignored. A typo must not silently disable a
+  capability.
+- **Unknown top-level payload keys are warnings**, not errors: the plugin still loads, but the
+  warning is shown in the status/report so typos can be fixed. Nested unknown keys are not reported
+  by the validator.
 - Every name in `provides` must have a matching payload key, and vice versa.
+- `commands` is implicit: the presence of the `commands` object declares it. A command-only plugin
+  may declare `"provides": []`.
 - The manifest is UTF-8 JSON; comments are not allowed. Gson is the parser (already on the classpath
   in the platform), so the accepted syntax is standard JSON.
 
@@ -91,10 +102,10 @@ Rules:
 
 | Capability | Payload | What the host does with it |
 | --- | --- | --- |
-| `kernels` | `kernels.json` | kernel-name → source mapping, source globs, artifact hints; feeds the project index |
-| `presets` | `presets.json` | run, profiler (ncu set / nsys domains) and debug presets offered in the UI |
+| `kernels` | `kernels.json` | kernel-name → source mapping, source globs, artifact hints; parsed by `KernelCatalog` for kernel lookup |
+| `presets` | `presets.json` | run and profiler (ncu set / nsys domains) presets; parsed by `PresetCatalogParser` |
 | `transport` | `transport.json` | log line patterns, host roles and budget fields for the transport view |
-| `commands` | manifest `commands` | declared processes with JSON output; the only way a plugin runs code |
+| `commands` | manifest `commands` | declared processes with file output; the only way a plugin runs code |
 
 ### `kernels.json`
 
@@ -110,8 +121,10 @@ Rules:
 ```
 
 - `sources`/`artifacts` are globs relative to the project root; `*` never crosses `/`, `**` does.
-- `patterns` are matched against the **demangled** kernel name, first match wins, order is significant.
-- A pattern that matches nothing is a validation warning, not an error: kernels appear and disappear
+- `patterns` are matched against the **demangled** kernel name, with a fallback to the simple
+  name; first match wins, order is significant.
+- The validator checks that every pattern's regex compiles and that `source` is non-blank. It does
+  not declare an error for a pattern that matches no current kernel; kernels appear and disappear
   between builds.
 
 ### `presets.json`
@@ -129,8 +142,11 @@ Rules:
 }
 ```
 
-- Presets never bypass the existing dialogs: they prefill them, and the user still presses OK.
-- Relative programs resolve from the project root; a missing artifact is reported before running.
+- `runs` have a unique `id` and a non-blank `program`; relative programs are relative to the project
+  root.
+- `profilers` have a unique `id`, a non-blank `target` naming a run, and `tool` equal to `ncu` or
+  `nsys`.
+- Presets are declarative data: they never bypass the existing dialogs and never run on their own.
 
 ### `transport.json`
 
@@ -151,32 +167,55 @@ Rules:
 }
 ```
 
-- Patterns are applied to the project's existing log output; a line that does not match is ignored.
-- `dataPathCidr`/`managementCidr` implement one rule: a rate measured over the management subnet is
-  never presented as a transport result.
-- No log format is invented here. If a field is missing from the logs, the view says so instead of
-  guessing.
+- `roles` entries need a non-blank `id` and `host`; `budget` is a required object of non-blank,
+  compiling Java regex strings keyed by budget/phase name.
+- `dataPathCidr` and `managementCidr` are optional non-blank strings and implement one rule: a rate
+  measured over the management subnet is never presented as a transport result.
+- Patterns are applied to the project's existing log output by the plugin's `transport-report`
+  command; a line that does not match is ignored. The log file is chosen in the KV Transport tab
+  and passed to the command as `{log}`.
+- No log format is invented here. If a field is missing from the logs, the report says so instead
+  of guessing.
 
 ### `commands`
 
-- `argv` is executed without a shell; placeholders are `{out}`, `{project}`, `{plugin}`, `{temp}`, `{log}`.
+- `argv` is executed without a shell; placeholders are `{out}`, `{project}`, `{plugin}`, `{temp}`,
+  `{log}`.
 - `timeoutMs` is mandatory and bounded (1 s … 30 min).
-- The process must write one JSON document to stdout; anything else is an error that shows the
-  command, the exit code and the stderr tail.
-- Commands run locally or through the existing SSH backend; the same argv is used on both sides.
+- `workdir` is optional (default `.`), must be relative and must resolve to an existing directory
+  inside the plugin directory.
+- `outputs` is an optional list of plain file names (no blanks, `.`/`..`, path separators or
+  duplicates). The first declared output names the file reserved at `{out}`.
+- Command output is **file-based, not stdout-based**. The host creates a per-run temp directory and
+  substitutes its path for `{out}`. `transport-report` is expected to write one schema-1 transport
+  report JSON document there (max 4 MiB) and exit 0. stdout and stderr are captured only for
+  diagnostics; stdout is not parsed as the report. A missing `{out}` file, unsupported schema or
+  invalid JSON fails the run with a message naming the command, the exit code and the stream
+  summaries. The temp directory is removed after the run.
+- A command that uses `{log}` refuses to run until a log file is chosen in the KV Transport tab.
+  Only an existing, readable regular file is accepted; `{log}` renders to its normalized absolute
+  path.
+- Commands run as local child processes through `ProcessCommandRunner` (a direct `ProcessBuilder`
+  argv, no shell). The `CommandRunner` interface keeps execution injectable; no SSH command adapter
+  is wired yet.
 
 ## Lifecycle
 
-1. **Discover** — the project has at most one plugin path (IDE setting, or a git-ignored pointer file).
-   A directory without `plugin.json` is not a plugin and is reported as such.
-2. **Validate** — the manifest is parsed and every capability payload is checked before anything is
-   exposed. A plugin that fails validation is disabled with the first error and its path.
-3. **Load** — on project open; capabilities are registered with their provenance.
-4. **Reload** — when the directory changes (`plugin.json`, payloads or scripts); no IDE restart.
-5. **Unload** — on project close or when the path is cleared.
+1. **Attach** — in the GPU Profiler tool window, open the `KV Transport` tab and press
+   `Attach plugin…`. Pick the folder containing `plugin.json`. The absolute path is stored per
+   project in `ProjectPluginSettings` (`gpu-dev-project-plugin.xml`). One project has at most one
+   attached path: attaching another directory replaces the previous one.
+2. **Validate** — the manifest is parsed and every capability payload is checked. The status line
+   shows the plugin id and directory as valid (with warnings, if any) or invalid with the error
+   count and first error. An invalid plugin is shown with its reason and cannot run its commands.
+3. **Load / restore** — when the KV Transport tab is opened for a project with a stored path, the
+   plugin is re-read and re-validated in the background.
+4. **Reload** — press `Reload` after editing the plugin on disk; the manifest, payloads and commands
+   are re-read and re-validated without an IDE restart. There is no automatic file watcher.
+5. **Detach** — press `Detach` to clear the stored path and unload the plugin.
 
-Two plugin paths for one project is a configuration error, not a merge: the loader refuses both and
-says which two.
+Pointer-file discovery is not implemented; the only discovery path is the project setting edited by
+`Attach plugin…`.
 
 ## Precedence and provenance
 
@@ -187,8 +226,8 @@ mapping) resolves as:
 explicit user setting  >  plugin  >  autodetection
 ```
 
-The UI must show the winning layer for each value. A value from a plugin is never silently presented as
-a user setting, and a user setting is never overridden by a plugin.
+The model carries the winning layer (`Provenance`, `ResolvedValue`). A value from a plugin is never
+silently presented as a user setting, and a user setting is never overridden by a plugin.
 
 ## Isolation and failure model
 
@@ -204,16 +243,19 @@ a user setting, and a user setting is never overridden by a plugin.
 
 The validator is the contract's executable form and runs in CI against the template.
 
-1. `plugin.json` parses as JSON and contains only known keys.
-2. `id` matches its pattern; `apiVersion` equals the supported version.
-3. Each `provides` entry has a payload; each payload key is listed in `provides`.
+1. `plugin.json` parses as strict JSON and contains only known top-level keys; comments are refused.
+2. `id` matches its pattern, `name` is 1–80 characters, `apiVersion` equals the supported version.
+3. Each `provides` entry has a payload; each payload key is listed in `provides`; `commands` is not
+   allowed in `provides`.
 4. Every referenced path exists, is relative, stays inside the plugin directory, and is not a symlink
    escaping it.
 5. `commands`: mandatory timeout within bounds, placeholders are from the allowed set, `argv` is
-   non-empty and has no shell metacharacter tricks (it is never passed to a shell).
-6. Capability payloads parse against their schema; regexes compile; globs are well-formed.
-7. `kernels.artifacts` that match nothing are warnings; `sources`/`artifacts` outside the project root
-   are errors.
+   non-empty and has no shell metacharacter tricks (it is never passed to a shell); `workdir` is a
+   relative existing directory inside the plugin; `outputs` are non-blank unique file names without
+   path separators or directory references.
+6. Capability payloads parse against their schema; regexes compile.
+7. Unknown top-level keys in a capability payload are **warnings**, not errors; every schema and
+   regex problem is an error.
 
 A deliberately broken manifest must produce an error naming the exact field. That case is part of the
 template's own test suite, so the documentation cannot rot.
@@ -227,22 +269,24 @@ returns, it is the vendor companion plugin (`depends optional="true"`), not a pe
 
 ## What ships in the `gpu-dev` zip
 
-- This document is not packaged.
-- `src/main/resources/project-plugin-template/` is packaged: manifest skeleton, one data example, one
-  stdlib-only script, a README, and a git-ignored pointer example.
+- This document and the quickstart are not packaged.
+- `src/main/resources/project-plugin-template/` is packaged: manifest skeleton, kernel/preset/transport
+  data examples, one stdlib-only script, a README, and a pointer example. `pointer.example` is not
+  read by the loader (pointer-file discovery is not implemented).
 - Nothing project-specific, ever.
 
 ## Decisions and conventions (v1)
 
-Rulings adopted while the parser, validator and loader were written. Each one is either enforced by
-code or pinned by a test.
+Rulings adopted while the parser, validator, loader and transport view were written. Each one is
+either enforced by code or pinned by a test.
 
 1. **Grammar ownership.** `ManifestParser` is the authority for the manifest grammar: it rejects a
-   malformed `id`, an `apiVersion` other than `1`, duplicate or unknown capabilities, a timeout
-   outside 1 s … 30 min, an absolute `workdir`, and unknown or mistyped command keys.
-   `PluginValidator` re-checks the loaded manifest defensively and adds the checks that need a
-   filesystem or a payload schema: referenced paths, workdir containment, placeholders and every
-   `data/*.json` payload.
+   malformed `id`, an `apiVersion` other than `1`, duplicate or unknown capabilities, `commands` in
+   `provides`, a timeout outside 1 s … 30 min, an absolute `workdir`, unknown or mistyped command
+   keys, and unknown top-level manifest keys. `PluginValidator` re-checks the loaded manifest
+   defensively and adds the checks that need a filesystem or a payload schema: referenced paths,
+   workdir containment/type, placeholders, output names, and every `data/*.json` payload.
+   Unknown top-level payload keys are warnings.
 
 2. **`commands` is implicit.** The presence of the `commands` object declares the capability; it is
    not allowed in `provides`. `provides` covers payload capabilities only (`kernels`, `presets`,
@@ -265,49 +309,81 @@ code or pinned by a test.
    substituted. `placeholders()` reports every `{name}` it sees, unknown ones included, so the
    validator can reject a typo; `render()` replaces allowed names only and leaves an unknown or
    unresolved token verbatim, so a missing value stays visible in the argv instead of becoming an
-   empty argument. `{{` and `}}` are literal text and are not reported as placeholders.
+   empty argument. `{{` and `}}` are literal text and are not reported as placeholders. `{log}` is
+   resolved only from a selected readable regular log file; a command using it fails before launch
+   when no log is chosen.
 
 6. **Workdir message.** The canonical wording is "workdir must be a relative path inside the plugin
-   directory". The validator emits exactly that; the parser still emits the shorter "workdir must be
-   relative" at `commands:<name>`, the one message where the two have not converged.
+   directory". The validator emits exactly that for absolute or escaping workdirs, and
+   "workdir must resolve to an existing directory inside the plugin directory" when the path is
+   missing, is a file or escapes through a symlink; the parser still emits the shorter "workdir must
+   be relative" at `commands:<name>` for leading path separators.
 
 7. **Tests are the contract.** `ShippedTemplateValidationTest` validates the packaged template and
-   requires zero errors, so the documented example cannot drift from the validator.
+   requires zero errors, and `TemplateResourcesTest` checks every packaged template file.
    `ManifestStrictnessTest` and `PluginValidatorTest` pin the exact path of a rejection (for example
    `plugin.json:id`, `commands:dump`, `data/kernels.json:patterns[0].source`), so a deliberately
    broken manifest must fail at a named field, not merely fail.
+
+8. **Report output is a file.** The host reserves `{out}` inside a per-run temp directory. For
+   `transport-report`, the file name comes from the first declared `outputs` entry (default
+   `transport-report.json`), the command must write one schema-1 report JSON there and exit 0, and
+   stdout/stderr are kept only as diagnostics. The runner reads at most 4 MiB and cleans the temp
+   directory after success or failure.
+
+9. **Single project setting, manual lifecycle.** The attached directory and the last selected
+   transport log live in `ProjectPluginSettings`, separate from `GpuDevSettings`. Attach replaces any
+   previous path, Reload is an explicit user action, and Detach clears the path. Pointer-file
+   discovery is not implemented.
 
 ## Anti-goals
 
 - No marketplace or registry of project plugins; no download, no update channel.
 - No plugin-defined UI: a plugin may name a built-in view and supply its data, not draw its own.
 - No second build system: commands are commands.
-- No hidden execution: every declared command is shown before its first run and re-confirmed when the
-  command list changes.
+- No hidden execution: commands are explicit declared processes; the KV Transport view runs only the
+  named `transport-report` command on an explicit user action.
 - No per-project IDE plugin, no restart-on-load, no configuration written into the project repo.
 
 ## Implementation layout in `gpu-dev`
 
-New top-level package, deliberately away from packages that other work is touching:
+New top-level packages, deliberately away from packages that other work is touching:
 
 ```
-com.gpudev.projectplugin/
-  manifest/   PluginManifest, Capabilities, ManifestParser, PluginId
-  model/      PluginSource, PluginStatus, ResolvedValue, Provenance
-  validate/   PluginValidator, ValidationIssue, Severity
-  load/       PluginDirectory (paths, containment), PluginRegistry (per project), CommandRunner
+src/main/kotlin/com/gpudev/projectplugin/
+  manifest/   PluginManifest, PluginCommand, ManifestParser, PluginId
+  model/      ValidationIssue, Severity, Provenance, ResolvedValue
+  validate/   PluginValidator, ValidationReport
+  load/       PluginDirectory, PluginRegistry, CommandRunner, CommandTemplate,
+              ProcessCommandRunner, ProjectPluginService (ProjectPluginLoader)
+  settings/   ProjectPluginSettings (project-scoped `gpu-dev-project-plugin.xml`)
+  cli/        PluginValidatorCli (`plugin-validator <pluginDir> [--quiet]`)
+  kernels/    KernelCatalog, KernelPattern, KernelMatch
+  presets/    PresetCatalog, PresetCatalogParser, RunPreset, ProfilerPreset
+  command/    PluginCommandRunner, PluginCommandRunResult
+src/main/kotlin/com/gpudev/transport/
+  model/      TransportReport, TransportReportParser, TransportBudget, NsysTransportBridge
+  ui/         TransportTab, TransportPanel, TransportReportRunner, TransportLogInput
+src/main/resources/project-plugin-template/
+  plugin.json, data/{kernels,presets,transport}.json, scripts/example.py,
+  README.md, pointer.example
+docs/
+  project-plugins.md, project-plugins-quickstart.md
 ```
 
 Rules for the implementation:
 
 - `projectplugin` must not import `com.gpudev.toolchain.*`, `com.gpudev.hostkit.*` or
-  `com.gpudev.profiler.*`. Process execution arrives through the `CommandRunner` interface, and the
-  single adapter that binds it to the existing run/SSH machinery is written last.
+  `com.gpudev.profiler.*`. Process execution arrives through the `CommandRunner` interface, and
+  `ProcessCommandRunner` is the local `ProcessBuilder` adapter.
 - No new third-party dependency: JSON via Gson (already used), everything else from the JDK.
-- No `plugin.xml` registration until the model, parser and validator are green in unit tests; the
-  registration step is separate so it cannot collide with unrelated IDE work.
-- `@State` storage for the plugin path is a new service in this package, not a field added to
-  `GpuDevSettings`, so no settings migration is involved.
+- Registration reuses the existing GPU Profiler tool window: `ProfilerToolWindowFactory` adds the
+  `KV Transport` tab (`TransportTab.create`). No new `plugin.xml` extension point is needed for the
+  project-plugin model.
+- `@State` storage for the plugin path (and selected transport log) is a new service in this package,
+  not a field added to `GpuDevSettings`, so no settings migration is involved.
 
-The transport view is not part of this package: it lives in `com.gpudev.transport` and consumes the
-`transport-report` JSON, so it never depends on the project plugin's internals.
+The transport model is not part of the project-plugin package: `com.gpudev.transport.model` consumes
+the `transport-report` JSON without depending on the project plugin's internals. The transport UI in
+`com.gpudev.transport.ui` hosts the attach/reload/run flow through the project plugin service and
+runners.

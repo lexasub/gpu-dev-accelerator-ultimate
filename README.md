@@ -70,6 +70,16 @@ vulkaninfo, renderdoccmd) or by deterministic static analysis — no mock data.
   configured `-arch`
 - **Migrate Kernel** — CUDA ⇄ Metal / OpenCL / HIP source-port starting points
 
+### Project plugins and KV Transport
+- **Project plugins** — attach a local directory (`plugin.json` plus optional kernel, preset and
+  transport payloads and declared commands) to one project from **GPU Profiler → KV Transport →
+  Attach plugin…**; strict validation, manual Reload/Detach without a restart, a `plugin-validator`
+  CLI for CI, and a shipped skeleton template; see [Project plugins](docs/project-plugins.md) and the
+  [quickstart](docs/project-plugins-quickstart.md)
+- **KV Transport** — run a plugin's `transport-report` command (report JSON written to its `{out}`
+  file) in the **GPU Profiler** tool window and inspect budget bars, per-request rows, counters and
+  warnings, with a chosen log file for `{log}`, manual JSON loading and NSYS GPU busy/idle bubbles
+
 ## Requirements
 
 - Any IntelliJ-based IDE 2025.3 or newer (build 253+) running on Java 21
