@@ -26,7 +26,7 @@ class ProjectPluginLoader(
 
     fun status(pluginDir: String?): PluginStatus? = key(pluginDir)?.let { registry.status(it) }
 
-    fun pluginDir(pluginDir: String?): Path? = key(pluginDir)?.let { Path.of(it) }
+    fun pluginDir(pluginDir: String?): Path? = key(pluginDir)?.let { key -> runCatching { Path.of(key) }.getOrNull() }
 
     fun attach(state: ProjectPluginSettings.State, dir: Path): PluginStatus {
         val normalized = normalize(dir)
@@ -67,7 +67,8 @@ class ProjectPluginLoader(
 
     private fun key(pluginDir: String?): String? {
         val raw = pluginDir?.takeIf { it.isNotBlank() } ?: return null
-        return normalize(Path.of(raw)).toString()
+        val path = runCatching { Path.of(raw) }.getOrNull() ?: return null
+        return normalize(path).toString()
     }
 
     private fun normalize(dir: Path): Path = dir.toAbsolutePath().normalize()

@@ -226,8 +226,13 @@ class PluginValidator {
         }
         val root = try {
             JsonParser.parseString(text)
-        } catch (failure: JsonParseException) {
-            issues += error(relative, "invalid JSON: ${failure.message ?: "syntax error"}")
+        } catch (failure: Throwable) {
+            val detail = when (failure) {
+                is JsonParseException -> failure.message ?: "syntax error"
+                is StackOverflowError -> "too deeply nested"
+                else -> failure.message ?: failure::class.java.simpleName
+            }
+            issues += error(relative, "invalid JSON: $detail")
             return null
         }
         if (!root.isJsonObject) {

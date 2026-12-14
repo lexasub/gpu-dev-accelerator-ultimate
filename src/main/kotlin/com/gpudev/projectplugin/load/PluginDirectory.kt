@@ -5,7 +5,9 @@
 package com.gpudev.projectplugin.load
 
 import com.gpudev.projectplugin.manifest.PluginManifest
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.Paths
 
@@ -59,11 +61,17 @@ class PluginDirectory(val root: Path) {
         return readBounded(path, maxBytes)
     }
 
-    /** Reads [path] only when it is a regular file within [maxBytes]. */
-    fun readBounded(path: Path, maxBytes: Long = MAX_READ_BYTES): String? = runCatching {
-        if (!Files.isRegularFile(path)) return null
-        if (Files.size(path) > maxBytes) return null
-        Files.readString(path)
+    /** Reads [path] only when it is a regular file within [maxBytes], bounded at the stream level. */
+    private fun readBounded(path: Path, maxBytes: Long = MAX_READ_BYTES): String? = runCatching {
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
+            null
+        } else {
+            Files.newInputStream(path).use { input ->
+                val limit = minOf(maxBytes + 1, Int.MAX_VALUE.toLong()).toInt()
+                val bytes = input.readNBytes(limit)
+                if (bytes.size.toLong() > maxBytes) null else String(bytes, StandardCharsets.UTF_8)
+            }
+        }
     }.getOrNull()
 
     companion object {

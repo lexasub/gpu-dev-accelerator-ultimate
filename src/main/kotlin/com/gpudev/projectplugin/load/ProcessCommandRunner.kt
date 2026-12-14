@@ -38,16 +38,16 @@ class ProcessCommandRunner : CommandRunner {
         val stderr = StreamCapture(process.errorStream)
         stdout.start()
         stderr.start()
+        // A child that reads stdin must see end-of-input instead of blocking until the timeout.
+        runCatching { process.outputStream.close() }
 
         val timeoutMs = request.timeoutMs.coerceAtLeast(0)
         val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
 
         if (!finished) {
-            process.destroy()
-            if (!process.waitFor(2, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-                process.waitFor(2, TimeUnit.SECONDS)
-            }
+            killTree(process)
+            stdout.cancel()
+            stderr.cancel()
             stdout.join()
             stderr.join()
             val capturedErr = stderr.text()
@@ -61,6 +61,8 @@ class ProcessCommandRunner : CommandRunner {
         }
 
         val exitCode = process.waitFor()
+        stdout.cancel()
+        stderr.cancel()
         stdout.join()
         stderr.join()
         return CommandResult(
@@ -70,11 +72,26 @@ class ProcessCommandRunner : CommandRunner {
         )
     }
 
+    /** Kills the process and every descendant it spawned, so pipes cannot stay open. */
+    private fun killTree(process: Process) {
+        val descendants = runCatching { process.toHandle().descendants().toList() }.getOrDefault(emptyList())
+        process.destroy()
+        descendants.forEach { handle -> runCatching { handle.destroy() } }
+        if (!process.waitFor(2, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            descendants.forEach { handle -> runCatching { handle.destroyForcibly() } }
+            process.waitFor(2, TimeUnit.SECONDS)
+        }
+    }
+
     /** Reads a process stream on a daemon thread so stdout/stderr cannot deadlock the caller. */
     private class StreamCapture(private val input: InputStream) {
-        private val buffer = ByteArrayOutputStream()
-        private var truncated = false
+        private val lock = Any()
+        private var captured = ""
+        private var capturedTruncated = false
         private val thread = Thread({
+            val buffer = ByteArrayOutputStream()
+            var truncated = false
             try {
                 val chunk = ByteArray(8192)
                 while (true) {
@@ -89,10 +106,10 @@ class ProcessCommandRunner : CommandRunner {
             } catch (_: Throwable) {
                 // The process may be destroyed on timeout; partial output is still useful.
             } finally {
-                try {
-                    input.close()
-                } catch (_: Throwable) {
-                    // Ignore close failures on a process pipe.
+                runCatching { input.close() }
+                synchronized(lock) {
+                    captured = buffer.toString(StandardCharsets.UTF_8)
+                    capturedTruncated = truncated
                 }
             }
         }, "gpudev-command-runner-capture").apply { isDaemon = true }
@@ -101,13 +118,17 @@ class ProcessCommandRunner : CommandRunner {
             thread.start()
         }
 
+        /** Closes the pipe so a blocked reader returns even when a descendant still holds it. */
+        fun cancel() {
+            runCatching { input.close() }
+        }
+
         fun join() {
             thread.join(2_000)
         }
 
-        fun text(): String {
-            val text = buffer.toString(StandardCharsets.UTF_8)
-            return if (truncated) "$text\n[output truncated]" else text
+        fun text(): String = synchronized(lock) {
+            if (capturedTruncated) "$captured\n[output truncated]" else captured
         }
     }
 

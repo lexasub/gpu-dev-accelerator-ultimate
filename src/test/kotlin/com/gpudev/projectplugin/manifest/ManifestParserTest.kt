@@ -379,6 +379,21 @@ class ManifestParserTest {
         assertEquals("gpu-demo", manifest.id)
     }
 
+
+    @Test
+    fun `rejects an oversized manifest file`() {
+        val path = tempDir.resolve("plugin.json")
+        Files.writeString(path, "a".repeat(2 * 1024 * 1024 + 1))
+
+        val issues = issuesOf(parser.parseFile(path))
+
+        assertEquals("plugin.json", issues.single().path)
+        assertTrue(
+            issues.single().message.contains("file is too large"),
+            "expected an oversized-file message, got: ${issues.single().message}"
+        )
+    }
+
     private fun manifestOf(result: ManifestParseResult): PluginManifest = when (result) {
         is ManifestParseResult.Ok -> result.manifest
         is ManifestParseResult.Failed -> throw AssertionError("expected a manifest, got: ${result.issues}")

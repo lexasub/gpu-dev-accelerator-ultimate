@@ -232,11 +232,18 @@ private class TransportTabController(
     private fun readJson(path: Path): String? {
         val name = path.fileName?.toString() ?: path.toString()
         return try {
-            if (!Files.isRegularFile(path) || Files.size(path) > MAX_REPORT_BYTES) {
-                status.text = "Cannot read $name: file is missing or too large"
+            if (!Files.isRegularFile(path)) {
+                status.text = "Cannot read $name: file is missing or not a regular file"
                 return null
             }
-            Files.readString(path)
+            val bytes = Files.newInputStream(path).use { input ->
+                input.readNBytes((MAX_REPORT_BYTES + 1).toInt())
+            }
+            if (bytes.size.toLong() > MAX_REPORT_BYTES) {
+                status.text = "Cannot read $name: file is too large"
+                return null
+            }
+            String(bytes, Charsets.UTF_8)
         } catch (failure: Exception) {
             status.text = "Cannot read $name: ${failure.message}"
             null

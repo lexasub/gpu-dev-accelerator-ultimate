@@ -115,14 +115,17 @@ class TransportReportRunner(
                     result.stderr
                 )
             }
-            if (Files.size(outFile) > MAX_REPORT_BYTES) {
+            val bytes = Files.newInputStream(outFile).use { input ->
+                input.readNBytes((MAX_REPORT_BYTES + 1).toInt())
+            }
+            if (bytes.size.toLong() > MAX_REPORT_BYTES) {
                 return TransportRunResult.Failed(
                     "Command '$commandName' output $outFile is too large to read safely",
                     result.stdout,
                     result.stderr
                 )
             }
-            Files.readString(outFile)
+            String(bytes, Charsets.UTF_8)
         } catch (failure: Exception) {
             return TransportRunResult.Failed(
                 "Command '$commandName' output $outFile cannot be read: ${failure.message ?: failure::class.java.name}",

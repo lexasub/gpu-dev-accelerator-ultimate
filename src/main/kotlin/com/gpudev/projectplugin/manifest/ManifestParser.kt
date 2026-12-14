@@ -13,6 +13,7 @@ import com.google.gson.JsonPrimitive
 import com.gpudev.projectplugin.model.Severity
 import com.gpudev.projectplugin.model.ValidationIssue
 import java.io.IOException
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
@@ -36,6 +37,9 @@ class ManifestParser {
             JsonParser.parseString(text)
         } catch (_: JsonParseException) {
             return ManifestParseResult.Failed(listOf(issue(ROOT, "not valid JSON")))
+        } catch (_: StackOverflowError) {
+            // Untrusted manifests may nest arrays deeper than the reader's recursion allows.
+            return ManifestParseResult.Failed(listOf(issue(ROOT, "not valid JSON")))
         }
         if (root !is JsonObject) {
             return ManifestParseResult.Failed(listOf(issue(ROOT, "the manifest must be a JSON object")))
@@ -47,8 +51,12 @@ class ManifestParser {
     fun parseFile(path: Path, maxBytes: Long = MAX_MANIFEST_BYTES): ManifestParseResult {
         val text = runCatching {
             if (!Files.isRegularFile(path)) throw IOException("not a regular file")
-            if (Files.size(path) > maxBytes) throw IOException("file is too large")
-            Files.readString(path)
+            Files.newInputStream(path).use { input ->
+                val limit = minOf(maxBytes + 1, Int.MAX_VALUE.toLong()).toInt()
+                val bytes = input.readNBytes(limit)
+                if (bytes.size.toLong() > maxBytes) throw IOException("file is too large")
+                String(bytes, StandardCharsets.UTF_8)
+            }
         }.getOrElse { failure ->
             val reason = when (failure) {
                 is NoSuchFileException -> "no such file"

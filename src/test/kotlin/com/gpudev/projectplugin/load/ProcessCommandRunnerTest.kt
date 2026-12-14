@@ -115,4 +115,46 @@ class ProcessCommandRunnerTest {
         assertTrue(result.exitCode != 0)
         assertTrue(result.stderr.contains("definitely-not-a-real-command-gpudev"))
     }
+    @Test
+    fun `large stdout is capped and marked truncated`() {
+        val total = 1024 * 1024 + 64
+        val result = runner.run(
+            CommandRequest(
+                argv = listOf(
+                    "python3", "-c",
+                    "import sys; sys.stdout.write('a' * $total); sys.stdout.flush()"
+                ),
+                workdir = temp,
+                timeoutMs = 10_000
+            )
+        )
+
+        assertEquals(0, result.exitCode)
+        assertTrue(result.stdout.endsWith("\n[output truncated]"))
+        val payload = result.stdout.removeSuffix("\n[output truncated]")
+        assertEquals(1024 * 1024, payload.length)
+        assertTrue(payload.all { it == 'a' })
+    }
+
+    @Test
+    fun `stdin is closed so a child reading it does not block`() {
+        val elapsedMs = measureTimeMillis {
+            val result = runner.run(
+                CommandRequest(
+                    argv = listOf(
+                        "python3", "-c",
+                        "import sys; print('eof' if sys.stdin.read() == '' else 'data')"
+                    ),
+                    workdir = temp,
+                    timeoutMs = 1_000
+                )
+            )
+
+            assertEquals(0, result.exitCode)
+            assertEquals("eof\n", result.stdout)
+        }
+
+        assertTrue(elapsedMs < 5_000, "stdin should be closed, took ${elapsedMs}ms")
+    }
+
 }
