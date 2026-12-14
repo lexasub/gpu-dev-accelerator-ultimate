@@ -5,6 +5,7 @@
 package com.gpudev.transport.ui
 
 import com.gpudev.transport.model.BudgetSlice
+import com.gpudev.transport.model.NsysBubbleSummary
 import com.gpudev.transport.model.TimestampMode
 import com.gpudev.transport.model.TransportBudget
 import com.gpudev.transport.model.TransportReport
@@ -38,7 +39,9 @@ import kotlin.math.round
 internal const val DASH = "—"
 
 private const val EMPTY_HINT = "No transport report loaded. Run the plugin's transport-report command."
-private const val GPU_NOTE = "GPU bubble: needs nsys report (not in this data)"
+internal const val GPU_NOTE_NO_REPORT = "GPU bubble: needs NSYS report (transport data has no GPU ranges)"
+internal const val GPU_NOTE_NO_WORK = "GPU bubble: no GPU work events in NSYS report"
+internal const val GPU_NOTE_TITLE = "GPU bubbles · NSYS report"
 private const val SOURCE_NOT_REPORTED = "source not reported"
 private const val NO_BUDGET = "no phase budget recorded"
 private const val MAX_BAR_ROWS = 8
@@ -52,9 +55,10 @@ private val REQUEST_COLUMN_WIDTHS = intArrayOf(90, 110, 80, 60, 100, 80, 90)
 /**
  * Read-only transport view: phase budget bar, per-request import cost and the request table.
  *
- * Everything rendered here comes from a [TransportReport]; values the report does not carry are
- * shown as [DASH] and never as a made-up zero. GPU bubbles are deliberately absent: they need an
- * nsys timeline, which the transport report does not contain.
+ * Everything in the report section comes from a [TransportReport]; values the report does not carry
+ * are shown as [DASH] and never as a made-up zero. The GPU section is independent: it shows an
+ * honest note until a real [NsysBubbleSummary] is supplied via [showNsysSummary]. No GPU ranges are
+ * ever invented from transport data.
  */
 class TransportPanel {
     private val header = HeaderPanel()
@@ -65,15 +69,20 @@ class TransportPanel {
         foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
         isVisible = false
     }
-    private val gpuNote = JBLabel(GPU_NOTE).apply {
+    private val gpuNote = JBLabel(GPU_NOTE_NO_REPORT).apply {
         foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
-        toolTipText = "GPU bubbles need an nsys timeline; the transport report carries no GPU ranges."
+        toolTipText = "GPU bubbles need an NSYS report with GPU work events."
+    }
+    private val gpuDetails = JPanel(GridLayout(0, 1, 0, JBUI.scale(2))).apply {
+        isOpaque = false
+        isVisible = false
     }
     private val tableModel = RequestTableModel()
     private val table = JBTable(tableModel)
     private val emptyLabel = JBLabel(EMPTY_HINT, SwingConstants.CENTER)
     private val cardLayout = CardLayout()
     private val cards = JPanel(cardLayout)
+    private var state: PanelState = PanelState.Empty(EMPTY_HINT)
 
     /** Root Swing component; the caller only has to add it to a container. */
     val component: JComponent
@@ -85,26 +94,64 @@ class TransportPanel {
         component = JPanel(BorderLayout()).apply {
             add(header, BorderLayout.NORTH)
             add(cards, BorderLayout.CENTER)
+            add(gpuSection(), BorderLayout.SOUTH)
         }
-        refresh(PanelState.Empty(EMPTY_HINT))
+        refresh(state)
     }
 
     /** Renders [report]. Safe to call from any thread; the UI update jumps to the EDT. */
     fun showReport(report: TransportReport) {
-        val state = PanelState.Loaded(reportView(report))
-        SwingUtilities.invokeLater { refresh(state) }
+        val view = reportView(report)
+        SwingUtilities.invokeLater {
+            state = PanelState.Loaded(view, state.nsysSummary)
+            refresh(state)
+        }
     }
 
     /** Shows [reason] instead of a report, e.g. before the first import. */
     fun showEmpty(reason: String) {
-        SwingUtilities.invokeLater { refresh(PanelState.Empty(reason)) }
+        SwingUtilities.invokeLater {
+            state = PanelState.Empty(reason, state.nsysSummary)
+            refresh(state)
+        }
+    }
+
+    /**
+     * Shows the GPU-bubble section derived from a real NSYS report, independently of the transport
+     * report. A `null` summary (or one with no window) restores the honest note.
+     */
+    fun showNsysSummary(summary: NsysBubbleSummary?) {
+        SwingUtilities.invokeLater {
+            state = state.withNsysSummary(summary)
+            refresh(state)
+        }
     }
 
     private fun refresh(state: PanelState) {
+        renderGpuBubbles(state.nsysSummary)
         when (state) {
             is PanelState.Empty -> applyEmpty(state.reason)
             is PanelState.Loaded -> applyReport(state.view)
         }
+    }
+
+    private fun renderGpuBubbles(summary: NsysBubbleSummary?) {
+        val view = gpuBubbleView(summary)
+        gpuNote.text = view.note
+        gpuNote.toolTipText = if (view.hasWindow) {
+            "Derived from GPU work events in the NSYS report."
+        } else {
+            "GPU bubbles need an NSYS report that contains GPU work events."
+        }
+        gpuDetails.removeAll()
+        view.details.forEach { line ->
+            gpuDetails.add(JBLabel(line).apply {
+                foreground = JBUI.CurrentTheme.ContextHelp.FOREGROUND
+            })
+        }
+        gpuDetails.isVisible = view.hasWindow
+        gpuDetails.revalidate()
+        gpuDetails.repaint()
     }
 
     private fun applyReport(view: TransportReportView) {
@@ -167,10 +214,16 @@ class TransportPanel {
             add(budgetSection())
             add(Box.createVerticalStrut(JBUI.scale(10)))
             add(requestSection())
-            add(Box.createVerticalStrut(JBUI.scale(4)))
-            add(gpuNote)
         }, BorderLayout.NORTH)
         add(JBScrollPane(table), BorderLayout.CENTER)
+    }
+
+    /** Lives outside the cards so an NSYS summary stays visible in both report and empty states. */
+    private fun gpuSection(): JComponent = JPanel(BorderLayout(0, JBUI.scale(2))).apply {
+        isOpaque = false
+        border = JBUI.Borders.empty(0, 10, 8, 10)
+        add(gpuNote, BorderLayout.NORTH)
+        add(gpuDetails, BorderLayout.CENTER)
     }
 
     private fun budgetSection(): JComponent = JPanel(BorderLayout(0, JBUI.scale(2))).apply {
@@ -232,6 +285,34 @@ internal fun reportView(report: TransportReport): TransportReportView {
         slices = slices,
         rows = report.requests.map(::rowValues),
         fractions = report.requests.map { barFraction(it.importMs, maxImport) }
+    )
+}
+
+/** Immutable text snapshot of the GPU section; [details] is empty unless a real window exists. */
+internal data class GpuBubbleView(val note: String, val details: List<String>) {
+    val hasWindow: Boolean get() = details.isNotEmpty()
+}
+
+/**
+ * Pure formatting of the GPU-bubble section. Never draws ranges or invents values: without a real
+ * NSYS window it only carries an honest note, even if the summary carries stray numbers.
+ */
+internal fun gpuBubbleView(summary: NsysBubbleSummary?): GpuBubbleView {
+    val window = summary?.windowNs
+    if (window == null || window.isEmpty()) {
+        return GpuBubbleView(if (summary == null) GPU_NOTE_NO_REPORT else GPU_NOTE_NO_WORK, emptyList())
+    }
+    val msText: (Double) -> String = { value ->
+        if (value.isFinite()) String.format(Locale.ROOT, "%.3f", value) else DASH
+    }
+    return GpuBubbleView(
+        note = GPU_NOTE_TITLE,
+        details = listOf(
+            "window: ${String.format(Locale.ROOT, "%,d–%,d ns", window.first, window.last)}",
+            "GPU busy: ${msText(summary.gpuBusyMs)} ms · GPU gap: ${msText(summary.gpuGapMs)} ms",
+            "bubble ratio: ${percentText(summary.bubbleRatio * 100.0)}%",
+            "ranges: ${summary.busyRangesNs.size} busy · ${summary.gapRangesNs.size} gap"
+        )
     )
 }
 
@@ -315,8 +396,16 @@ private object BarStyle {
 }
 
 private sealed interface PanelState {
-    data class Empty(val reason: String) : PanelState
-    data class Loaded(val view: TransportReportView) : PanelState
+    /** Last NSYS-derived GPU summary; independent of which transport card is showing. */
+    val nsysSummary: NsysBubbleSummary?
+
+    data class Empty(val reason: String, override val nsysSummary: NsysBubbleSummary? = null) : PanelState
+    data class Loaded(val view: TransportReportView, override val nsysSummary: NsysBubbleSummary? = null) : PanelState
+
+    fun withNsysSummary(summary: NsysBubbleSummary?): PanelState = when (this) {
+        is Empty -> copy(nsysSummary = summary)
+        is Loaded -> copy(nsysSummary = summary)
+    }
 }
 
 private class HeaderPanel : JPanel(BorderLayout()) {

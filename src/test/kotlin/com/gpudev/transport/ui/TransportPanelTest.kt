@@ -5,6 +5,7 @@
 package com.gpudev.transport.ui
 
 import com.gpudev.transport.model.BudgetSlice
+import com.gpudev.transport.model.NsysBubbleSummary
 import com.gpudev.transport.model.TimestampMode
 import com.gpudev.transport.model.TransportRequest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -167,6 +168,73 @@ class TransportPanelTest {
             TransportTableColumns.names
         )
         assertEquals(TransportTableColumns.names.size, rowValues(request()).cells().size)
+    }
+
+    @Test
+    fun `gpuBubbleView stays honest without a summary or without a GPU work window`() {
+        assertEquals(GpuBubbleView(GPU_NOTE_NO_REPORT, emptyList()), gpuBubbleView(null))
+
+        val noGpuWork = NsysBubbleSummary(
+            windowNs = null,
+            busyRangesNs = emptyList(),
+            gapRangesNs = emptyList(),
+            gpuBusyMs = 0.0,
+            gpuGapMs = 0.0,
+            bubbleRatio = 0.0
+        )
+        assertEquals(GpuBubbleView(GPU_NOTE_NO_WORK, emptyList()), gpuBubbleView(noGpuWork))
+
+        // Stray numbers must not be shown when there is no real window.
+        val strayNumbers = noGpuWork.copy(gpuBusyMs = 99.0, gpuGapMs = 99.0, bubbleRatio = 0.9)
+        assertEquals(GpuBubbleView(GPU_NOTE_NO_WORK, emptyList()), gpuBubbleView(strayNumbers))
+        assertEquals(false, gpuBubbleView(strayNumbers).hasWindow)
+    }
+
+    @Test
+    fun `gpuBubbleView prints only real nsys numbers when a window exists`() {
+        val summary = NsysBubbleSummary(
+            windowNs = 1_000_000L..2_000_000L,
+            busyRangesNs = listOf(1_000_000L..1_500_000L, 1_800_000L..2_000_000L),
+            gapRangesNs = listOf(1_500_001L..1_799_999L),
+            gpuBusyMs = 0.7,
+            gpuGapMs = 0.3,
+            bubbleRatio = 0.3
+        )
+
+        val view = gpuBubbleView(summary)
+        assertEquals(GPU_NOTE_TITLE, view.note)
+        assertEquals(true, view.hasWindow)
+        assertEquals(
+            listOf(
+                "window: 1,000,000–2,000,000 ns",
+                "GPU busy: 0.700 ms · GPU gap: 0.300 ms",
+                "bubble ratio: 30.0%",
+                "ranges: 2 busy · 1 gap"
+            ),
+            view.details
+        )
+    }
+
+    @Test
+    fun `gpuBubbleView dashes non-finite durations and clamps a stray bubble ratio`() {
+        val summary = NsysBubbleSummary(
+            windowNs = 0L..999L,
+            busyRangesNs = emptyList(),
+            gapRangesNs = emptyList(),
+            gpuBusyMs = Double.NaN,
+            gpuGapMs = Double.POSITIVE_INFINITY,
+            bubbleRatio = Double.NaN
+        )
+
+        assertEquals(
+            listOf(
+                "window: 0–999 ns",
+                "GPU busy: — ms · GPU gap: — ms",
+                "bubble ratio: 0.0%",
+                "ranges: 0 busy · 0 gap"
+            ),
+            gpuBubbleView(summary).details
+        )
     }
 
     private companion object {
