@@ -26,14 +26,28 @@ sealed interface TransportRunResult {
 }
 
 /**
- * Supplies the scratch directory for one report run. The strategy owns the directory's lifetime:
- * this runner creates it if needed but never deletes it, so injected test directories survive.
+ * Supplies the scratch directory for one report run. The runner creates the returned directory if
+ * needed and asks the strategy to [cleanup] it after the run; the default cleanup is a no-op, so
+ * injected test directories survive.
  */
 fun interface TransportTempDirectory {
     fun create(): Path
 
+    /** Releases a directory previously returned by [create]; failures are ignored. */
+    fun cleanup(dir: Path) {}
+
     companion object {
-        val SYSTEM: TransportTempDirectory = TransportTempDirectory { Files.createTempDirectory("gpudev-transport-") }
+        val SYSTEM: TransportTempDirectory = object : TransportTempDirectory {
+            override fun create(): Path = Files.createTempDirectory("gpudev-transport-")
+
+            override fun cleanup(dir: Path) {
+                runCatching {
+                    Files.walk(dir).use { paths ->
+                        paths.sorted(Comparator.reverseOrder<Path>()).forEach { Files.deleteIfExists(it) }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -81,7 +95,11 @@ class TransportReportRunner(
             workdir = plan.workdir,
             timeoutMs = command.timeoutMs
         )
-        return runAndRead(commandName, request, outFile)
+        return try {
+            runAndRead(commandName, request, outFile)
+        } finally {
+            tempDirectory.cleanup(plan.tempDir)
+        }
     }
 
     private sealed interface RunPlan {

@@ -129,18 +129,21 @@ private class TransportTabController(
         runButton.isEnabled = false
         status.text = message
         val thread = Thread({
-            val result = try {
-                task()
-            } catch (failure: Exception) {
-                "Plugin operation failed: ${failure.message ?: failure::class.java.name}"
-            }
-            SwingUtilities.invokeLater {
-                busy.set(false)
-                attachButton.isEnabled = true
-                reloadButton.isEnabled = true
-                detachButton.isEnabled = true
-                runButton.isEnabled = true
-                status.text = result
+            var result = "Plugin operation failed"
+            try {
+                result = task()
+            } catch (failure: Throwable) {
+                result = "Plugin operation failed: ${failure.message ?: failure::class.java.name}"
+            } finally {
+                val completion = result
+                SwingUtilities.invokeLater {
+                    busy.set(false)
+                    attachButton.isEnabled = true
+                    reloadButton.isEnabled = true
+                    detachButton.isEnabled = true
+                    runButton.isEnabled = true
+                    status.text = completion
+                }
             }
         }, "gpudev-transport-plugin")
         thread.isDaemon = true
@@ -242,37 +245,29 @@ private class TransportTabController(
     private fun loadJson() {
         val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor("json")
         val file = FileChooser.chooseFile(descriptor, project, null) ?: return
-        val text = readJson(file.toNioPath()) ?: return
-        when (val result = TransportReportParser.parse(text)) {
-            is TransportParseResult.Ok -> {
-                panel.showReport(result.report)
-                status.text = "Loaded ${file.name} (${result.report.requests.size} request(s))"
+        val path = file.toNioPath()
+        val name = file.name
+        runBackground("Loading $name…") {
+            when (val read = readReportJson(path)) {
+                is JsonRead.Failed -> {
+                    SwingUtilities.invokeLater { panel.showEmpty(read.message) }
+                    read.message
+                }
+                is JsonRead.Ok -> when (val result = TransportReportParser.parse(read.text)) {
+                    is TransportParseResult.Ok -> {
+                        SwingUtilities.invokeLater { panel.showReport(result.report) }
+                        "Loaded $name (${result.report.requests.size} request(s))"
+                    }
+                    is TransportParseResult.Failed -> {
+                        SwingUtilities.invokeLater {
+                            panel.showEmpty(
+                                "This file is not a transport report. Run the plugin's transport-report command."
+                            )
+                        }
+                        "Not a transport report: ${result.message}"
+                    }
+                }
             }
-            is TransportParseResult.Failed -> {
-                status.text = "Not a transport report: ${result.message}"
-                panel.showEmpty("This file is not a transport report. Run the plugin's transport-report command.")
-            }
-        }
-    }
-
-    private fun readJson(path: Path): String? {
-        val name = path.fileName?.toString() ?: path.toString()
-        return try {
-            if (!Files.isRegularFile(path)) {
-                status.text = "Cannot read $name: file is missing or not a regular file"
-                return null
-            }
-            val bytes = Files.newInputStream(path).use { input ->
-                input.readNBytes((MAX_REPORT_BYTES + 1).toInt())
-            }
-            if (bytes.size.toLong() > MAX_REPORT_BYTES) {
-                status.text = "Cannot read $name: file is too large"
-                return null
-            }
-            String(bytes, Charsets.UTF_8)
-        } catch (failure: Exception) {
-            status.text = "Cannot read $name: ${failure.message}"
-            null
         }
     }
 
@@ -315,7 +310,35 @@ private class TransportTabController(
 
     private companion object {
         const val TRANSPORT_COMMAND = "transport-report"
-        const val MAX_REPORT_BYTES: Long = 4L * 1024L * 1024L
+    }
+}
+
+private const val MAX_REPORT_BYTES: Long = 4L * 1024L * 1024L
+
+internal sealed interface JsonRead {
+    data class Ok(val text: String) : JsonRead
+    data class Failed(val message: String) : JsonRead
+}
+
+internal fun readReportJson(path: Path): JsonRead {
+    val name = path.fileName?.toString() ?: path.toString()
+    return try {
+        when {
+            !Files.isRegularFile(path) ->
+                JsonRead.Failed("Cannot read $name: file is missing or not a regular file")
+            else -> {
+                val bytes = Files.newInputStream(path).use { input ->
+                    input.readNBytes((MAX_REPORT_BYTES + 1).toInt())
+                }
+                if (bytes.size.toLong() > MAX_REPORT_BYTES) {
+                    JsonRead.Failed("Cannot read $name: file is too large")
+                } else {
+                    JsonRead.Ok(String(bytes, Charsets.UTF_8))
+                }
+            }
+        }
+    } catch (failure: Exception) {
+        JsonRead.Failed("Cannot read $name: ${failure.message}")
     }
 }
 

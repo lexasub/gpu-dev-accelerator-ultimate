@@ -215,4 +215,41 @@ class TransportReportRunnerTest {
         assertEquals(logFile.toRealPath().toString(), request.argv[logIndex + 1])
     }
 
+    @Test
+    fun `cleanup runs after both successful and failed runs`(@TempDir work: Path) {
+        val pluginDir = Files.createDirectories(work.resolve("plugin"))
+        val commands = mapOf(TransportReportRunner.DEFAULT_COMMAND to command())
+        val cleaned = mutableListOf<Path>()
+        val trackingTemp = object : TransportTempDirectory {
+            override fun create(): Path = TransportTempDirectory.SYSTEM.create()
+
+            override fun cleanup(dir: Path) {
+                cleaned.add(dir.toAbsolutePath().normalize())
+                TransportTempDirectory.SYSTEM.cleanup(dir)
+            }
+        }
+        val okRunner = TransportReportRunner(
+            RecordingRunner { request ->
+                Files.writeString(outArg(request), REPORT_JSON)
+                CommandResult(0, "", "")
+            },
+            trackingTemp
+        )
+
+        val ok = okRunner.run(pluginDir, commands, work)
+        assertInstanceOf(TransportRunResult.Ok::class.java, ok)
+        assertEquals(1, cleaned.size)
+        assertTrue(!Files.exists(cleaned[0]), "temp dir should be removed: ${cleaned[0]}")
+
+        val failedRunner = TransportReportRunner(
+            RecordingRunner { CommandResult(2, "", "failed") },
+            trackingTemp
+        )
+        val failed = failedRunner.run(pluginDir, commands, work)
+        assertInstanceOf(TransportRunResult.Failed::class.java, failed)
+        assertEquals(2, cleaned.size)
+        assertTrue(!Files.exists(cleaned[1]), "temp dir should be removed: ${cleaned[1]}")
+        assertTrue(cleaned[0] != cleaned[1], "each run should get its own temp dir")
+    }
+
 }

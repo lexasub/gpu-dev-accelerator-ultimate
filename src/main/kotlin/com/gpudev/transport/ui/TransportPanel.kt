@@ -42,6 +42,7 @@ private const val EMPTY_HINT = "No transport report loaded. Run the plugin's tra
 internal const val GPU_NOTE_NO_REPORT = "GPU bubble: needs NSYS report (transport data has no GPU ranges)"
 internal const val GPU_NOTE_NO_WORK = "GPU bubble: no GPU work events in NSYS report"
 internal const val GPU_NOTE_TITLE = "GPU bubbles · NSYS report"
+internal const val EMPTY_REPORT_NOTE = "Report loaded, but it contains 0 requests."
 private const val SOURCE_NOT_REPORTED = "source not reported"
 private const val NO_BUDGET = "no phase budget recorded"
 private const val MAX_BAR_ROWS = 8
@@ -190,12 +191,6 @@ class TransportPanel {
         barRows.repaint()
     }
 
-    private fun barNote(total: Int): String = when {
-        total == 0 -> "No request rows in the report."
-        total > MAX_BAR_ROWS -> "+${total - MAX_BAR_ROWS} more request(s) listed in the table below"
-        else -> ""
-    }
-
     private fun configureTable() {
         table.rowHeight = JBUI.scale(22)
         table.autoCreateRowSorter = true
@@ -248,6 +243,7 @@ internal data class TransportReportView(
     val requestCount: Int,
     val warnings: List<String>,
     val warningsLine: String,
+    val metaLine: String,
     val legend: String,
     val slices: List<BudgetSlice>,
     val rows: List<TransportRequestRow>,
@@ -281,6 +277,7 @@ internal fun reportView(report: TransportReport): TransportReportView {
         requestCount = report.requests.size,
         warnings = report.warnings,
         warningsLine = warningsSummary(report.warnings),
+        metaLine = headerMetaLine(report.evidence.timestamp, report.requests.size, report.warnings.size, slices),
         legend = budgetLegend(slices),
         slices = slices,
         rows = report.requests.map(::rowValues),
@@ -369,6 +366,25 @@ internal fun warningsSummary(warnings: List<String>): String =
     if (warnings.isEmpty()) "Warnings: none"
     else "Warnings (${warnings.size}): ${warnings.joinToString(" · ")}"
 
+/** Compact header meta line; adds the dominant budget phase only when a budget exists. */
+internal fun headerMetaLine(
+    timestampMode: TimestampMode,
+    requestCount: Int,
+    warningCount: Int,
+    slices: List<BudgetSlice>
+): String {
+    val base = "timestamps: ${timestampModeLabel(timestampMode)} · requests: $requestCount · warnings: $warningCount"
+    val dominant = slices.maxByOrNull { it.percent } ?: return base
+    return "$base · dominant: ${dominant.name} ${dominant.ms} ms (${percentText(dominant.percent)}%)"
+}
+
+/** Inline note under the per-request bars: empty-report hint or overflow counter. */
+internal fun barNote(total: Int): String = when {
+    total == 0 -> EMPTY_REPORT_NOTE
+    total > MAX_BAR_ROWS -> "+${total - MAX_BAR_ROWS} more request(s) listed in the table below"
+    else -> ""
+}
+
 internal fun timestampModeLabel(mode: TimestampMode): String = when (mode) {
     TimestampMode.NONE -> "none"
     TimestampMode.ISO -> "ISO 8601"
@@ -379,14 +395,6 @@ internal fun timestampModeLabel(mode: TimestampMode): String = when (mode) {
 internal fun numberText(value: Int?): String = value?.toString() ?: DASH
 
 internal fun numberText(value: Long?): String = value?.toString() ?: DASH
-
-private fun barRowLabel(row: TransportRequestRow): String =
-    "#${row.request} · kv ${row.kvBytes} · chunks ${row.chunks} · retx ${row.retransmits}"
-
-private fun barRowValue(row: TransportRequestRow): String {
-    val imported = if (row.importMs == DASH) "import $DASH" else "import ${row.importMs} ms"
-    return "$imported · first token $DASH"
-}
 
 /** Colours and geometry for the two bar widgets; touches the IDE colour layer only when a bar exists. */
 private object BarStyle {
@@ -427,8 +435,13 @@ private class HeaderPanel : JPanel(BorderLayout()) {
     fun render(view: TransportReportView) {
         title.text = "Transport · ${view.source}"
         title.toolTipText = view.source
-        meta.text = "timestamps: ${view.timestamp} · requests: ${view.requestCount}"
+        meta.text = view.metaLine
         warnings.text = view.warningsLine
+        warnings.foreground = if (view.warnings.isEmpty()) {
+            JBUI.CurrentTheme.ContextHelp.FOREGROUND
+        } else {
+            WARNING_COLOR
+        }
         warnings.toolTipText = view.warnings.joinToString("\n").ifBlank { null }
     }
 
@@ -520,6 +533,16 @@ private class RequestBarRow(row: TransportRequestRow, fraction: Double) : JPanel
             preferredSize = Dimension(JBUI.scale(190), JBUI.scale(18))
             toolTipText = "First-token latency is not carried by the transport report."
         }, BorderLayout.EAST)
+    }
+
+    private companion object {
+        fun barRowLabel(row: TransportRequestRow): String =
+            "#${row.request} · kv ${row.kvBytes} · chunks ${row.chunks} · retx ${row.retransmits}"
+
+        fun barRowValue(row: TransportRequestRow): String {
+            val imported = if (row.importMs == DASH) "import $DASH" else "import ${row.importMs} ms"
+            return "$imported · first token $DASH"
+        }
     }
 }
 

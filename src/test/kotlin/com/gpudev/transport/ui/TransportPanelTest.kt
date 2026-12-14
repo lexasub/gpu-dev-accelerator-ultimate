@@ -142,6 +142,35 @@ class TransportPanelTest {
     }
 
     @Test
+    fun `headerMetaLine shows counts and adds the dominant phase only when a budget exists`() {
+        assertEquals(
+            "timestamps: ISO 8601 · requests: 2 · warnings: 0",
+            headerMetaLine(TimestampMode.ISO, requestCount = 2, warningCount = 0, slices = emptyList())
+        )
+        assertEquals(
+            "timestamps: none · requests: 0 · warnings: 1",
+            headerMetaLine(TimestampMode.NONE, requestCount = 0, warningCount = 1, slices = emptyList())
+        )
+        val slices = listOf(BudgetSlice("prefill", 1240L, 98.0), BudgetSlice("import", 26L, 2.0))
+        assertEquals(
+            "timestamps: ISO 8601 · requests: 2 · warnings: 0 · dominant: prefill 1240 ms (98.0%)",
+            headerMetaLine(TimestampMode.ISO, requestCount = 2, warningCount = 0, slices = slices)
+        )
+    }
+
+    @Test
+    fun `barNote explains an empty report and counts rows beyond the bar limit`() {
+        assertEquals(EMPTY_REPORT_NOTE, barNote(0))
+        assertEquals("Report loaded, but it contains 0 requests.", barNote(0))
+        assertEquals("", barNote(1))
+        assertEquals("", barNote(MAX_BAR_ROWS_FOR_TEST))
+        assertEquals(
+            "+1 more request(s) listed in the table below",
+            barNote(MAX_BAR_ROWS_FOR_TEST + 1)
+        )
+    }
+
+    @Test
     fun `maxImportMs ignores requests without an import time`() {
         val requests = listOf(
             request(importMs = null),
@@ -239,6 +268,7 @@ class TransportPanelTest {
 
     private companion object {
         const val EPSILON = 1e-9
+        const val MAX_BAR_ROWS_FOR_TEST = 8
 
         fun request(importMs: Long? = 26L): TransportRequest = TransportRequest(
             id = "1",
