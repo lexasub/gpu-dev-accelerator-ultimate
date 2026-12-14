@@ -36,6 +36,19 @@ object CommandTemplate {
     }
 
     /**
+     * Allowed placeholders still present verbatim in [argv], in first-seen order and without
+     * duplicates. Unknown tokens and doubled braces are ignored, so this reports exactly the
+     * allowed values that [render] could not substitute.
+     */
+    fun unresolved(argv: List<String>): Set<String> {
+        val found = LinkedHashSet<String>()
+        for (name in placeholders(argv)) {
+            if (name in ALLOWED_PLACEHOLDERS) found.add(name)
+        }
+        return found
+    }
+
+    /**
      * Replaces allowed placeholders in [argv] using [vars], leaving everything else untouched:
      * unknown names, doubled braces and text outside braces.
      *

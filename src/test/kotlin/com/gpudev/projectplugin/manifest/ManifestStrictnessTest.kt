@@ -414,6 +414,34 @@ class ManifestStrictnessTest {
     }
 
     @Test
+    fun `workdir must not contain parent traversal components`() {
+        val traversalPaths = listOf(
+            "\"../x\"",
+            "\"a/../b\"",
+            "\"..\"",
+            "\"a/..\"",
+            "\"a\\\\..\\\\b\"",
+            "\"a\\\\..\\\\..\\\\x\""
+        )
+        for (raw in traversalPaths) {
+            val issues = rejection(manifestWithCommands(ManifestSpec(commandJson(workdir = raw)))).issues
+            assertTrue(
+                issues.any {
+                    it.path.startsWith("commands:run") &&
+                        it.message == "workdir must be a relative path inside the plugin directory"
+                },
+                "workdir=$raw produced no traversal issue: $issues"
+            )
+        }
+
+        val blank = rejection(manifestWithCommands(ManifestSpec(commandJson(workdir = "\"   \"")))).issues
+        assertTrue(
+            blank.any { it.path.startsWith("commands:run") && it.message == "workdir must not be blank" },
+            "blank workdir produced no blank issue: $blank"
+        )
+    }
+
+    @Test
     fun `outputs must be an array of strings`() {
         val cases = listOf("\"plan.json\"", "[\"plan.json\", 1]", "[null]", "null", "{}")
         for (raw in cases) {

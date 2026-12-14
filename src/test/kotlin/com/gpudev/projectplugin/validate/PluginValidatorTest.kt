@@ -187,6 +187,35 @@ class PluginValidatorTest {
     }
 
     @Test
+    fun `a blank command name is reported at plugin json commands`(@TempDir dir: Path) {
+        writePlugin(dir, VALID_MANIFEST.replace("\"dump\": {", "\"   \": {"))
+        val report = validator.validate(dir)
+        assertError(report, "plugin.json:commands", "must not be blank")
+    }
+
+    @Test
+    fun `an uppercase command name is reported at plugin json commands`(@TempDir dir: Path) {
+        writePlugin(dir, VALID_MANIFEST.replace("\"dump\": {", "\"Dump\": {"))
+        val report = validator.validate(dir)
+        assertError(report, "plugin.json:commands", "Dump", "must match")
+    }
+
+    @Test
+    fun `a too long command name is reported at plugin json commands`(@TempDir dir: Path) {
+        val longName = "a".repeat(65)
+        writePlugin(dir, VALID_MANIFEST.replace("\"dump\": {", "\"$longName\": {"))
+        val report = validator.validate(dir)
+        assertError(report, "plugin.json:commands", "must match")
+    }
+
+    @Test
+    fun `a valid command name is accepted`(@TempDir dir: Path) {
+        writePlugin(dir, VALID_MANIFEST.replace("\"dump\": {", "\"dump-2\": {"))
+        val report = validator.validate(dir)
+        assertTrue(report.issues.isEmpty(), render(report))
+    }
+
+    @Test
     fun `kernels payload schema rejects blank strings and a blank pattern source`(@TempDir dir: Path) {
         writePlugin(dir)
         write(dir, "data/kernels.json", KERNELS_WITH_INVALID_ENTRIES)

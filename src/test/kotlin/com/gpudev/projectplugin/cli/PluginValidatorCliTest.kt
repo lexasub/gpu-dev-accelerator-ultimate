@@ -101,6 +101,7 @@ class PluginValidatorCliTest {
             assertTrue(result.text.contains("--json"), result.text)
             assertTrue(result.text.contains("--strict"), result.text)
             assertTrue(result.text.contains("--quiet"), result.text)
+            assertTrue(result.text.contains("--github"), result.text)
             assertTrue(result.text.contains("example:"), result.text)
             assertTrue(result.text.contains("plugin-validator ./my-plugin"), result.text)
             assertTrue(result.text.contains("plugin-relative"), result.text)
@@ -260,6 +261,79 @@ class PluginValidatorCliTest {
     }
 
     @Test
+    fun `github annotations include the file and array index as line`() {
+        val plugin = writePlugin("github-invalid")
+        Files.writeString(
+            plugin.resolve("data/kernels.json"),
+            """
+                {
+                  "sources": ["kernels/**/*.cu"],
+                  "artifacts": ["build/*/bin/demo-runner"],
+                  "patterns": [
+                    {"regex": "gemm_f16_.*", "source": "kernels"},
+                    {"regex": "gemm_f32_.*", "source": "kernels"},
+                    {"regex": "", "source": "kernels"}
+                  ]
+                }
+            """.trimIndent()
+        )
+
+        val result = runCli(plugin.toString(), "--github")
+
+        assertEquals(PluginValidatorCli.EXIT_INVALID, result.code)
+        val lines = result.text.trim().lines()
+        assertTrue(
+            lines.contains(
+                "::error file=data/kernels.json,line=2::must be a non-blank string"
+            ),
+            result.text
+        )
+    }
+
+    @Test
+    fun `github warnings exit ok unless strict`() {
+        val plugin = writePlugin("github-warn", extraKernelKey = "notes")
+
+        val normal = runCli(plugin.toString(), "--github")
+        val strict = runCli(plugin.toString(), "--github", "--strict")
+
+        assertEquals(PluginValidatorCli.EXIT_OK, normal.code)
+        assertTrue(
+            normal.text.trim().lines().contains(
+                "::warning file=data/kernels.json::unknown key 'notes'"
+            ),
+            normal.text
+        )
+        assertEquals(PluginValidatorCli.EXIT_INVALID, strict.code)
+    }
+
+    @Test
+    fun `github annotations escape workflow command characters in messages`() {
+        val plugin = writePlugin("github-escape")
+        Files.writeString(
+            plugin.resolve("data/kernels.json"),
+            """
+                {
+                  "sources": ["kernels/**/*.cu"],
+                  "artifacts": ["build/*/bin/demo-runner"],
+                  "patterns": [{"regex": "[\n\r%", "source": "kernels"}]
+                }
+            """.trimIndent()
+        )
+
+        val result = runCli(plugin.toString(), "--github")
+
+        assertEquals(PluginValidatorCli.EXIT_INVALID, result.code)
+        val lines = result.text.trim().lines()
+        assertEquals(1, lines.size, result.text)
+        val annotation = lines.single()
+        assertTrue(annotation.startsWith("::error file=data/kernels.json,line=0::"), annotation)
+        assertTrue(annotation.contains("%25"), annotation)
+        assertTrue(annotation.contains("%0A"), annotation)
+        assertTrue(annotation.contains("%0D"), annotation)
+    }
+
+    @Test
     fun `run never throws on any command line`() {
         val plugin = writePlugin("never-throws")
         val missing = tempDir.resolve("absent")
@@ -275,6 +349,8 @@ class PluginValidatorCliTest {
             listOf(plugin.toString(), "--quiet"),
             listOf(plugin.toString(), "--json"),
             listOf(plugin.toString(), "--json", "--strict"),
+            listOf(plugin.toString(), "--github"),
+            listOf(plugin.toString(), "--github", "--strict"),
             listOf(plugin.toString(), plugin.toString()),
             listOf(missing.toString()),
             listOf(missing.toString(), "--json"),

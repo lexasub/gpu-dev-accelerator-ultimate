@@ -9,6 +9,7 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
 import com.intellij.openapi.project.Project
+import java.nio.file.Path
 
 /**
  * Project-scoped pointer to an external project plugin directory.
@@ -35,6 +36,8 @@ class ProjectPluginSettings : PersistentStateComponent<ProjectPluginSettings.Sta
     override fun getState(): State = myState
 
     override fun loadState(state: State) {
+        state.pluginDir = sanitizePath(state.pluginDir)
+        state.logFile = sanitizePath(state.logFile)
         myState = state
     }
 
@@ -45,5 +48,12 @@ class ProjectPluginSettings : PersistentStateComponent<ProjectPluginSettings.Sta
     companion object {
         fun getInstance(project: Project): ProjectPluginSettings =
             project.getService(ProjectPluginSettings::class.java)
+
+        private fun sanitizePath(raw: String?): String? {
+            val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val path = runCatching { Path.of(trimmed) }.getOrNull() ?: return null
+            if (!path.isAbsolute) return null
+            return runCatching { path.toAbsolutePath().normalize().toString() }.getOrNull()
+        }
     }
 }

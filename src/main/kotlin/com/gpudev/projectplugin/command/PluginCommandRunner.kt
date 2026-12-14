@@ -115,7 +115,8 @@ class PluginCommandRunner(
             runner.run(request)
         } catch (failure: Exception) {
             return PluginCommandRunResult.Failed(
-                "Command '$commandName' could not be run: ${failure.message ?: failure::class.java.name}"
+                "Command '$commandName' could not be run: " +
+                    redactSecrets(failure.message ?: failure::class.java.name)
             )
         }
         if (result.exitCode != 0) {
@@ -140,14 +141,33 @@ class PluginCommandRunner(
             "stdout: ${summary(result.stdout)}; stderr: ${summary(result.stderr)}"
 
     private fun summary(text: String): String {
-        val flat = text.trim().replace(WHITESPACE, " ")
+        val flat = redactSecrets(text).trim().replace(WHITESPACE, " ")
         if (flat.isEmpty()) return "<empty>"
         return if (flat.length > SUMMARY_LIMIT) "..." + flat.takeLast(SUMMARY_LIMIT) else flat
+    }
+
+    /**
+     * Masks secret-looking `NAME=VALUE` assignments in free-form output before it enters a summary.
+     * Full streams stay untouched in [PluginCommandRunResult.Failed] for diagnostics.
+     */
+    private fun redactSecrets(text: String): String = SECRET_ASSIGNMENT.replace(text) { match ->
+        val name = match.groupValues[1]
+        if (isSecretName(name)) "$name=$MASK" else match.value
+    }
+
+    private fun isSecretName(name: String): Boolean {
+        val words = name.lowercase().split(Regex("[^a-z0-9]+")).filter(String::isNotEmpty)
+        return words.any { it in SECRET_WORDS } || words.lastOrNull() == "key"
     }
 
     companion object {
         const val DEFAULT_OUTPUT: String = "output.json"
         private const val SUMMARY_LIMIT: Int = 200
+        private const val MASK: String = "***"
         private val WHITESPACE = Regex("\\s+")
+        private val SECRET_WORDS = setOf("token", "password", "passwd", "secret", "credential", "apikey")
+        private val SECRET_ASSIGNMENT = Regex(
+            """(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S+)"""
+        )
     }
 }

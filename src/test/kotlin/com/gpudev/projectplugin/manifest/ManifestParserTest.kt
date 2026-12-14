@@ -180,12 +180,57 @@ class ManifestParserTest {
         )
 
         assertHasIssue(issues, "commands:run", "unknown key 'env'")
-        assertHasIssue(issues, "commands:run", "workdir must be a relative path")
+        assertHasIssue(issues, "commands:run", "workdir must be a relative path inside the plugin directory")
         assertHasIssue(
             issues,
             "commands:run",
             "timeoutMs 999999999 is outside ${PluginCommand.MIN_TIMEOUT_MS}..${PluginCommand.MAX_TIMEOUT_MS}"
         )
+    }
+
+    @Test
+    fun `rejects workdir with parent traversal components`() {
+        val workdirs = listOf("../x", "a/../b", "a\\..\\b", "..", "a/b/../../c")
+        for (workdir in workdirs) {
+            val escaped = workdir.replace("\\", "\\\\")
+            val issues = issuesOf(
+                parser.parse(
+                    """{"id": "gpu-demo", "name": "Demo", "apiVersion": 1, "provides": [], """ +
+                        """"commands": {"run": {"argv": ["true"], "timeoutMs": 1000, "workdir": "$escaped"}}}"""
+                )
+            )
+            assertHasIssue(
+                issues,
+                "commands:run",
+                "workdir must be a relative path inside the plugin directory"
+            )
+        }
+    }
+
+    @Test
+    fun `rejects a blank workdir`() {
+        val issues = issuesOf(
+            parser.parse(
+                """{"id": "gpu-demo", "name": "Demo", "apiVersion": 1, "provides": [], """ +
+                    """"commands": {"run": {"argv": ["true"], "timeoutMs": 1000, "workdir": "   "}}}"""
+            )
+        )
+
+        assertHasIssue(issues, "commands:run", "workdir must not be blank")
+    }
+
+    @Test
+    fun `accepts dot and nested relative workdirs`() {
+        val workdirs = listOf(".", "scripts", "a/b/c")
+        for (workdir in workdirs) {
+            val manifest = manifestOf(
+                parser.parse(
+                    """{"id": "gpu-demo", "name": "Demo", "apiVersion": 1, "provides": [], """ +
+                        """"commands": {"run": {"argv": ["true"], "timeoutMs": 1000, "workdir": "$workdir"}}}"""
+                )
+            )
+            assertEquals(workdir, manifest.commands.getValue("run").workdir)
+        }
     }
 
     @Test

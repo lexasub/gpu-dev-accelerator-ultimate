@@ -6,6 +6,7 @@ package com.gpudev.projectplugin
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.gpudev.projectplugin.manifest.PluginCommand
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -36,6 +37,7 @@ class TemplateResourcesTest {
 
         val provides = manifest.getAsJsonArray("provides").map { it.asString }
         assertEquals(setOf("kernels", "presets", "transport"), provides.toSet())
+        assertFalse(provides.contains("commands"), "commands is declared by the commands key, not by provides")
         assertEquals(provides.size, provides.toSet().size, "duplicate capability")
         provides.forEach { capability ->
             val payload = manifest.get(capability)?.asString
@@ -53,6 +55,32 @@ class TemplateResourcesTest {
         assertTrue(argv.any { it.endsWith("scripts/example.py") }, "hello must call the example script")
         assertTrue(argv.any { it.contains("{plugin}") }, "hello must use the {plugin} placeholder")
         assertEquals(5000L, hello.get("timeoutMs").asLong)
+    }
+
+    @Test
+    fun `transport-report command matches the real command contract`() {
+        val commands = parseObject("plugin.json").getAsJsonObject("commands")
+        val command = commands.getAsJsonObject("transport-report")
+        assertNotNull(command, "manifest must declare the transport-report command")
+
+        val argv = command.getAsJsonArray("argv").map { it.asString }
+        assertTrue(argv.contains("python3"), "transport-report must call python3: $argv")
+        assertTrue(
+            argv.any { it.endsWith("scripts/example_transport.py") },
+            "transport-report must call example_transport.py: $argv"
+        )
+        assertTrue(argv.contains("{log}"), "transport-report must pass the {log} placeholder: $argv")
+        assertTrue(argv.contains("{out}"), "transport-report must pass the {out} placeholder: $argv")
+
+        val timeout = command.get("timeoutMs").asLong
+        assertTrue(
+            timeout in PluginCommand.MIN_TIMEOUT_MS..PluginCommand.MAX_TIMEOUT_MS,
+            "transport-report timeoutMs $timeout is outside " +
+                "${PluginCommand.MIN_TIMEOUT_MS}..${PluginCommand.MAX_TIMEOUT_MS}"
+        )
+
+        val outputs = command.getAsJsonArray("outputs").map { it.asString }
+        assertEquals(listOf("transport-report.json"), outputs)
     }
 
     @Test
@@ -120,6 +148,19 @@ class TemplateResourcesTest {
     }
 
     @Test
+    fun `transport report script matches the command contract`() {
+        val script = readRequired("scripts/example_transport.py")
+        assertTrue(script.isNotBlank(), "example_transport.py is empty")
+        assertTrue(script.startsWith("#!/usr/bin/env python3"), "example_transport.py lost its shebang")
+        assertTrue(script.contains("--log"), "example_transport.py must accept --log")
+        assertTrue(script.contains("--out"), "example_transport.py must accept --out")
+        assertTrue(SCHEMA_ONE.containsMatchIn(script), "example_transport.py must emit schema 1")
+        script.lines().drop(1).forEach { line ->
+            assertNull(absolutePathIn(line), "absolute path in example_transport.py: $line")
+        }
+    }
+
+    @Test
     fun `no template file names a real project or a real address`() {
         TEMPLATE_FILES.forEach { name ->
             val text = readRequired(name)
@@ -164,11 +205,14 @@ class TemplateResourcesTest {
             "data/presets.json",
             "data/transport.json",
             "scripts/example.py",
+            "scripts/example_transport.py",
             "README.md",
             "pointer.example",
         )
 
         val ABSOLUTE_PATH: Regex = Regex("""(^|[\s"'=(])/[A-Za-z0-9._-]""")
+
+        val SCHEMA_ONE: Regex = Regex(""""schema"\s*:\s*1\b""")
 
         val IPV4: Regex = Regex("""\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b""")
 

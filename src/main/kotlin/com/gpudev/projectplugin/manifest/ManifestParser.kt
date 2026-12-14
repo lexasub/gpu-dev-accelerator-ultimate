@@ -218,8 +218,8 @@ class ManifestParser {
             }
         }
         var workdir = reader.string(element, "workdir", path) ?: DEFAULT_WORKDIR
-        if (workdir.startsWith("/") || workdir.startsWith("\\")) {
-            reader.error(path, "workdir must be a relative path")
+        workdirProblem(workdir)?.let { problem ->
+            reader.error(path, problem)
             workdir = DEFAULT_WORKDIR
         }
         if (argv == null || timeoutMs == null) {
@@ -243,6 +243,17 @@ class ManifestParser {
             return null
         }
         return reader.stringArray(element, path, "argv")
+    }
+
+    private fun workdirProblem(workdir: String): String? {
+        if (workdir.isBlank()) {
+            return "workdir must not be blank"
+        }
+        val traverses = workdir.split('/', '\\').any { it == ".." }
+        if (workdir.startsWith("/") || workdir.startsWith("\\") || traverses) {
+            return "workdir must be a relative path inside the plugin directory"
+        }
+        return null
     }
 
     private fun readCommandTimeout(

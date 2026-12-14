@@ -18,7 +18,7 @@ import kotlin.system.exitProcess
 
 /**
  * Command-line form of [PluginValidator], usable from CI and by an agent:
- * `plugin-validator <pluginDir> [--quiet] [--json] [--strict]`.
+ * `plugin-validator <pluginDir> [--quiet] [--json] [--strict] [--github]`.
  *
  * The whole contract is [run] returning an exit code and writing to an [Appendable]. It never exits
  * the process, never throws for bad input and never prints to a console, so both a build script and
@@ -42,6 +42,7 @@ object PluginValidatorCli {
 
     private const val QUIET_FLAG: String = "--quiet"
     private const val JSON_FLAG: String = "--json"
+    private const val GITHUB_FLAG: String = "--github"
     private const val STRICT_FLAG: String = "--strict"
     private const val HELP_FLAG: String = "--help"
     private const val SHORT_HELP_FLAG: String = "-h"
@@ -57,6 +58,7 @@ object PluginValidatorCli {
           -h, --help   print this help and exit
           --quiet      hide warning lines in text output; print errors and the summary
           --json       print one machine-readable JSON report (warnings stay in its summary)
+          --github     print GitHub Actions workflow annotations instead of text
           --strict     exit with code 1 when warnings are found
 
         example:
@@ -99,6 +101,8 @@ object PluginValidatorCli {
                 val exitCode = exitCodeFor(report, invocation.strict)
                 if (invocation.json) {
                     writeJson(report, invocation.directory, exitCode, out)
+                } else if (invocation.github) {
+                    writeGithub(report, invocation.quiet, out)
                 } else {
                     writeReport(report, invocation.quiet, exitCode, out)
                 }
@@ -112,6 +116,7 @@ object PluginValidatorCli {
         val directory: String,
         val quiet: Boolean,
         val json: Boolean,
+        val github: Boolean,
         val strict: Boolean
     )
 
@@ -122,18 +127,32 @@ object PluginValidatorCli {
         data class Usage(val directory: String, val json: Boolean, val message: String) : Parsed()
     }
 
-    private fun parse(args: List<String>): Parsed {
+    private class SplitArgs(
+        val flags: Set<String>,
+        val positional: List<String>,
+        val unknown: String?
+    )
+
+    private fun splitArgs(args: List<String>): SplitArgs {
         val flags = mutableSetOf<String>()
         val positional = mutableListOf<String>()
-        var unknownFlag: String? = null
+        var unknown: String? = null
         for (arg in args) {
             when {
-                arg == QUIET_FLAG || arg == JSON_FLAG || arg == STRICT_FLAG ||
+                arg == QUIET_FLAG || arg == JSON_FLAG || arg == GITHUB_FLAG || arg == STRICT_FLAG ||
                     arg == HELP_FLAG || arg == SHORT_HELP_FLAG -> flags.add(arg)
-                arg.startsWith("-") -> if (unknownFlag == null) unknownFlag = arg
+                arg.startsWith("-") -> if (unknown == null) unknown = arg
                 else -> positional.add(arg)
             }
         }
+        return SplitArgs(flags, positional, unknown)
+    }
+
+    private fun parse(args: List<String>): Parsed {
+        val split = splitArgs(args)
+        val flags = split.flags
+        val positional = split.positional
+        val unknownFlag = split.unknown
         val json = JSON_FLAG in flags
         val candidate = positional.singleOrNull().orEmpty()
         if (unknownFlag != null) {
@@ -150,6 +169,7 @@ object PluginValidatorCli {
                 directory = positional.single(),
                 quiet = QUIET_FLAG in flags,
                 json = json,
+                github = GITHUB_FLAG in flags,
                 strict = STRICT_FLAG in flags
             )
         )
@@ -196,6 +216,34 @@ object PluginValidatorCli {
         } else {
             "failed: ${report.errors.size} error(s), ${report.warnings.size} warning(s)"
         }
+
+    private fun writeGithub(report: ValidationReport, quiet: Boolean, out: Appendable) {
+        for (issue in report.issues) {
+            if (quiet && issue.severity == Severity.WARNING) {
+                continue
+            }
+            val level = if (issue.severity == Severity.ERROR) "error" else "warning"
+            val file = issue.path.substringBefore(':')
+            val location = if (file.endsWith(".json")) {
+                val line = LINE_INDEX.find(issue.path)?.groupValues?.get(1)
+                if (line != null) {
+                    " file=${escapeGithub(file)},line=$line"
+                } else {
+                    " file=${escapeGithub(file)}"
+                }
+            } else {
+                ""
+            }
+            out.appendLine("::$level$location::${escapeGithub(issue.message)}")
+        }
+    }
+
+    private fun escapeGithub(value: String): String =
+        value.replace("%", "%25")
+            .replace("\r", "%0D")
+            .replace("\n", "%0A")
+
+    private val LINE_INDEX: Regex = Regex("""\[(\d+)]""")
 
     private fun writeJson(
         report: ValidationReport?,

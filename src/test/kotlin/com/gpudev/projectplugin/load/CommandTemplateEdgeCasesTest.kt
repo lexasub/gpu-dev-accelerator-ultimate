@@ -248,6 +248,23 @@ class CommandTemplateEdgeCasesTest {
         }
     }
 
+    @Test
+    fun `unresolved reports only allowed tokens that render left behind`() {
+        val argv = listOf("{out}", "{project}", "{host}", "{{temp}}", "{out}", "{log}")
+        val vars = mapOf("out" to "O", "project" to "P", "plugin" to "L")
+        val rendered = CommandTemplate.render(argv, vars)
+
+        assertEquals(listOf("O", "P", "{host}", "{{temp}}", "O", "{log}"), rendered)
+        assertEquals(linkedSetOf("log"), CommandTemplate.unresolved(rendered))
+        assertTrue(CommandTemplate.unresolved(rendered).all { it in CommandTemplate.ALLOWED_PLACEHOLDERS })
+    }
+
+    @Test
+    fun `unresolved treats brace-free and malformed tokens as clean`() {
+        assertTrue(CommandTemplate.unresolved(emptyList()).isEmpty())
+        assertTrue(CommandTemplate.unresolved(listOf("cmake", "out", "{", "out", "}", "{ out }", "{OUT}")).isEmpty())
+    }
+
     private fun checkElement(
         iteration: Int,
         source: String,

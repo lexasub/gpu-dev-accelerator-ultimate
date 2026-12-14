@@ -172,12 +172,24 @@ class PluginValidator {
         }
     }
 
+    /**
+     * Validates one command. Command name errors are reported at `plugin.json:commands`; issues
+     * in the command body are reported at `commands:<name>`.
+     */
     private fun validateCommand(
         directory: PluginDirectory,
         name: String,
         command: PluginCommand,
         issues: MutableList<ValidationIssue>
     ) {
+        if (name.isBlank()) {
+            issues += error("$MANIFEST_PATH:commands", "command name must not be blank")
+        } else if (!COMMAND_NAME_PATTERN.matches(name)) {
+            issues += error(
+                "$MANIFEST_PATH:commands",
+                "command name '$name' must match ${COMMAND_NAME_PATTERN.pattern}"
+            )
+        }
         val path = "commands:$name"
         if (command.timeoutMs !in PluginCommand.MIN_TIMEOUT_MS..PluginCommand.MAX_TIMEOUT_MS) {
             issues += error(
@@ -425,6 +437,9 @@ class PluginValidator {
         val CIDR_KEYS = listOf("dataPathCidr", "managementCidr")
     }
 }
+
+/** Command names are lowercase kebab-case, 2 to 64 characters. */
+private val COMMAND_NAME_PATTERN = Regex("[a-z0-9][a-z0-9-]{1,63}")
 
 /** A JSON string value, or `null` when the element is missing, null or a non-string primitive. */
 private fun jsonString(element: JsonElement?): String? =

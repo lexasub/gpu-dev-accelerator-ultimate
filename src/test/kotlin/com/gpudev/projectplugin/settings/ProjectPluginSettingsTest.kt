@@ -34,6 +34,66 @@ class ProjectPluginSettingsTest {
     }
 
     @Test
+    fun `loadState clears blank and whitespace-only paths`() {
+        val settings = ProjectPluginSettings()
+
+        settings.loadState(
+            ProjectPluginSettings.State(
+                pluginDir = "",
+                logFile = "   "
+            )
+        )
+
+        assertNull(settings.state.pluginDir)
+        assertNull(settings.state.logFile)
+    }
+
+    @Test
+    fun `loadState clears relative paths`() {
+        val settings = ProjectPluginSettings()
+
+        settings.loadState(
+            ProjectPluginSettings.State(
+                pluginDir = "plugins/demo",
+                logFile = "./transport.log"
+            )
+        )
+
+        assertNull(settings.state.pluginDir)
+        assertNull(settings.state.logFile)
+    }
+
+    @Test
+    fun `loadState normalizes valid absolute paths`() {
+        val settings = ProjectPluginSettings()
+
+        settings.loadState(
+            ProjectPluginSettings.State(
+                pluginDir = " /plugins/./demo/../demo ",
+                logFile = "/plugins//demo/transport.log"
+            )
+        )
+
+        assertEquals("/plugins/demo", settings.state.pluginDir)
+        assertEquals("/plugins/demo/transport.log", settings.state.logFile)
+    }
+
+    @Test
+    fun `loadState clears paths with invalid characters`() {
+        val settings = ProjectPluginSettings()
+
+        settings.loadState(
+            ProjectPluginSettings.State(
+                pluginDir = "/plugins/\u0000bad",
+                logFile = "/plugins/transport\u0000.log"
+            )
+        )
+
+        assertNull(settings.state.pluginDir)
+        assertNull(settings.state.logFile)
+    }
+
+    @Test
     fun `getState returns the loaded state instance`() {
         val settings = ProjectPluginSettings()
         val loaded = ProjectPluginSettings.State(pluginDir = "/plugins/demo")

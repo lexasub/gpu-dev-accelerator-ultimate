@@ -195,6 +195,26 @@ class PluginCommandRunnerTest {
     }
 
     @Test
+    fun `a non-zero exit redacts secret-looking assignments from the summary only`(@TempDir work: Path) {
+        val pluginDir = Files.createDirectories(work.resolve("plugin"))
+        val stderr = "login failed with TOKEN=fake-token-123 and API_KEY=fake-key-456\n"
+        val recorder = RecordingRunner { CommandResult(2, "PASSWORD=fake-pass-789\n", stderr) }
+
+        val result = PluginCommandRunner(recorder) { work.resolve("tmp") }
+            .run(pluginDir, "fail", command(), work.resolve("project"))
+
+        val failed = assertInstanceOf(PluginCommandRunResult.Failed::class.java, result)
+        assertTrue(failed.message.contains("TOKEN=***"))
+        assertTrue(failed.message.contains("API_KEY=***"))
+        assertTrue(failed.message.contains("PASSWORD=***"))
+        assertTrue(!failed.message.contains("fake-token-123"))
+        assertTrue(!failed.message.contains("fake-key-456"))
+        assertTrue(!failed.message.contains("fake-pass-789"))
+        assertEquals("PASSWORD=fake-pass-789\n", failed.stdout)
+        assertEquals(stderr, failed.stderr)
+    }
+
+    @Test
     fun `a runner exception becomes a failure`(@TempDir work: Path) {
         val pluginDir = Files.createDirectories(work.resolve("plugin"))
         val recorder = RecordingRunner { throw IllegalStateException("broken") }
@@ -204,6 +224,19 @@ class PluginCommandRunnerTest {
 
         val failed = assertInstanceOf(PluginCommandRunResult.Failed::class.java, result)
         assertTrue(failed.message.contains("broken"))
+    }
+
+    @Test
+    fun `a runner exception redacts secret-looking assignments in its message`(@TempDir work: Path) {
+        val pluginDir = Files.createDirectories(work.resolve("plugin"))
+        val recorder = RecordingRunner { throw IllegalStateException("launch failed: KEY=fake-key") }
+
+        val result = PluginCommandRunner(recorder) { work.resolve("tmp") }
+            .run(pluginDir, "crash", command(), work.resolve("project"))
+
+        val failed = assertInstanceOf(PluginCommandRunResult.Failed::class.java, result)
+        assertTrue(failed.message.contains("KEY=***"))
+        assertTrue(!failed.message.contains("fake-key"))
     }
 
     @Test

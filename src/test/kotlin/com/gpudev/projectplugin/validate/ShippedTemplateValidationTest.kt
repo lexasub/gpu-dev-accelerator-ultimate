@@ -4,6 +4,9 @@
  */
 package com.gpudev.projectplugin.validate
 
+import com.gpudev.projectplugin.manifest.ManifestParseResult
+import com.gpudev.projectplugin.manifest.ManifestParser
+import com.gpudev.projectplugin.manifest.PluginCommand
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -33,6 +36,37 @@ class ShippedTemplateValidationTest {
                 report.errors.joinToString(separator = "; ") { it.toString() }
         )
         assertTrue(report.isValid, "template validation reported errors")
+    }
+
+    @Test
+    fun `the shipped template declares a valid transport-report command`(@TempDir tempDir: Path) {
+        val copy = copyTemplate(locateTemplate(), tempDir.resolve("project-plugin-template"))
+        val report = PluginValidator().validate(copy)
+        assertTrue(
+            report.isValid,
+            "template commands must validate, but got: " +
+                report.errors.joinToString(separator = "; ") { it.toString() }
+        )
+        val manifest = when (val parsed = ManifestParser().parseFile(copy.resolve("plugin.json"))) {
+            is ManifestParseResult.Ok -> parsed.manifest
+            is ManifestParseResult.Failed -> error("template manifest must parse: ${parsed.issues}")
+        }
+        val command = requireNotNull(manifest.commands["transport-report"]) {
+            "template must declare the transport-report command"
+        }
+        assertTrue(
+            command.timeoutMs in PluginCommand.MIN_TIMEOUT_MS..PluginCommand.MAX_TIMEOUT_MS,
+            "transport-report timeoutMs is outside the allowed bounds"
+        )
+        assertEquals(listOf("transport-report.json"), command.outputs)
+        assertTrue(
+            command.argv.any { it.endsWith("scripts/example_transport.py") },
+            "transport-report must invoke scripts/example_transport.py: ${command.argv}"
+        )
+        assertTrue(
+            Files.isRegularFile(copy.resolve("scripts/example_transport.py")),
+            "the command script must ship with the template"
+        )
     }
 
     private fun copyTemplate(source: Path, target: Path): Path {
