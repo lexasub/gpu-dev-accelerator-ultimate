@@ -40,19 +40,41 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
     private val pidField = JBTextField()
     private val attachHint = JBLabel()
     private val outputLabel = JBLabel()
+    private val presetAvailability = PluginPresetSupport.forProject(project)
+    private val presetIds = (presetAvailability as? PluginPresetAvailability.Available)
+        ?.let(PluginPresetSupport::profilerIds).orEmpty()
+    private val presetBox = ComboBox((listOf(NONE_PRESET) + presetIds).toTypedArray())
+    private val presetHint = JBLabel()
 
     init {
         title = "Profile from the IDE"
         ncuSetBox.selectedItem = NcuSets.BASIC
         traceField.emptyText.text = "cuda"
-        traceField.toolTipText = "Comma-separated NSYS trace domains: " +
-            NsysTrace.supported.sorted().joinToString() + " (default: cuda)"
+        traceField.toolTipText = traceTooltipText()
         pidField.emptyText.text = "PID"
         pidField.toolTipText = "Process id to attach to; the executable and arguments are not used"
+        initPresetUi()
         toolBox.addActionListener { syncToolFields() }
         attachBox.addActionListener { syncToolFields() }
         syncToolFields()
         init()
+    }
+
+    private fun initPresetUi() {
+        presetBox.selectedItem = NONE_PRESET
+        when (val availability = presetAvailability) {
+            is PluginPresetAvailability.Available -> {
+                presetBox.toolTipText = "Optional profiler preset from project plugin " +
+                    "'${availability.pluginName}'. Selecting one only prefills the fields below."
+                presetHint.text = "Optional prefill from project plugin '${availability.pluginName}'."
+                presetBox.addActionListener { applySelectedPreset() }
+            }
+            is PluginPresetAvailability.Unavailable -> {
+                presetHint.text = availability.hint
+                presetHint.toolTipText = availability.hint
+            }
+            PluginPresetAvailability.None -> Unit
+        }
     }
 
     val currentRequest: ProfilerSessionRequest
@@ -95,6 +117,11 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
                 )
             )
             .addVerticalGap(6)
+        if (presetIds.isNotEmpty()) {
+            builder.addLabeledComponent("Preset:", presetBox).addComponent(presetHint)
+        } else if (presetAvailability is PluginPresetAvailability.Unavailable) {
+            builder.addComponent(presetHint)
+        }
         return form.addFields(builder)
             .addLabeledComponent("Profiler:", toolBox)
             .addLabeledComponent("NCU set:", ncuSetBox)
@@ -121,6 +148,59 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
         form.save()
         super.doOKAction()
     }
+
+    private fun applySelectedPreset() {
+        val selected = presetBox.selectedItem as? String ?: return
+        val availability = presetAvailability as? PluginPresetAvailability.Available ?: return
+        if (selected == NONE_PRESET) {
+            presetHint.text = "Optional prefill from project plugin '${availability.pluginName}'."
+            presetHint.toolTipText = null
+            setPluginTooltips(null)
+            return
+        }
+        val root = projectRoot().toPath()
+        when (val result = PluginPresetSupport.resolvePrefill(availability.catalog, selected, root)) {
+            is PluginPresetPrefillResult.Failed -> {
+                presetHint.text = "Preset '$selected' could not be applied: ${result.message}"
+                presetHint.toolTipText = presetHint.text
+            }
+            is PluginPresetPrefillResult.Ok -> applyPrefill(result, availability.pluginName)
+        }
+    }
+
+    private fun applyPrefill(result: PluginPresetPrefillResult.Ok, pluginName: String) {
+        toolBox.selectedItem = result.tool
+        form.executableField.text = result.executable
+        form.argumentsField.text = result.arguments
+        form.workingDirectoryField.text = result.workingDirectory
+        result.ncuSet?.takeIf { it in NcuSets.supported }?.let { ncuSetBox.selectedItem = it }
+        result.nsysTrace?.let { traceField.text = it }
+        syncToolFields()
+        val marker = "Plugin-provided from '$pluginName' preset '${result.presetId}'. " +
+            "You can edit these fields; nothing runs until you press OK."
+        val notes = buildList {
+            if (!result.programExists) add("Program not found at ${result.executable}.")
+            result.ncuSet?.takeIf { it !in NcuSets.supported }?.let {
+                add("Unsupported Ncu set '$it' was not applied.")
+            }
+        }.joinToString(" ")
+        presetHint.text = listOf(marker, notes).filter(String::isNotEmpty).joinToString(" ")
+        presetHint.toolTipText = presetHint.text
+        setPluginTooltips(marker)
+    }
+
+    private fun setPluginTooltips(marker: String?) {
+        form.executableField.toolTipText = marker
+        form.argumentsField.toolTipText = marker
+        form.workingDirectoryField.toolTipText = marker
+        toolBox.toolTipText = marker
+        ncuSetBox.toolTipText = marker
+        traceField.toolTipText = marker ?: traceTooltipText()
+    }
+
+    private fun traceTooltipText(): String =
+        "Comma-separated NSYS trace domains: " +
+            NsysTrace.supported.sorted().joinToString() + " (default: cuda)"
 
     private fun syncToolFields() {
         val tool = currentTool()
@@ -163,5 +243,6 @@ class ProfilerSessionDialog(private val project: Project) : DialogWrapper(projec
 
     private companion object {
         const val MEMORY_PREFIX = "gpudev.profileInIde"
+        const val NONE_PRESET = "<none>"
     }
 }

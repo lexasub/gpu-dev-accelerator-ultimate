@@ -6,6 +6,13 @@ import com.gpudev.languages.cuda.ptx.AssemblyNavigation
 import com.gpudev.languages.cuda.ptx.AssemblyOutputKind
 import com.gpudev.languages.cuda.ptx.AssemblyShowFlow
 import com.gpudev.profiler.core.MappedProfilerMetric
+import com.gpudev.projectplugin.kernels.KernelCatalog
+import com.gpudev.projectplugin.kernels.KernelCatalogResult
+import com.gpudev.projectplugin.kernels.KernelSourceResolver
+import com.gpudev.projectplugin.kernels.KernelSourceResult
+import com.gpudev.projectplugin.load.PluginDirectory
+import com.gpudev.projectplugin.load.PluginStatus
+import com.gpudev.projectplugin.load.ProjectPluginService
 import com.gpudev.toolchain.GpuToolchain
 import com.gpudev.profiler.ui.ProfilerUiService
 import com.intellij.notification.NotificationGroupManager
@@ -139,6 +146,47 @@ internal object MappedAssemblyNavigator {
         if (app.isDispatchThread) open.run() else app.invokeLater(open)
         return true
     }
+
+    /**
+     * Navigates from a selected kernel name to its declared source via the attached project
+     * plugin's kernels payload, only when the mapped profiler source path is absent. Falls back to
+     * [openSourceAtLine] with the existing mapping when no plugin applies or resolution fails.
+     */
+    fun openKernelSource(
+        project: Project,
+        kernelName: String?,
+        sourcePath: String? = null,
+        sourceLine: Int? = null
+    ): Boolean {
+        if (sourcePath != null) return openSourceAtLine(project, sourcePath, sourceLine)
+        val resolved = resolvePluginKernelSource(project, kernelName)
+        if (resolved != null) return openSourceAtLine(project, resolved, sourceLine ?: 1)
+        return openSourceAtLine(project, null, sourceLine)
+    }
+
+    private fun resolvePluginKernelSource(project: Project, kernelName: String?): String? {
+        val name = kernelName?.takeIf { it.isNotBlank() } ?: return null
+        val root = project.basePath?.let { runCatching { Path.of(it) }.getOrNull() }
+            ?.toAbsolutePath()?.normalize() ?: return null
+        val status = runCatching { ProjectPluginService.getInstance(project).status() }.getOrNull()
+            ?.takeIf { it.loaded } ?: return null
+        val kernels = status.manifest?.kernels?.takeIf { it.isNotBlank() } ?: return null
+        return resolvePluginCatalogSource(status, kernels, name, root)
+    }
+
+    private fun resolvePluginCatalogSource(
+        status: PluginStatus,
+        kernels: String,
+        name: String,
+        root: Path
+    ): String? = runCatching {
+        val payload = PluginDirectory(status.dir).readText(kernels) ?: return@runCatching null
+        val catalog = (KernelCatalog.parse(payload) as? KernelCatalogResult.Ok)?.catalog
+            ?: return@runCatching null
+        val ok = KernelSourceResolver.resolve(catalog, name, root) as? KernelSourceResult.Ok
+            ?: return@runCatching null
+        ok.absoluteSource?.takeIf { ok.exists }?.toString()
+    }.getOrNull()
 
     private fun preferredTarget(
         preferred: AssemblyOutputKind?,

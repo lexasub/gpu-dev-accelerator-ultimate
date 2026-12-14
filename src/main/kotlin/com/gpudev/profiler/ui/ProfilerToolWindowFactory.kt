@@ -15,11 +15,15 @@ import com.gpudev.profiler.actions.importNcuReport
 import com.gpudev.profiler.actions.importNsysReport
 import com.gpudev.profiler.actions.reopenRecentReport
 import com.gpudev.profiler.model.ProfilerReportHistoryEntry
+import com.gpudev.profiler.model.NsysEvent
+import com.gpudev.profiler.core.HotLineEntry
+import com.gpudev.profiler.core.MappedProfilerMetric
 import java.awt.BorderLayout
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JTabbedPane
 import com.gpudev.profiler.nav.MappedAssemblyNavigator
+import com.gpudev.profiler.model.NsysEventKind
 import com.gpudev.profiler.session.ProfileInIdeAction
 import com.gpudev.transport.ui.TransportTab
 import java.awt.FlowLayout
@@ -32,16 +36,10 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
         val recentReports = { history.entries() }
         val openRecent: (ProfilerReportHistoryEntry) -> Unit = { entry -> reopenRecentReport(project, entry) }
         val ncu = NcuReportPanel(
-            onMetricSelected = { metric -> service.showMappedMetric(metric) },
+            onMetricSelected = { metric -> selectMetric(project, service, metric) },
             onImport = { importNcuReport(project) },
             onCompare = { compareNcuReport(project) },
-            onHotLineSelected = { entry ->
-                MappedAssemblyNavigator.openSourceAtLine(
-                    project,
-                    service.currentMappedNcuSourcePath(),
-                    entry.sourceLine
-                )
-            },
+            onHotLineSelected = { entry -> selectHotLine(project, service, entry) },
             recentReports = recentReports,
             onRecentSelected = openRecent,
             onExportComparison = { result -> exportNcuComparison(project, result) }
@@ -50,7 +48,7 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
             showComparison(service.currentNcuComparison())
         }
         val nsys = NsysTimelinePanel(
-            onKernelSelected = { event -> service.showKernelEvent(event) },
+            onKernelSelected = { event -> selectKernel(project, service, event) },
             onImport = { importNsysReport(project) },
             recentReports = recentReports,
             onRecentSelected = openRecent
@@ -81,6 +79,37 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
             add(tabs, BorderLayout.CENTER)
         }
         toolWindow.contentManager.addContent(ContentFactory.getInstance().createContent(root, "Profiler", false))
+    }
+
+    private fun selectMetric(project: Project, service: ProfilerUiService, metric: MappedProfilerMetric) {
+        service.showMappedMetric(metric)
+        if (service.currentMappedNcuSourcePath() == null) {
+            MappedAssemblyNavigator.openKernelSource(
+                project,
+                metric.metric.kernelName,
+                sourceLine = metric.sourceLine
+            )
+        }
+    }
+
+    private fun selectHotLine(project: Project, service: ProfilerUiService, entry: HotLineEntry) {
+        val mappedPath = service.currentMappedNcuSourcePath()
+        if (mappedPath != null) {
+            MappedAssemblyNavigator.openSourceAtLine(project, mappedPath, entry.sourceLine)
+        } else {
+            MappedAssemblyNavigator.openKernelSource(
+                project,
+                entry.kernels.firstOrNull(),
+                sourceLine = entry.sourceLine
+            )
+        }
+    }
+
+    private fun selectKernel(project: Project, service: ProfilerUiService, event: NsysEvent) {
+        service.showKernelEvent(event)
+        if (event.kind == NsysEventKind.KERNEL) {
+            MappedAssemblyNavigator.openKernelSource(project, event.name)
+        }
     }
 
     private fun createToolbar(project: Project): JPanel = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {

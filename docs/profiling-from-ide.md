@@ -217,6 +217,26 @@ Remote path handling details:
 - Import requires the report to be readable locally inside the project root, which holds after a
   successful download or through the shared mount.
 
+## Project plugins, presets and kernels
+
+The **KV Transport** tab in the same **GPU Profiler** tool window attaches a project plugin with
+**Attach plugin…**, re-reads it with **Reload**, and clears it with **Detach**. The tab also shows
+the plugin's transport report and can derive GPU busy/idle bubbles from the currently imported NSYS
+report, so transport context sits next to the profiling reports. The plugin is attached only through
+the per-project setting edited in that tab; no pointer file is read. See
+[project-plugins-quickstart.md](project-plugins-quickstart.md) for the plugin directory layout.
+
+- **Profiler presets** (`presets.json`, `presets` capability): when the attached plugin declares a
+  profiler preset, **Profile from the IDE** can opt in to prefilling the tool, executable, arguments
+  and NCU/NSYS options from it. A preset never runs on its own and never bypasses that dialog; an
+  explicit user value still wins over the preset.
+- **Kernel mapping** (`kernels.json`, `kernels` capability): kernel→source navigation falls back to
+  the plugin's declared mapping when the report has no mapped source path and the plugin declares
+  `kernels`. A matching literal source that exists opens; glob or missing sources are not guessed.
+- Plugin files are not watched for changes: press **Reload** in the **KV Transport** tab after
+  editing them. Presets and kernel mappings are local metadata and add no remote execution path;
+  remote profiling still follows the profiles and limits in [Remote hosts](#remote-hosts).
+
 ## Not included
 
 - No live streaming for remote runs: CLion SSH and plugin SSH output is captured and printed when
