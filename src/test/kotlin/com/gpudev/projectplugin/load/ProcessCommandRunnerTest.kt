@@ -137,6 +137,89 @@ class ProcessCommandRunnerTest {
     }
 
     @Test
+    fun `timeout keeps partial stdout and stderr emitted before kill`() {
+        val elapsedMs = measureTimeMillis {
+            val result = runner.run(
+                CommandRequest(
+                    argv = listOf(
+                        "python3", "-u", "-c",
+                        "import sys, time; " +
+                            "sys.stdout.write('partial-out\\n'); sys.stdout.flush(); " +
+                            "sys.stderr.write('partial-err\\n'); sys.stderr.flush(); " +
+                            "time.sleep(30)"
+                    ),
+                    workdir = temp,
+                    timeoutMs = 1_000
+                )
+            )
+
+            assertEquals(124, result.exitCode)
+            assertEquals("partial-out\n", result.stdout)
+            assertTrue(result.stderr.contains("partial-err\n"))
+            assertTrue(result.stderr.contains("timed out", ignoreCase = true))
+        }
+
+        assertTrue(elapsedMs < 10_000, "timeout should kill the process promptly, took ${elapsedMs}ms")
+    }
+
+    @Test
+    fun `command ignoring SIGTERM is eventually force-killed`() {
+        val elapsedMs = measureTimeMillis {
+            val result = runner.run(
+                CommandRequest(
+                    argv = listOf(
+                        "python3", "-u", "-c",
+                        "import signal, sys, time; " +
+                            "signal.signal(signal.SIGTERM, signal.SIG_IGN); " +
+                            "sys.stdout.write('ready\\n'); sys.stdout.flush(); " +
+                            "time.sleep(30)"
+                    ),
+                    workdir = temp,
+                    timeoutMs = 500
+                )
+            )
+
+            assertEquals(124, result.exitCode)
+            assertEquals("ready\n", result.stdout)
+            assertTrue(result.stderr.contains("timed out", ignoreCase = true))
+        }
+
+        assertTrue(elapsedMs < 10_000, "SIGTERM-ignoring process should be force-killed, took ${elapsedMs}ms")
+    }
+
+    @Test
+    fun `large stdout and stderr are capped independently and marked truncated`() {
+        val cap = 1024 * 1024
+        val total = cap + 64
+        val elapsedMs = measureTimeMillis {
+            val result = runner.run(
+                CommandRequest(
+                    argv = listOf(
+                        "python3", "-u", "-c",
+                        "import sys; " +
+                            "sys.stdout.write('o' * $total); sys.stdout.flush(); " +
+                            "sys.stderr.write('e' * $total); sys.stderr.flush()"
+                    ),
+                    workdir = temp,
+                    timeoutMs = 8_000
+                )
+            )
+
+            assertEquals(0, result.exitCode)
+            assertTrue(result.stdout.endsWith("\n[output truncated]"))
+            assertTrue(result.stderr.endsWith("\n[output truncated]"))
+            val outPayload = result.stdout.removeSuffix("\n[output truncated]")
+            val errPayload = result.stderr.removeSuffix("\n[output truncated]")
+            assertEquals(cap, outPayload.length)
+            assertEquals(cap, errPayload.length)
+            assertTrue(outPayload.all { it == 'o' })
+            assertTrue(errPayload.all { it == 'e' })
+        }
+
+        assertTrue(elapsedMs < 10_000, "large output capture should finish promptly, took ${elapsedMs}ms")
+    }
+
+    @Test
     fun `stdin is closed so a child reading it does not block`() {
         val elapsedMs = measureTimeMillis {
             val result = runner.run(

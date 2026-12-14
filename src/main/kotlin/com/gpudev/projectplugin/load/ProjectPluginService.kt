@@ -24,30 +24,41 @@ class ProjectPluginLoader(
     private val registry: PluginRegistry = PluginRegistry()
 ) {
 
-    fun status(pluginDir: String?): PluginStatus? = key(pluginDir)?.let { registry.status(it) }
+    private val lock = Any()
 
-    fun pluginDir(pluginDir: String?): Path? = key(pluginDir)?.let { key -> runCatching { Path.of(key) }.getOrNull() }
+    internal fun <T> locked(block: () -> T): T = synchronized(lock) { block() }
+
+    fun status(pluginDir: String?): PluginStatus? =
+        locked { key(pluginDir)?.let { registry.status(it) } }
+
+    fun pluginDir(pluginDir: String?): Path? =
+        locked { key(pluginDir)?.let { key -> runCatching { Path.of(key) }.getOrNull() } }
 
     fun attach(state: ProjectPluginSettings.State, dir: Path): PluginStatus {
         val normalized = normalize(dir)
-        val status = load(normalized)
-        registry.clear()
-        registry.attach(normalized.toString(), status)
-        state.pluginDir = normalized.toString()
-        return status
+        return locked {
+            val status = load(normalized)
+            val newKey = normalized.toString()
+            val previousKey = key(state.pluginDir)?.takeIf { it != newKey }
+            registry.attach(newKey, status)
+            if (previousKey != null) registry.detach(previousKey)
+            state.pluginDir = newKey
+            status
+        }
     }
 
     fun detach(state: ProjectPluginSettings.State) {
-        registry.clear()
-        state.pluginDir = null
+        locked {
+            key(state.pluginDir)?.let { registry.detach(it) }
+            state.pluginDir = null
+        }
     }
 
-    fun reload(state: ProjectPluginSettings.State): PluginStatus? {
-        val dir = pluginDir(state.pluginDir) ?: return null
+    fun reload(state: ProjectPluginSettings.State): PluginStatus? = locked {
+        val dir = pluginDir(state.pluginDir) ?: return@locked null
         val status = load(dir)
-        registry.clear()
         registry.attach(dir.toString(), status)
-        return status
+        status
     }
 
     internal fun load(dir: Path): PluginStatus {
@@ -83,17 +94,17 @@ class ProjectPluginService(private val project: Project) {
 
     private val loader = ProjectPluginLoader()
 
-    fun status(): PluginStatus? = loader.status(settings().pluginDir)
+    fun status(): PluginStatus? = loader.locked { loader.status(settings().pluginDir) }
 
-    fun pluginDir(): Path? = loader.pluginDir(settings().pluginDir)
+    fun pluginDir(): Path? = loader.locked { loader.pluginDir(settings().pluginDir) }
 
-    fun attach(dir: Path): PluginStatus = loader.attach(settings(), dir)
+    fun attach(dir: Path): PluginStatus = loader.locked { loader.attach(settings(), dir) }
 
     fun detach() {
-        loader.detach(settings())
+        loader.locked { loader.detach(settings()) }
     }
 
-    fun reload(): PluginStatus? = loader.reload(settings())
+    fun reload(): PluginStatus? = loader.locked { loader.reload(settings()) }
 
     fun logFile(): Path? = runCatching {
         settings().logFile?.takeIf { it.isNotBlank() }?.let(Path::of)

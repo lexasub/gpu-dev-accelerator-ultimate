@@ -293,6 +293,32 @@ class ManifestParserTest {
     }
 
     @Test
+    fun `accepts a name of exactly 80 characters`() {
+        val name = "a".repeat(80)
+        val manifest = manifestOf(
+            parser.parse(
+                """{"id": "gpu-demo", "name": "$name", "apiVersion": 1, "provides": [], """ +
+                    """"commands": {"run":{"argv":["x"],"timeoutMs":1000}}}"""
+            )
+        )
+
+        assertEquals(name, manifest.name)
+    }
+
+    @Test
+    fun `rejects a name longer than 80 characters`() {
+        val name = "a".repeat(81)
+        val issues = issuesOf(
+            parser.parse(
+                """{"id": "gpu-demo", "name": "$name", "apiVersion": 1, "provides": [], """ +
+                    """"commands": {"run":{"argv":["x"],"timeoutMs":1000}}}"""
+            )
+        )
+
+        assertHasIssue(issues, "plugin.json:name", "name must be 1..80 characters")
+    }
+
+    @Test
     fun `rejects an id that breaks the pattern`() {
         val issues = issuesOf(
             parser.parse(
@@ -327,6 +353,16 @@ class ManifestParserTest {
     @Test
     fun `rejects invalid JSON`() {
         val issues = issuesOf(parser.parse("""{"id": "gpu-demo", "name": """))
+
+        assertEquals("plugin.json", issues.single().path)
+        assertEquals("not valid JSON", issues.single().message)
+    }
+
+    @Test
+    fun `rejects deeply nested JSON without throwing`() {
+        val nested = "[".repeat(50_000) + "]".repeat(50_000)
+
+        val issues = issuesOf(parser.parse(nested))
 
         assertEquals("plugin.json", issues.single().path)
         assertEquals("not valid JSON", issues.single().message)

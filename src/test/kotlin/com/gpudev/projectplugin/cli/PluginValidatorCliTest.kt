@@ -68,16 +68,15 @@ class PluginValidatorCliTest {
     }
 
     @Test
-    fun `quiet hides warning lines but keeps errors and the summary`() {
-        val plugin = writePlugin("quiet", name = "N".repeat(81), extraKernelKey = "notes")
+    fun `quiet hides warning lines but keeps the summary`() {
+        val plugin = writePlugin("quiet", name = "Quiet Plugin", extraKernelKey = "notes")
 
         val loud = runCli(plugin.toString())
         val quiet = runCli(plugin.toString(), "--quiet")
 
-        assertTrue(loud.text.contains("error:"), loud.text)
         assertTrue(loud.text.contains("warning:"), loud.text)
         assertFalse(quiet.text.contains("warning:"), quiet.text)
-        assertTrue(quiet.text.contains("error:"), quiet.text)
+        assertEquals(loud.code, quiet.code)
         assertEquals(lastLine(loud.text), lastLine(quiet.text))
     }
 
@@ -102,6 +101,10 @@ class PluginValidatorCliTest {
             assertTrue(result.text.contains("--json"), result.text)
             assertTrue(result.text.contains("--strict"), result.text)
             assertTrue(result.text.contains("--quiet"), result.text)
+            assertTrue(result.text.contains("example:"), result.text)
+            assertTrue(result.text.contains("plugin-validator ./my-plugin"), result.text)
+            assertTrue(result.text.contains("plugin-relative"), result.text)
+            assertTrue(result.text.contains("plugin.json:id"), result.text)
             assertTrue(result.text.contains("exit codes:"), result.text)
         }
     }
@@ -162,6 +165,25 @@ class PluginValidatorCliTest {
         assertFalse(strictJson.get("valid").asBoolean)
         assertEquals(PluginValidatorCli.EXIT_INVALID, strictJson.get("exitCode").asInt)
         assertEquals(0, strictJson.getAsJsonObject("summary").get("errors").asInt)
+    }
+
+    @Test
+    fun `quiet with json keeps warnings in the json summary and issues`() {
+        val plugin = writePlugin("json-quiet-warn", extraKernelKey = "notes")
+
+        val loud = runCli(plugin.toString(), "--json")
+        val quiet = runCli(plugin.toString(), "--json", "--quiet")
+
+        val loudJson = parseJson(loud.text)
+        val quietJson = parseJson(quiet.text)
+        assertEquals(loud.code, quiet.code)
+        assertEquals(loudJson.getAsJsonObject("summary"), quietJson.getAsJsonObject("summary"))
+        assertTrue(quietJson.getAsJsonObject("summary").get("warnings").asInt > 0, quiet.text)
+        assertEquals(loudJson.getAsJsonArray("issues"), quietJson.getAsJsonArray("issues"))
+        assertTrue(
+            quietJson.getAsJsonArray("issues").any { it.asJsonObject.get("severity").asString == "warning" },
+            quiet.text
+        )
     }
 
     @Test

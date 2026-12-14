@@ -78,7 +78,7 @@ class ManifestParser {
         val reader = FieldReader(issues)
 
         val id = readId(root, reader)
-        val name = reader.string(root, "name", "$ROOT:name", StringFlags.REQUIRED_NON_BLANK)
+        val name = readName(root, reader)
         val apiVersion = readApiVersion(root, reader)
         val requiresGpuDev = reader.string(root, "requiresGpuDev", "$ROOT:requiresGpuDev")
         val provides = readProvides(root, reader)
@@ -114,6 +114,16 @@ class ManifestParser {
         val raw = reader.string(root, "id", path, StringFlags.REQUIRED_NON_BLANK) ?: return null
         if (!PluginId.isValid(raw)) {
             reader.error(path, "id must match [a-z0-9][a-z0-9-]{1,31}")
+            return null
+        }
+        return raw
+    }
+
+    private fun readName(root: JsonObject, reader: FieldReader): String? {
+        val path = "$ROOT:name"
+        val raw = reader.string(root, "name", path, StringFlags.REQUIRED_NON_BLANK) ?: return null
+        if (raw.length !in 1..MAX_NAME_LENGTH) {
+            reader.error(path, "name must be 1..$MAX_NAME_LENGTH characters")
             return null
         }
         return raw
@@ -277,6 +287,7 @@ class ManifestParser {
         const val DEFAULT_WORKDIR = "."
         const val COMMANDS_CAPABILITY = "commands"
         const val MAX_MANIFEST_BYTES: Long = 2L * 1024L * 1024L
+        const val MAX_NAME_LENGTH = 80
         val COMMAND_KEYS: Set<String> = setOf("argv", "workdir", "timeoutMs", "outputs")
     }
 }

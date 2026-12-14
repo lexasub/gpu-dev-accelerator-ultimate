@@ -17,6 +17,7 @@ import com.gpudev.projectplugin.manifest.PluginId
 import com.gpudev.projectplugin.manifest.PluginManifest
 import com.gpudev.projectplugin.model.Severity
 import com.gpudev.projectplugin.model.ValidationIssue
+import com.gpudev.projectplugin.presets.PresetCatalog
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.LinkOption
@@ -294,45 +295,60 @@ class PluginValidator {
     ) {
         val payload = loadPayload(directory, relative, issues) ?: return
         warnUnknownKeys(payload, PRESET_KEYS, relative, issues)
+        val runIds = mutableSetOf<String>()
         for (group in PRESET_GROUPS) {
-            validatePresetGroup(payload, group, relative, issues)
+            val ids = validatePresetGroup(payload, group, relative, issues)
+            if (group == RUNS) {
+                runIds += ids
+            }
         }
+        validateProfilerTargets(payload, runIds, relative, issues)
     }
 
-    /** Checks one preset group (`runs` or `profilers`): required fields, unique ids and the tool name. */
+    /**
+     * Checks one preset group (`runs` or `profilers`): required fields, unique ids, the tool name
+     * and group-specific optional fields. Returns the declared ids.
+     */
     private fun validatePresetGroup(
         payload: JsonObject,
         group: String,
         relative: String,
         issues: MutableList<ValidationIssue>
-    ) {
+    ): Set<String> {
         val array = payload.get(group)?.takeIf { it.isJsonArray }?.asJsonArray
         if (array == null) {
             issues += error("$relative:$group", "must be an array of preset objects")
-            return
+            return emptySet()
         }
         val ids = mutableSetOf<String>()
         for ((index, element) in array.withIndex()) {
             val preset = element.takeIf { it.isJsonObject }?.asJsonObject
+            val path = "$relative:$group[$index]"
             if (preset == null) {
-                issues += error("$relative:$group[$index]", "must be an object")
+                issues += error(path, "must be an object")
                 continue
             }
             val id = jsonString(preset.get("id"))
             if (id.isNullOrBlank()) {
-                issues += error("$relative:$group[$index].id", "must be a non-blank string")
+                issues += error("$path.id", "must be a non-blank string")
             } else if (!ids.add(id)) {
-                issues += error("$relative:$group[$index].id", "duplicate preset id '$id'")
+                issues += error("$path.id", "duplicate preset id '$id'")
             }
             val required = if (group == RUNS) "program" else "target"
             if (jsonString(preset.get(required)).isNullOrBlank()) {
-                issues += error("$relative:$group[$index].$required", "must be a non-blank string")
+                issues += error("$path.$required", "must be a non-blank string")
             }
             val tool = jsonString(preset.get("tool"))
             if (group == PROFILERS && (tool == null || tool !in PROFILER_TOOLS)) {
-                issues += error("$relative:$group[$index].tool", "tool must be 'ncu' or 'nsys'")
+                issues += error("$path.tool", "tool must be 'ncu' or 'nsys'")
+            }
+            if (group == RUNS) {
+                validateRunPresetFields(preset, path, issues)
+            } else {
+                validateProfilerPresetFields(preset, path, issues)
             }
         }
+        return ids
     }
 
     private fun validateTransport(
@@ -416,6 +432,66 @@ private fun jsonString(element: JsonElement?): String? =
 
 private fun error(path: String, message: String): ValidationIssue =
     ValidationIssue(Severity.ERROR, path, message)
+
+private fun validateRunPresetFields(
+    preset: JsonObject,
+    path: String,
+    issues: MutableList<ValidationIssue>
+) {
+    if (preset.has("args")) validatePresetArgs(preset, path, issues)
+    if (preset.has("cwd") && jsonString(preset.get("cwd")).isNullOrBlank()) {
+        issues += error("$path.cwd", "cwd must be a non-blank string")
+    }
+}
+
+
+private fun validatePresetArgs(
+    preset: JsonObject,
+    path: String,
+    issues: MutableList<ValidationIssue>
+) {
+    val args = preset.get("args")?.takeIf { it.isJsonArray }?.asJsonArray
+    if (args == null) {
+        issues += error("$path.args", "args must be an array of strings")
+        return
+    }
+    for ((index, element) in args.withIndex()) {
+        if (jsonString(element).isNullOrBlank()) {
+            issues += error("$path.args[$index]", "args[$index] must be a non-blank string")
+        }
+    }
+}
+
+private fun validateProfilerPresetFields(
+    preset: JsonObject,
+    path: String,
+    issues: MutableList<ValidationIssue>
+) {
+    for (key in PresetCatalog.PROFILER_OPTION_KEYS) {
+        if (preset.has(key) && jsonString(preset.get(key)).isNullOrBlank()) {
+            issues += error("$path.$key", "$key must be a non-blank string")
+        }
+    }
+}
+
+private fun validateProfilerTargets(
+    payload: JsonObject,
+    runIds: Set<String>,
+    relative: String,
+    issues: MutableList<ValidationIssue>
+) {
+    val profilers = payload.get("profilers")?.takeIf { it.isJsonArray }?.asJsonArray ?: return
+    for ((index, element) in profilers.withIndex()) {
+        val profiler = element.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+        val target = jsonString(profiler.get("target"))
+        if (!target.isNullOrBlank() && target !in runIds) {
+            issues += error(
+                "$relative:profilers[$index].target",
+                "target '$target' references an unknown run id"
+            )
+        }
+    }
+}
 
 private fun validateWorkdir(
     directory: PluginDirectory,

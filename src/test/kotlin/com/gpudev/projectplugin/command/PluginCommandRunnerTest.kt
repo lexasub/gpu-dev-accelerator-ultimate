@@ -178,6 +178,23 @@ class PluginCommandRunnerTest {
     }
 
     @Test
+    fun `a non-zero exit keeps the flattened tail of long stderr`(@TempDir work: Path) {
+        val pluginDir = Files.createDirectories(work.resolve("plugin"))
+        val stderr = "early details\n" + "x".repeat(250) + "\nfinal reason: missing kernel\n"
+        val recorder = RecordingRunner { CommandResult(3, "", stderr) }
+
+        val result = PluginCommandRunner(recorder) { work.resolve("tmp") }
+            .run(pluginDir, "fail", command(), work.resolve("project"))
+
+        val failed = assertInstanceOf(PluginCommandRunResult.Failed::class.java, result)
+        assertTrue(failed.message.contains("exit 3"))
+        assertTrue(failed.message.contains("..."))
+        assertTrue(failed.message.contains("final reason: missing kernel"))
+        assertTrue(!failed.message.contains("early details"))
+        assertEquals(stderr, failed.stderr)
+    }
+
+    @Test
     fun `a runner exception becomes a failure`(@TempDir work: Path) {
         val pluginDir = Files.createDirectories(work.resolve("plugin"))
         val recorder = RecordingRunner { throw IllegalStateException("broken") }

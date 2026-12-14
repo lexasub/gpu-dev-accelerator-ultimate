@@ -206,6 +206,39 @@ class PluginValidatorTest {
     }
 
     @Test
+    fun `presets payload schema rejects a profiler target that is not a declared run`(@TempDir dir: Path) {
+        writePlugin(dir)
+        write(dir, "data/presets.json", PRESETS_WITH_UNKNOWN_TARGET)
+        val report = validator.validate(dir)
+        assertError(report, "data/presets.json:profilers[0].target", "unknown run id", "missing")
+    }
+
+    @Test
+    fun `presets payload schema rejects a non-array args field and non-string args`(@TempDir dir: Path) {
+        writePlugin(dir)
+        write(dir, "data/presets.json", PRESETS_WITH_BAD_ARGS)
+        val report = validator.validate(dir)
+        assertError(report, "data/presets.json:runs[0].args", "array of strings")
+        assertError(report, "data/presets.json:runs[1].args[0]", "non-blank string")
+    }
+
+    @Test
+    fun `presets payload schema rejects a blank ncuSet`(@TempDir dir: Path) {
+        writePlugin(dir)
+        write(dir, "data/presets.json", PRESETS_WITH_BLANK_NCU_SET)
+        val report = validator.validate(dir)
+        assertError(report, "data/presets.json:profilers[0].ncuSet", "non-blank string")
+    }
+
+    @Test
+    fun `presets payload schema accepts all valid optional fields`(@TempDir dir: Path) {
+        writePlugin(dir)
+        write(dir, "data/presets.json", VALID_PRESETS_WITH_OPTIONS)
+        val report = validator.validate(dir)
+        assertTrue(report.issues.isEmpty(), render(report))
+    }
+
+    @Test
     fun `transport payload schema rejects a blank host a non-string budget value and a bad cidr`(
         @TempDir dir: Path
     ) {
@@ -407,6 +440,50 @@ class PluginValidatorTest {
                 {"id": "once", "program": "   "}
               ],
               "profilers": [{"id": "vtune-once", "tool": "vtune", "target": "once"}]
+            }
+        """
+
+        const val PRESETS_WITH_UNKNOWN_TARGET = """
+            {
+              "runs": [{"id": "once", "program": "build/bin/runner"}],
+              "profilers": [{"id": "ncu-missing", "tool": "ncu", "target": "missing"}]
+            }
+        """
+
+        const val PRESETS_WITH_BAD_ARGS = """
+            {
+              "runs": [
+                {"id": "once", "program": "build/bin/runner", "args": "--once"},
+                {"id": "twice", "program": "build/bin/runner", "args": [42]}
+              ],
+              "profilers": [{"id": "ncu-once", "tool": "ncu", "target": "once"}]
+            }
+        """
+
+        const val PRESETS_WITH_BLANK_NCU_SET = """
+            {
+              "runs": [{"id": "once", "program": "build/bin/runner"}],
+              "profilers": [
+                {"id": "ncu-once", "tool": "ncu", "target": "once", "ncuSet": "   "}
+              ]
+            }
+        """
+
+        const val VALID_PRESETS_WITH_OPTIONS = """
+            {
+              "runs": [{
+                "id": "once",
+                "program": "build/bin/runner",
+                "args": ["--once", "--seed=7"],
+                "cwd": "build"
+              }],
+              "profilers": [{
+                "id": "ncu-once",
+                "tool": "ncu",
+                "target": "once",
+                "ncuSet": "basic",
+                "nsysTrace": "cuda"
+              }]
             }
         """
 

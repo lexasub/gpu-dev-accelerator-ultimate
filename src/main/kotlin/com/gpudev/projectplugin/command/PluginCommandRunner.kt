@@ -142,7 +142,7 @@ class PluginCommandRunner(
     private fun summary(text: String): String {
         val flat = text.trim().replace(WHITESPACE, " ")
         if (flat.isEmpty()) return "<empty>"
-        return if (flat.length > SUMMARY_LIMIT) flat.take(SUMMARY_LIMIT) + "..." else flat
+        return if (flat.length > SUMMARY_LIMIT) "..." + flat.takeLast(SUMMARY_LIMIT) else flat
     }
 
     companion object {

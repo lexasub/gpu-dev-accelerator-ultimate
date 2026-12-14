@@ -55,9 +55,14 @@ object PluginValidatorCli {
 
         options:
           -h, --help   print this help and exit
-          --quiet      hide warnings; print errors and the summary
-          --json       print one machine-readable JSON report
+          --quiet      hide warning lines in text output; print errors and the summary
+          --json       print one machine-readable JSON report (warnings stay in its summary)
           --strict     exit with code 1 when warnings are found
+
+        example:
+          plugin-validator ./my-plugin --strict
+
+        Issue paths are plugin-relative (for example "plugin.json:id").
 
         exit codes:
           0  plugin is valid
