@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2026.9.3] - 2026-12-23
+
 ### Added
 - **Project plugins**: attach a local project-plugin directory (`plugin.json` plus optional kernels, presets and transport payloads and declared commands) to one project from **GPU Profiler → KV Transport → Attach plugin…**. Includes strict manifest/payload validation with warnings for unknown top-level payload keys, a `plugin-validator` CLI for CI, manual Reload/Detach without a restart, and a shipped skeleton template (`src/main/resources/project-plugin-template/`). See [docs/project-plugins.md](docs/project-plugins.md) and the [quickstart](docs/project-plugins-quickstart.md).
 - **KV Transport tab**: inspect a plugin's `transport-report` JSON in the **GPU Profiler** tool window with budget bars, per-request rows, counters, warnings and NSYS GPU busy/idle bubbles. Supports choosing the log passed to `{log}`, manual JSON loading, and file-based report output via `{out}` (stdout/stderr remain diagnostics).
