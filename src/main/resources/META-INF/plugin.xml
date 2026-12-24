@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>com.jakubjirak.gpudev.ultimate</id>
     <name>GPU Dev Accelerator Ultimate</name>
-    <vendor email="support@jakubjirak.com" url="https://github.com/JirakJ/gpu-dev-accelerator-ultimate">Jakub Jirak</vendor>
+    <vendor url="https://github.com/lexasub/gpu-dev-accelerator-ultimate">lexasub</vendor>
 
     <description><![CDATA[<h2>GPU Dev Accelerator Ultimate — CUDA, Vulkan, Metal, and OpenCL Development</h2>
 
