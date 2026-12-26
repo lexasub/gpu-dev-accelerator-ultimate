@@ -208,10 +208,43 @@ class TransportPanelTest {
     @Test
     fun `table columns match the row helper one to one`() {
         assertEquals(
-            listOf("Request", "KV bytes", "Chunks", "Retx", "Import (ms)", "Credits", "Log line"),
+            listOf("Request", "KV bytes", "Segments", "Retx", "Transfer (ms)", "Credits", "Log line"),
             TransportTableColumns.names
         )
         assertEquals(TransportTableColumns.names.size, rowValues(request()).cells().size)
+    }
+
+    @Test
+    fun `header meta line shows a transport kind only when the report carries one`() {
+        assertEquals(
+            "timestamps: ISO 8601 · requests: 1 · warnings: 0",
+            headerMetaLine(TimestampMode.ISO, requestCount = 1, warningCount = 0, slices = emptyList())
+        )
+        assertEquals(
+            "transport: ram->vram · timestamps: ISO 8601 · requests: 1 · warnings: 0",
+            headerMetaLine(
+                TimestampMode.ISO,
+                requestCount = 1,
+                warningCount = 0,
+                slices = emptyList(),
+                transportKind = "ram->vram"
+            )
+        )
+    }
+
+    @Test
+    fun `reportView shows credits only when at least one request carries them`() {
+        fun reportOf(credits: Int?) = com.gpudev.transport.model.TransportReport(
+            schema = 1,
+            source = "log",
+            requests = listOf(request().copy(credits = credits)),
+            counters = com.gpudev.transport.model.TransportCounters(0, 0, 0, 1, emptyMap()),
+            phases = emptyList(),
+            evidence = com.gpudev.transport.model.TransportEvidence(TimestampMode.NONE, emptyMap()),
+            warnings = emptyList()
+        )
+        assertEquals(false, reportView(reportOf(credits = null)).showCredits)
+        assertEquals(true, reportView(reportOf(credits = 3)).showCredits)
     }
 
     @Test

@@ -388,11 +388,7 @@ class PluginValidator {
                 }
             }
         }
-        for (key in CIDR_KEYS) {
-            if (payload.has(key) && jsonString(payload.get(key)).isNullOrBlank()) {
-                issues += error("$relative:$key", "must be a non-blank string")
-            }
-        }
+        validateTransportMeta(payload, relative, issues)
     }
 
     /** Checks the `roles` array: every role must be an object with a non-blank `id` and `host`. */
@@ -433,8 +429,10 @@ class PluginValidator {
         val PRESET_GROUPS = listOf(RUNS, PROFILERS)
         val PRESET_KEYS = setOf("runs", "profilers")
         val PROFILER_TOOLS = setOf("ncu", "nsys")
-        val TRANSPORT_KEYS = setOf("roles", "budget", "dataPathCidr", "managementCidr")
-        val CIDR_KEYS = listOf("dataPathCidr", "managementCidr")
+        // dataPathCidr/managementCidr are legacy keys: accepted silently, ignored by the IDE.
+        val TRANSPORT_KEYS = setOf(
+            "roles", "budget", "transport", "dataPathCidr", "managementCidr"
+        )
     }
 }
 
@@ -444,6 +442,30 @@ private val COMMAND_NAME_PATTERN = Regex("[a-z0-9][a-z0-9-]{1,63}")
 /** A JSON string value, or `null` when the element is missing, null or a non-string primitive. */
 private fun jsonString(element: JsonElement?): String? =
     element?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+
+private val TRANSPORT_META_KEYS = setOf("kind", "source", "destination")
+
+/** Optional `transport` object describing what carries the KV blocks (`kind`/`source`/`destination`). */
+private fun validateTransportMeta(
+    payload: JsonObject,
+    relative: String,
+    issues: MutableList<ValidationIssue>
+) {
+    if (!payload.has("transport")) return
+    val meta = payload.get("transport")?.takeIf { it.isJsonObject }?.asJsonObject
+    if (meta == null) {
+        issues += error("$relative:transport", "must be an object with kind/source/destination strings")
+        return
+    }
+    for (key in meta.keySet() - TRANSPORT_META_KEYS) {
+        issues += ValidationIssue(Severity.WARNING, "$relative:transport:$key", "unknown key '$key'")
+    }
+    for (key in TRANSPORT_META_KEYS) {
+        if (meta.has(key) && jsonString(meta.get(key)).isNullOrBlank()) {
+            issues += error("$relative:transport.$key", "must be a non-blank string")
+        }
+    }
+}
 
 private fun error(path: String, message: String): ValidationIssue =
     ValidationIssue(Severity.ERROR, path, message)

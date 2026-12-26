@@ -34,6 +34,29 @@ def scan_bounded(log_path):
     return lines_scanned, bytes_read, truncated
 
 
+def load_transport_meta():
+    """Reads the optional `transport` block from ../data/transport.json, if present."""
+    path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "data",
+        "transport.json",
+    )
+    try:
+        with open(path, "r", encoding="utf-8-sig") as handle:
+            document = json.load(handle)
+    except (OSError, ValueError):
+        return None
+    meta = document.get("transport") if isinstance(document, dict) else None
+    if not isinstance(meta, dict):
+        return None
+    result = {}
+    for key in ("kind", "source", "destination"):
+        value = meta.get(key)
+        if isinstance(value, str) and value.strip():
+            result[key] = value.strip()
+    return result or None
+
+
 def parse_args(argv):
     log_path = None
     out_path = None
@@ -107,6 +130,10 @@ def main(argv):
         },
         "warnings": warnings,
     }
+
+    meta = load_transport_meta()
+    if meta:
+        report["transport"] = meta
 
     try:
         with open(out_path, "w", encoding="utf-8") as handle:

@@ -8,9 +8,12 @@ import com.gpudev.projectplugin.manifest.ManifestParseResult
 import com.gpudev.projectplugin.manifest.ManifestParser
 import com.gpudev.projectplugin.settings.ProjectPluginSettings
 import com.gpudev.projectplugin.validate.PluginValidator
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
 import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Pure load/attach logic for a project plugin.
@@ -93,18 +96,34 @@ class ProjectPluginLoader(
 class ProjectPluginService(private val project: Project) {
 
     private val loader = ProjectPluginLoader()
+    private val changeListeners = CopyOnWriteArrayList<() -> Unit>()
 
     fun status(): PluginStatus? = loader.locked { loader.status(settings().pluginDir) }
 
     fun pluginDir(): Path? = loader.locked { loader.pluginDir(settings().pluginDir) }
 
-    fun attach(dir: Path): PluginStatus = loader.locked { loader.attach(settings(), dir) }
+    /** Registers [listener] for completed plugin changes; called on the thread that changed it. */
+    fun addChangeListener(disposable: Disposable, listener: () -> Unit) {
+        changeListeners += listener
+        Disposer.register(disposable, Disposable { changeListeners.remove(listener) })
+    }
+
+    fun attach(dir: Path): PluginStatus {
+        val status = loader.locked { loader.attach(settings(), dir) }
+        notifyChanged()
+        return status
+    }
 
     fun detach() {
         loader.locked { loader.detach(settings()) }
+        notifyChanged()
     }
 
-    fun reload(): PluginStatus? = loader.locked { loader.reload(settings()) }
+    fun reload(): PluginStatus? {
+        val status = loader.locked { loader.reload(settings()) }
+        notifyChanged()
+        return status
+    }
 
     fun logFile(): Path? = runCatching {
         settings().logFile?.takeIf { it.isNotBlank() }?.let(Path::of)
@@ -115,6 +134,10 @@ class ProjectPluginService(private val project: Project) {
     }
 
     private fun settings(): ProjectPluginSettings.State = ProjectPluginSettings.getInstance(project).state
+
+    private fun notifyChanged() {
+        changeListeners.forEach { listener -> runCatching { listener() } }
+    }
 
     companion object {
         fun getInstance(project: Project): ProjectPluginService =

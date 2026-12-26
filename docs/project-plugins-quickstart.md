@@ -26,14 +26,15 @@ One project has at most one attached plugin path. Attaching a different director
 2. Open `plugin.json` and change `id` and `name`. The `id` must match `[a-z0-9][a-z0-9-]{1,31}` and
    be unique for the project. Leave `apiVersion` at the supported value; the template already does.
    `requiresGpuDev` is optional metadata and is currently not enforced at load time.
-3. Point the project at that directory from the GPU Profiler tool window: open the `KV Transport` tab
-   and use `Attach plugin…` to pick the folder that contains `plugin.json`. The path is stored per project.
-4. The status line should name the plugin and show whether it is valid. It reports the plugin id and
-   directory as valid (including any warning count) or invalid with the first error. If it says the
-   directory is not a plugin, `plugin.json` is missing, unreadable, or invalid.
-5. After editing the plugin on disk, click `Reload`. Delete or rename a payload, reload, and confirm the
-   status becomes invalid with a clear reason. Use `Detach` to clear the stored path and stop using
-   the plugin. There is no automatic file watcher; reload is always the explicit button.
+3. Point the project at that directory from the GPU Profiler tool window header: press
+   `Plugin ▾ → Attach plugin…` and pick the folder that contains `plugin.json`. The path is stored per project.
+4. The `KV Transport` status line should name the plugin and show whether it is valid. It reports the
+   plugin id and directory as valid (including any warning count) or invalid with the first error. If
+   it says the directory is not a plugin, `plugin.json` is missing, unreadable, or invalid.
+5. After editing the plugin on disk, press `Plugin ▾ → Reload`. Delete or rename a payload, reload,
+   and confirm the status becomes invalid with a clear reason. Use `Plugin ▾ → Detach` to clear the
+   stored path and stop using the plugin. There is no automatic file watcher; reload is always the
+   explicit action.
 
 ## Editing data
 
@@ -62,8 +63,6 @@ Unknown top-level payload keys are warnings, not errors—fix them anyway.
 - `roles` entries need `id` and `host` and may name the SSH profile used to reach them.
 - `budget` is a required object of patterns that extract named fields from matching lines. Unmatched
   lines are ignored, and a field missing from the log is reported as missing, not guessed.
-- `dataPathCidr` and `managementCidr` enforce one rule: a rate measured over the management subnet is
-  never presented as a transport result.
 
 ## Commands
 
@@ -92,13 +91,17 @@ A command is the only way a plugin runs code. It is a process, not a plugin hook
 
 In `GPU Profiler → KV Transport`:
 
-1. Attach a valid plugin whose `commands` object declares `transport-report`.
+1. Attach a valid plugin whose `commands` object declares `transport-report` (via
+   `Plugin ▾ → Attach plugin…` in the profiler header).
 2. If the command uses `{log}`, click `Log file…` and choose the transport log file. The selection is
    remembered per project; a directory or unreadable file is rejected with a status message.
 3. Click `Run transport-report`. The command writes its report JSON to `{out}`; the tab loads it and
    shows budget bars, per-request rows, counters and warnings.
-4. `Load JSON…` loads a previously written report JSON manually as a fallback. `Import NSYS…` and
-   `Refresh NSYS bubbles` derive GPU busy/idle bubbles from the current Nsight Systems report.
+4. If the plugin also declares a `capture` command, `Capture & report` runs it first, uses its
+   non-empty `{out}` file as the log, then runs `transport-report` automatically.
+5. `Load JSON…` loads a previously written report JSON manually as a fallback. `Import NSYS…` (in the
+   profiler header) and `Refresh NSYS bubbles` derive GPU busy/idle bubbles from the current Nsight
+   Systems report.
 
 ## Strictness
 
@@ -146,12 +149,13 @@ which layer won before editing the plugin.
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| Status line shows no plugin | no path set | use `Attach plugin…` in the `KV Transport` tab |
+| Status line shows no plugin | no path set | use `Plugin ▾ → Attach plugin…` in the profiler header |
 | Status says `plugin.json` is missing/unreadable | attached directory has no valid manifest, or the path is wrong | pick the folder that contains `plugin.json`; check the file |
 | Error names `id` as invalid | id violates `[a-z0-9][a-z0-9-]{1,31}` or collides in this project | rename the id; ids are per project |
 | Error says capability and payload disagree | a name in `provides` has no payload key, or a payload key is not in `provides` | make the two lists identical |
 | Error says a path escapes the directory | an absolute path, a `..` segment, or a symlink leaving the plugin directory | use a plain relative path inside the plugin |
 | `transport-report` refuses to run | plugin is invalid, no `transport-report` command is declared, or `{log}` is used without a chosen log | fix validation, declare the command, or choose `Log file…` |
+| `Capture & report` refuses to run | no `capture` command declared, or capture exits non-zero / writes no non-empty `{out}` file | declare a `capture` command that writes the log to `{out}` and exits 0 |
 | Command times out or fails | `timeoutMs` missing/out of bounds, non-zero exit, or timeout | set a bounded timeout; move diagnostic chatter to stderr |
 | Report is not loaded | `{out}` file was not written, is over 4 MiB, is invalid JSON, or has the wrong schema | write one schema-1 report JSON document to `{out}` and exit 0 |
 

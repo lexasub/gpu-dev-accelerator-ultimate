@@ -17,6 +17,9 @@
     "imported": "imported: kv for (?<tokens>\\d+) prompt tokens",
     "retransmit": "retransmit: request=(?<request>\\d+) chunk=(?<chunk>\\d+)/(?<total>\\d+)"
   },
-  "dataPathCidr": "198.51.100.0/24",
-  "managementCidr": "203.0.113.0/24"
+  "transport": {
+    "kind": "vram->net->vram",
+    "source": "prefill.example",
+    "destination": "decode.example"
+  }
 }

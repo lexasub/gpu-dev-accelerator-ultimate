@@ -268,7 +268,7 @@ class PluginValidatorTest {
     }
 
     @Test
-    fun `transport payload schema rejects a blank host a non-string budget value and a bad cidr`(
+    fun `transport payload schema rejects a blank host and a non-string budget value`(
         @TempDir dir: Path
     ) {
         writePlugin(dir)
@@ -276,7 +276,6 @@ class PluginValidatorTest {
         val report = validator.validate(dir)
         assertError(report, "data/transport.json:roles[0].host", "non-blank")
         assertError(report, "data/transport.json:budget.admitted", "non-blank")
-        assertError(report, "data/transport.json:dataPathCidr", "non-blank")
     }
 
     @Test
@@ -535,8 +534,7 @@ class PluginValidatorTest {
         const val TRANSPORT_WITH_INVALID_ENTRIES = """
             {
               "roles": [{"id": "prefill", "host": " "}],
-              "budget": {"admitted": 42},
-              "dataPathCidr": 7
+              "budget": {"admitted": 42}
             }
         """
     }

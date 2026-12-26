@@ -22,20 +22,19 @@ import javax.swing.ListSelectionModel
 import javax.swing.table.AbstractTableModel
 import javax.swing.table.DefaultTableCellRenderer
 import com.gpudev.profiler.import.ImportedNcuReport
+import com.gpudev.profiler.ui.installDiagnosticBehavior
 import com.gpudev.profiler.ui.RecentReportsButton
 
 @Suppress("LongParameterList")
 internal class NcuReportPanel(
     private val onMetricSelected: (MappedProfilerMetric) -> Unit,
-    private val onImport: () -> Unit,
     private val onCompare: () -> Unit,
     private val onHotLineSelected: (HotLineEntry) -> Unit = {},
     recentReports: () -> List<ProfilerReportHistoryEntry> = { emptyList() },
     onRecentSelected: (ProfilerReportHistoryEntry) -> Unit = {},
     onExportComparison: (NcuComparisonResult) -> Unit = {}
 ) : JPanel(BorderLayout()) {
-    private val title = JLabel("Import an NCU report to inspect kernel metrics")
-    private val importButton = JButton("Import NCU report…").apply { addActionListener { onImport() } }
+    private val title = JLabel("Import an NCU report from the header to inspect kernel metrics")
     private val recentButton = RecentReportsButton(ProfilerReportKind.NCU, recentReports, onRecentSelected)
     private val compareButton = JButton("Compare with report B…").apply {
         toolTipText = "Import a second NCU report and diff its kernel metrics against the current one."
@@ -57,6 +56,7 @@ internal class NcuReportPanel(
     init {
         title.border = BorderFactory.createEmptyBorder(8, 10, 6, 10)
         status.border = BorderFactory.createEmptyBorder(5, 10, 7, 10)
+        installDiagnosticBehavior(status)
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         table.autoCreateRowSorter = true
         table.fillsViewportHeight = true
@@ -70,7 +70,6 @@ internal class NcuReportPanel(
             add(title, BorderLayout.CENTER)
             add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply {
                 add(recentButton)
-                add(importButton)
                 add(compareButton)
             }, BorderLayout.EAST)
         }, BorderLayout.NORTH)
@@ -83,8 +82,8 @@ internal class NcuReportPanel(
         compareButton.isEnabled = report != null
         if (report == null) {
             rows = emptyList()
-            title.text = "Import an NCU report to inspect kernel metrics"
-            status.text = "Reports are imported from the project tree; profiler runs are not started here."
+            title.text = "Import an NCU report from the header to inspect kernel metrics"
+            status.setDiagnosticText("Reports are imported from the project tree; profiler runs are not started here.")
             table.model = MetricTableModel(emptyList())
             hotLinesPanel.showMetrics(emptyList(), null)
             return
@@ -103,10 +102,10 @@ internal class NcuReportPanel(
         }
         rows = reportRows
         title.text = "NCU · ${report.model.reportName}"
-        status.text = report.diagnostics.joinToString(" · ").ifBlank {
+        status.setDiagnosticText(report.diagnostics.joinToString(" · ").ifBlank {
             "${report.model.metrics.size} kernel metric row(s); " +
                 "${mappings.size} source-correlated metric row(s)"
-        }
+        })
         table.model = MetricTableModel(rows)
         table.columnModel.getColumn(2).preferredWidth = 240
         hotLinesPanel.showMetrics(mappings, report.model.reportName)
@@ -117,6 +116,10 @@ internal class NcuReportPanel(
         lastComparison = result
         comparisonPanel.showComparison(result)
         if (changed && result != null) tabs.selectedComponent = comparisonPanel
+    }
+
+    private fun JLabel.setDiagnosticText(value: String) {
+        if (text != value) text = value
     }
 
     private data class NcuMetricRow(val metric: ProfilerMetric, val mapping: MappedProfilerMetric?)

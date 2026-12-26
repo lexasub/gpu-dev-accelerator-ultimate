@@ -98,11 +98,26 @@ class TransportReportParserTest {
             val report = reportOf("""{"schema": 1}""")
 
             assertNull(report.source)
+            assertNull(report.transport)
             assertTrue(report.requests.isEmpty())
             assertEquals(TransportCounters(0, 0, 0, 0, emptyMap()), report.counters)
             assertTrue(report.phases.isEmpty())
             assertEquals(TransportEvidence(TimestampMode.NONE, emptyMap()), report.evidence)
             assertTrue(report.warnings.isEmpty())
+        }
+
+        @Test
+        fun `reads optional transport metadata and ignores blanks`() {
+            val report = reportOf(
+                """{"schema": 1, "transport": {"kind": "ram->vram", "source": "cpu", "destination": " "}}"""
+            )
+
+            assertEquals(TransportMeta("ram->vram", source = "cpu", destination = null), report.transport)
+        }
+
+        @Test
+        fun `rejects a non-object transport metadata value`() {
+            assertTrue(failureOf("""{"schema": 1, "transport": "ram->vram"}""").contains("transport"))
         }
 
         @Test

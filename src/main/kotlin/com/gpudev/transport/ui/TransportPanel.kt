@@ -58,7 +58,7 @@ private val BYTE_UNITS = listOf("B", "KiB", "MiB", "GiB", "TiB", "PiB")
 private val REQUEST_COLUMN_WIDTHS = intArrayOf(90, 110, 80, 60, 100, 80, 90)
 
 /**
- * Read-only transport view: phase budget bar, per-request import cost and the request table.
+ * Read-only transport view: phase budget bar, per-request transfer cost and the request table.
  *
  * Everything in the report section comes from a [TransportReport]; values the report does not carry
  * are shown as [DASH] and never as a made-up zero. The GPU section is independent: it shows an
@@ -85,6 +85,8 @@ class TransportPanel {
     private val gpuStrip = GpuBubbleStrip().apply { isVisible = false }
     private val tableModel = RequestTableModel()
     private val table = JBTable(tableModel)
+    private var hiddenCreditsColumn: javax.swing.table.TableColumn? = null
+    private var hiddenCreditsViewIndex: Int = TransportTableColumns.CREDITS_COLUMN
     private val emptyLabel = JBLabel(EMPTY_HINT, SwingConstants.CENTER)
     private val cardLayout = CardLayout()
     private val cards = JPanel(cardLayout)
@@ -170,6 +172,7 @@ class TransportPanel {
         budgetBar.showSlices(view.slices)
         fillBarRows(view)
         tableModel.updateRows(view.rows)
+        showCreditsColumn(view.showCredits)
         cardLayout.show(cards, CARD_REPORT)
         component.revalidate()
         component.repaint()
@@ -213,6 +216,33 @@ class TransportPanel {
         }
     }
 
+    /**
+     * Credits are a flow-control notion, not every KV transport has them; hide the column when
+     * no request of the report carries a value, so the table only shows applicable fields.
+     */
+    private fun showCreditsColumn(show: Boolean) {
+        val modelIndex = TransportTableColumns.CREDITS_COLUMN
+        if (!show) {
+            if (hiddenCreditsColumn != null) return
+            val viewIndex = (0 until table.columnModel.columnCount)
+                .firstOrNull { table.columnModel.getColumn(it).modelIndex == modelIndex }
+                ?: return
+            val column = table.columnModel.getColumn(viewIndex)
+            hiddenCreditsColumn = column
+            hiddenCreditsViewIndex = viewIndex
+            table.removeColumn(column)
+        } else {
+            val column = hiddenCreditsColumn ?: return
+            hiddenCreditsColumn = null
+            column.preferredWidth = JBUI.scale(REQUEST_COLUMN_WIDTHS[modelIndex])
+            column.cellRenderer = RequestValueRenderer(modelIndex)
+            table.addColumn(column)
+            val last = table.columnModel.columnCount - 1
+            val target = hiddenCreditsViewIndex.coerceIn(0, last)
+            if (last != target) table.moveColumn(last, target)
+        }
+    }
+
     private fun reportBody(): JComponent = JPanel(BorderLayout()).apply {
         add(JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
@@ -243,7 +273,7 @@ class TransportPanel {
 
     private fun requestSection(): JComponent = JPanel(BorderLayout(0, JBUI.scale(2))).apply {
         isOpaque = false
-        add(JBLabel("Import cost per request"), BorderLayout.NORTH)
+        add(JBLabel("KV transfer per request"), BorderLayout.NORTH)
         add(barRows, BorderLayout.CENTER)
         add(barsNote, BorderLayout.SOUTH)
     }
@@ -260,7 +290,8 @@ internal data class TransportReportView(
     val legend: String,
     val slices: List<BudgetSlice>,
     val rows: List<TransportRequestRow>,
-    val fractions: List<Double>
+    val fractions: List<Double>,
+    val showCredits: Boolean
 )
 
 /**
@@ -289,8 +320,9 @@ internal data class TransportRequestRow(
 
 /** Column order of the request table; kept as data so tests can pin it. */
 internal object TransportTableColumns {
-    val names: List<String> = listOf("Request", "KV bytes", "Chunks", "Retx", "Import (ms)", "Credits", "Log line")
+    val names: List<String> = listOf("Request", "KV bytes", "Segments", "Retx", "Transfer (ms)", "Credits", "Log line")
 
+    const val CREDITS_COLUMN = 5
     const val MISSING_SORT_KEY = Long.MIN_VALUE
 
     fun isNumeric(column: Int): Boolean = column in 1 until names.size
@@ -321,11 +353,18 @@ internal fun reportView(report: TransportReport): TransportReportView {
         requestCount = report.requests.size,
         warnings = report.warnings,
         warningsLine = warningsSummary(report.warnings),
-        metaLine = headerMetaLine(report.evidence.timestamp, report.requests.size, report.warnings.size, slices),
+        metaLine = headerMetaLine(
+            report.evidence.timestamp,
+            report.requests.size,
+            report.warnings.size,
+            slices,
+            report.transport?.kind
+        ),
         legend = budgetLegend(slices),
         slices = slices,
         rows = report.requests.map(::rowValues),
-        fractions = report.requests.map { barFraction(it.importMs, maxImport) }
+        fractions = report.requests.map { barFraction(it.importMs, maxImport) },
+        showCredits = report.requests.any { it.credits != null }
     )
 }
 
@@ -420,9 +459,12 @@ internal fun headerMetaLine(
     timestampMode: TimestampMode,
     requestCount: Int,
     warningCount: Int,
-    slices: List<BudgetSlice>
+    slices: List<BudgetSlice>,
+    transportKind: String? = null
 ): String {
-    val base = "timestamps: ${timestampModeLabel(timestampMode)} · requests: $requestCount · warnings: $warningCount"
+    val kind = transportKind?.trim()?.takeIf { it.isNotEmpty() }
+    val prefix = if (kind == null) "" else "transport: $kind · "
+    val base = "${prefix}timestamps: ${timestampModeLabel(timestampMode)} · requests: $requestCount · warnings: $warningCount"
     val dominant = slices.maxByOrNull { it.percent } ?: return base
     return "$base · dominant: ${dominant.name} ${dominant.ms} ms (${percentText(dominant.percent)}%)"
 }
@@ -584,11 +626,11 @@ private class RequestBarRow(row: TransportRequestRow, fraction: Double) : JPanel
 
     private companion object {
         fun barRowLabel(row: TransportRequestRow): String =
-            "#${row.request} · kv ${row.kvBytes} · chunks ${row.chunks} · retx ${row.retransmits}"
+            "#${row.request} · kv ${row.kvBytes} · segments ${row.chunks} · retx ${row.retransmits}"
 
         fun barRowValue(row: TransportRequestRow): String {
-            val imported = if (row.importMs == DASH) "import $DASH" else "import ${row.importMs} ms"
-            return "$imported · ${row.firstToken}"
+            val transfer = if (row.importMs == DASH) "transfer $DASH" else "transfer ${row.importMs} ms"
+            return "$transfer · ${row.firstToken}"
         }
     }
 }

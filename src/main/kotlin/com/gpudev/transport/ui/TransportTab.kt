@@ -4,8 +4,8 @@
  */
 package com.gpudev.transport.ui
 
-import com.gpudev.profiler.actions.importNsysReport
 import com.gpudev.profiler.import.ImportedNsysReport
+import com.gpudev.profiler.ui.installDiagnosticBehavior
 import com.gpudev.profiler.ui.ProfilerUiService
 import com.gpudev.projectplugin.command.PluginCommandRunResult
 import com.gpudev.projectplugin.command.PluginCommandRunner
@@ -59,8 +59,9 @@ private class TransportTabController(
         tempDirectory = TransportTempDirectory.SYSTEM
     )
     private val commandRunner = PluginCommandRunner(ProcessCommandRunner())
+    private val captureFlow = CaptureReportFlow(commandRunner, runner)
     private val panel = TransportPanel()
-    private val status = JBLabel()
+    private val status = JBLabel().apply { installDiagnosticBehavior(this) }
     private val busy = AtomicBoolean(false)
     private val commandSelector = JComboBox<String>().apply {
         toolTipText = "Commands declared by the attached plugin"
@@ -77,22 +78,14 @@ private class TransportTabController(
         }
     }
 
-    private val attachButton = actionButton(
-        "Attach plugin…",
-        "Choose a plugin directory (folder containing plugin.json)"
-    ) { chooseAndAttach() }
-    private val reloadButton = actionButton(
-        "Reload",
-        "Re-read and re-validate the attached plugin"
-    ) { reloadPlugin() }
-    private val detachButton = actionButton(
-        "Detach",
-        "Detach the plugin from this project"
-    ) { detachPlugin() }
     private val runButton = actionButton(
         "Run transport-report",
         "Run the plugin's transport-report command and load its report"
     ) { runTransportReport() }
+    private val captureButton = actionButton(
+        "Capture & report",
+        "Run the plugin's capture command to produce a log, then run transport-report"
+    ) { captureAndReport() }
     private val runCommandButton = actionButton(
         "Run command",
         "Run the selected plugin command and show its exit code and output summary"
@@ -108,9 +101,6 @@ private class TransportTabController(
         }
         if (problem != null) {
             status.text = problem
-            status.toolTipText = pluginStatus?.let { attached ->
-                attached.dir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
-            } ?: logPath?.toString()
         } else if (commandName != null) {
             val manifest = pluginStatus?.manifest
             val pluginDir = pluginStatus?.dir
@@ -118,7 +108,6 @@ private class TransportTabController(
                 basePath?.let { projectPath ->
                     val command = manifest.commands[commandName]
                     if (command != null) {
-                        status.toolTipText = pluginDir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
                         runBackground("Running $commandName…") {
                             when (val result = commandRunner.run(pluginDir, commandName, command, projectPath, logPath)) {
                                 is PluginCommandRunResult.Ok -> {
@@ -151,33 +140,39 @@ private class TransportTabController(
             "Load JSON…",
             "Open the JSON written by the plugin's transport-report command"
         ) { loadJson() }
-        val importNsys = actionButton(
-            "Import NSYS…",
-            "Import an Nsight Systems report so GPU bubbles can be derived"
-        ) { importNsysReport(project) }
         val nsys = actionButton(
             "Refresh NSYS bubbles",
             "Recompute GPU busy/idle bubbles from the current NSYS report"
         ) { refreshNsys() }
-        val commandsLabel = JBLabel("Commands…")
-        val toolbar = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
-            add(attachButton)
-            add(reloadButton)
-            add(detachButton)
+        val commandsLabel = JBLabel("Commands:")
+        val mainRow = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
             add(runButton)
+            add(captureButton)
+            add(log)
+            add(load)
+        }
+        val secondRow = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
+            add(nsys)
             add(commandsLabel)
             add(commandSelector)
             add(runCommandButton)
-            add(log)
-            add(load)
-            add(importNsys)
-            add(nsys)
+        }
+        val statusRow = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
             add(status)
+        }
+        val toolbar = JPanel().apply {
+            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+            add(mainRow)
+            add(secondRow)
+            add(statusRow)
         }
         val serviceUi = ProfilerUiService.getInstance(project)
         val listener: () -> Unit = { refreshNsys(silent = true) }
         serviceUi.addListener(listener)
         Disposer.register(project, Disposable { serviceUi.removeListener(listener) })
+        service.addChangeListener(project) {
+            SwingUtilities.invokeLater { refreshFromService() }
+        }
         syncCommands()
         restoreOnOpen()
         return JPanel(BorderLayout()).apply {
@@ -194,10 +189,8 @@ private class TransportTabController(
 
     private fun runBackground(message: String, task: () -> String) {
         if (!busy.compareAndSet(false, true)) return
-        attachButton.isEnabled = false
-        reloadButton.isEnabled = false
-        detachButton.isEnabled = false
         runButton.isEnabled = false
+        captureButton.isEnabled = false
         commandSelector.isEnabled = false
         runCommandButton.isEnabled = false
         status.text = message
@@ -211,10 +204,8 @@ private class TransportTabController(
                 val completion = result
                 SwingUtilities.invokeLater {
                     busy.set(false)
-                    attachButton.isEnabled = true
-                    reloadButton.isEnabled = true
-                    detachButton.isEnabled = true
                     runButton.isEnabled = true
+                    captureButton.isEnabled = true
                     commandSelector.isEnabled = true
                     runCommandButton.isEnabled = true
                     syncCommands()
@@ -227,36 +218,33 @@ private class TransportTabController(
     }
 
     private fun restoreOnOpen() {
-        val existing = service.status()
-        val logPath = service.logFile()
-        val pluginDir = existing?.dir ?: service.pluginDir()
-        val logSuffix = logPath?.fileName?.let { " · log: $it" } ?: ""
-        status.toolTipText = pluginDir?.let { dir ->
-            dir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
-        } ?: logPath?.toString()
-        when {
-            existing != null -> status.text = statusSummary(existing) + logSuffix
-            service.pluginDir() != null -> runBackground("Loading attached plugin…") {
+        refreshFromService()
+        if (service.status() == null && service.pluginDir() != null) {
+            runBackground("Loading attached plugin…") {
                 val loaded = service.reload()
                 if (loaded == null) {
                     "No plugin attached"
                 } else {
-                    val logName = service.logFile()?.fileName?.toString() ?: ""
-                    statusSummary(loaded) + if (logName.isEmpty()) "" else " · log: $logName"
+                    statusSummary(loaded) + logSuffix()
                 }
             }
-            else -> status.text = "No plugin attached" + logSuffix
         }
     }
 
-    private fun chooseAndAttach() {
-        val descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor()
-            .withTitle("Attach Project Plugin")
-            .withDescription("Select the plugin directory (contains plugin.json)")
-        val dir = FileChooser.chooseFile(descriptor, project, null) ?: return
-        val selected = dir.toNioPath()
-        status.toolTipText = selected.toString() + (service.logFile()?.let { "\nLog: $it" } ?: "")
-        runBackground("Attaching plugin…") { statusSummary(service.attach(selected)) }
+    private fun refreshFromService() {
+        val current = service.status()
+        syncCommands()
+        if (current == null) {
+            panel.showEmpty("No plugin attached. Attach a plugin from Plugin ▾ to run transport-report.")
+            status.text = "No plugin attached" + logSuffix()
+        } else {
+            status.text = statusSummary(current) + logSuffix()
+        }
+    }
+
+    private fun logSuffix(): String {
+        val name = service.logFile()?.fileName?.toString() ?: return ""
+        return " · log: $name"
     }
 
     private fun chooseLog() {
@@ -269,34 +257,11 @@ private class TransportTabController(
                 service.setLogFile(checked.path)
                 val name = checked.path.fileName?.toString() ?: checked.path.toString()
                 status.text = "Loaded: log $name"
-                status.toolTipText = checked.path.toString()
             }
             is TransportLogInput.Result.Failed -> {
                 status.text = "Cannot use log: ${checked.message}"
-                status.toolTipText = service.logFile()?.toString()
             }
         }
-    }
-
-    private fun reloadPlugin() {
-        val pluginDir = service.pluginDir() ?: service.status()?.dir
-        val logPath = service.logFile()
-        status.toolTipText = pluginDir?.let { dir ->
-            dir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
-        } ?: logPath?.toString()
-        runBackground("Reloading plugin…") {
-            val pluginStatus = service.reload()
-            if (pluginStatus == null) "No plugin attached" else statusSummary(pluginStatus)
-        }
-    }
-
-    private fun detachPlugin() {
-        if (busy.get()) return
-        service.detach()
-        syncCommands()
-        panel.showEmpty("No plugin attached. Attach a plugin to run transport-report.")
-        status.text = "No plugin attached"
-        status.toolTipText = null
     }
 
     private fun runTransportReport() {
@@ -306,15 +271,11 @@ private class TransportTabController(
         val problem = preflightProblem(TRANSPORT_COMMAND, pluginStatus, logPath, basePath)
         if (problem != null) {
             status.text = problem
-            status.toolTipText = pluginStatus?.let { attached ->
-                attached.dir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
-            } ?: logPath?.toString()
             return
         }
         val manifest = pluginStatus?.manifest ?: return
         val pluginDir = pluginStatus?.dir ?: return
         val projectPath = basePath ?: return
-        status.toolTipText = pluginDir.toString() + (logPath?.let { "\nLog: $it" } ?: "")
         runBackground("Running $TRANSPORT_COMMAND…") {
             when (val result = runner.run(pluginDir, manifest.commands, projectPath, logPath, TRANSPORT_COMMAND)) {
                 is TransportRunResult.Ok -> {
@@ -327,6 +288,29 @@ private class TransportTabController(
                         panel.showEmpty("Cannot run $TRANSPORT_COMMAND: ${result.message}")
                     }
                     "Cannot run $TRANSPORT_COMMAND: ${result.message}"
+                }
+            }
+        }
+    }
+
+    private fun captureAndReport() {
+        val pluginStatus = service.status()
+        val basePath = project.basePath?.let { Path.of(it) }
+        val problem = preflightProblem(CaptureReportFlow.CAPTURE_COMMAND, pluginStatus, null, basePath)
+        if (problem != null) {
+            status.text = problem
+            return
+        }
+        val manifest = pluginStatus?.manifest ?: return
+        val pluginDir = pluginStatus.dir ?: return
+        val projectPath = basePath ?: return
+        runBackground("Running ${CaptureReportFlow.CAPTURE_COMMAND}…") {
+            when (val result = captureFlow.run(pluginDir, manifest, projectPath, service.logFile())) {
+                is CaptureReportResult.Failed -> result.message
+                is CaptureReportResult.Ok -> {
+                    service.setLogFile(result.logFile)
+                    SwingUtilities.invokeLater { panel.showReport(result.report) }
+                    "Loaded: capture + transport report (${result.report.requests.size} request(s))"
                 }
             }
         }
@@ -358,7 +342,6 @@ private class TransportTabController(
         val file = FileChooser.chooseFile(descriptor, project, null) ?: return
         val path = file.toNioPath()
         val name = file.name
-        status.toolTipText = path.toString()
         runBackground("Loading $name…") {
             when (val read = readReportJson(path)) {
                 is JsonRead.Failed -> {
@@ -388,7 +371,7 @@ private class TransportTabController(
         val imported = nsysReport()
         if (imported == null) {
             panel.showNsysSummary(null)
-            if (!silent) status.text = "No NSYS report loaded. Use Import NSYS… first."
+            if (!silent) status.text = "No NSYS report loaded. Use Import NSYS… in the header first."
             return
         }
         val summary = NsysTransportBridge.summarize(imported.model)

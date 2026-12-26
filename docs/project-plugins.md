@@ -29,10 +29,10 @@ it visibly separate from platform plugins.
 | Skeleton template | `gpu-dev` (`src/main/resources/project-plugin-template/`) | yes |
 | Documentation (this file and the quickstart) | `gpu-dev` (`docs/`) | yes |
 | A real project plugin (for example `dissagr`) | its own directory and repository, outside `gpu-dev` | **no** |
-| Pointer to the plugin directory | Project-scoped IDE setting (`ProjectPluginSettings`, edited from the KV Transport tab) | **no** |
+| Pointer to the plugin directory | Project-scoped IDE setting (`ProjectPluginSettings`, edited from the `Plugin ▾` header menu) | **no** |
 
 Pointer-file discovery is not implemented: the loader reads only the project-scoped plugin directory
-setting written by **Attach plugin…**. The template's `pointer.example` is a leftover template file
+setting written by **Plugin ▾ → Attach plugin…**. The template's `pointer.example` is a leftover template file
 and is not scanned by the loader.
 
 A project-specific plugin inside the general plugin would confuse users and would leak one project's
@@ -162,15 +162,19 @@ Rules:
     "imported": "decode: imported KV for (?<tokens>\\d+) prompt token",
     "retransmit": "retransmit: request=(?<request>\\d+) chunk=(?<chunk>\\d+)/(?<total>\\d+)"
   },
-  "dataPathCidr": "192.168.10.0/24",
-  "managementCidr": "192.168.9.0/24"
+  "transport": {
+    "kind": "vram->net->vram",
+    "source": "192.168.10.2 prefill",
+    "destination": "192.168.10.1 decode"
+  }
 }
 ```
 
 - `roles` entries need a non-blank `id` and `host`; `budget` is a required object of non-blank,
   compiling Java regex strings keyed by budget/phase name.
-- `dataPathCidr` and `managementCidr` are optional non-blank strings and implement one rule: a rate
-  measured over the management subnet is never presented as a transport result.
+- `transport` is an optional object (`kind`, `source`, `destination`, all non-blank strings) naming
+  what carries the KV blocks, e.g. `ram->vram`, `ssd->vram`, `vram->vram`, `vram->net->vram`. The
+  IDE only displays it; the plugin's command is expected to copy it into `transport-report.json`.
 - Patterns are applied to the project's existing log output by the plugin's `transport-report`
   command; a line that does not match is ignored. The log file is chosen in the KV Transport tab
   and passed to the command as `{log}`.
@@ -195,6 +199,10 @@ Rules:
 - A command that uses `{log}` refuses to run until a log file is chosen in the KV Transport tab.
   Only an existing, readable regular file is accepted; `{log}` renders to its normalized absolute
   path.
+- A command named `capture` is an optional convention for the `Capture & report` button: the button
+  runs `capture`, takes the file at its declared `{out}` (the first `outputs` entry) as the
+  transport log — it must exist and be non-empty — and then runs `transport-report` with that path
+  as `{log}`. Without a `capture` command the button reports that no `capture` command is declared.
 - Commands run as local child processes through `ProcessCommandRunner` (a direct `ProcessBuilder`
   argv, no shell). The `CommandRunner` interface keeps execution injectable; no SSH command adapter
   is wired yet.
@@ -297,8 +305,8 @@ read.
 | --- | --- | --- |
 | `roles` | yes | array of objects; each needs non-blank `id` and `host` (extra keys like `profile` are ignored) |
 | `budget` | yes | object whose values are non-blank strings that compile as Java regexes, keyed by budget/phase name |
-| `dataPathCidr` | no | non-blank string |
-| `managementCidr` | no | non-blank string |
+| `transport` | no | object with optional non-blank strings `kind`, `source`, `destination`; unknown keys warn |
+| `dataPathCidr`, `managementCidr` | no | deprecated legacy keys; accepted but ignored (no effect) |
 
 #### `transport-report.json` (command output)
 
@@ -309,6 +317,7 @@ read up to 4 MiB. Absent optional fields are tolerated; wrong types fail the par
 | --- | --- | --- |
 | `schema` | yes | integer, must equal `1` |
 | `source` | no | string |
+| `transport` | no | object with optional non-blank strings `kind`, `source`, `destination` (`kind` e.g. `ram->vram`, `ssd->vram`, `vram->net->vram`) |
 | `requests` | no | array of request objects; each needs a string `request` (see fields below) |
 | `counters` | no | object of counters; absent values default to `0` or `{}` |
 | `phases` | no | array of objects; each needs `name` (string) and `ms` (64-bit integer) |
@@ -331,21 +340,24 @@ failure. A non-object document or an unsupported `schema` fails.
 
 ## Lifecycle
 
-1. **Attach** — in the GPU Profiler tool window, open the `KV Transport` tab and press
-   `Attach plugin…`. Pick the folder containing `plugin.json`. The absolute path is stored per
-   project in `ProjectPluginSettings` (`gpu-dev-project-plugin.xml`). One project has at most one
-   attached path: attaching another directory replaces the previous one.
+1. **Attach** — in the GPU Profiler tool window header, press `Plugin ▾ → Attach plugin…`. Pick
+   the folder containing `plugin.json`. The absolute path is stored per project in
+   `ProjectPluginSettings` (`gpu-dev-project-plugin.xml`). One project has at most one attached path:
+   attaching another directory replaces the previous one. Validation runs off the EDT; the
+   `KV Transport` status line refreshes when it finishes.
 2. **Validate** — the manifest is parsed and every capability payload is checked. The status line
    shows the plugin id and directory as valid (with warnings, if any) or invalid with the error
    count and first error. An invalid plugin is shown with its reason and cannot run its commands.
 3. **Load / restore** — when the KV Transport tab is opened for a project with a stored path, the
    plugin is re-read and re-validated in the background.
-4. **Reload** — press `Reload` after editing the plugin on disk; the manifest, payloads and commands
-   are re-read and re-validated without an IDE restart. There is no automatic file watcher.
-5. **Detach** — press `Detach` to clear the stored path and unload the plugin.
+4. **Reload** — press `Plugin ▾ → Reload` after editing the plugin on disk; the manifest, payloads
+   and commands are re-read and re-validated without an IDE restart, and the `KV Transport` tab's
+   status and command list refresh. There is no automatic file watcher.
+5. **Detach** — press `Plugin ▾ → Detach` to clear the stored path, unload the plugin and clear the
+   transport view.
 
 Pointer-file discovery is not implemented; the only discovery path is the project setting edited by
-`Attach plugin…`.
+`Plugin ▾ → Attach plugin…`.
 
 ## Precedence and provenance
 
@@ -394,8 +406,8 @@ template's own test suite, so the documentation cannot rot.
 
 | Symptom | Likely cause and message | Fix |
 | --- | --- | --- |
-| Invalid plugin | strict JSON/comment, unknown manifest key, bad field or duplicate capability; the first issue path names the field | fix the named file/field (`plugin.json:id`, `data/kernels.json:patterns[0].regex`), then press `Reload` (no auto-reload) |
-| Capability/payload mismatch | `provides` and payload keys disagree, or a path is missing/escaping (`'kernels' is listed in provides but its payload is missing`, `file not found`) | align `provides` and payload keys; use an existing relative file inside the plugin; `Reload` |
+| Invalid plugin | strict JSON/comment, unknown manifest key, bad field or duplicate capability; the first issue path names the field | fix the named file/field (`plugin.json:id`, `data/kernels.json:patterns[0].regex`), then press `Plugin ▾ → Reload` (no auto-reload) |
+| Capability/payload mismatch | `provides` and payload keys disagree, or a path is missing/escaping (`'kernels' is listed in provides but its payload is missing`, `file not found`) | align `provides` and payload keys; use an existing relative file inside the plugin; `Plugin ▾ → Reload` |
 | `workdir` rejected | absolute/escaping/missing/non-directory path; messages name the required relative plugin directory | use an existing relative directory inside the plugin, or omit `workdir` to use `.` |
 | `{log}` refused | no log selected, or path missing, a directory, or unreadable (`log file does not exist or is not a regular file`, `log file is not readable`) | pick a readable regular file with `Log file…`; directories such as the project root are refused |
 | NSYS bubbles empty | report has no GPU work events (`GPU bubble: no GPU work events in NSYS report`); API-only and zero-duration rows are excluded | import NSYS with `KERNEL`/`MEMCPY`/`GPU_WORK` events, then press `Refresh NSYS bubbles` |
@@ -470,11 +482,13 @@ either enforced by code or pinned by a test.
    `transport-report`, the file name comes from the first declared `outputs` entry (default
    `transport-report.json`), the command must write one schema-1 report JSON there and exit 0, and
    stdout/stderr are kept only as diagnostics. The runner reads at most 4 MiB and cleans the temp
-   directory after success or failure.
+   directory after success or failure. The optional `capture` command runs first under
+   `Capture & report`; its non-empty output file becomes the `{log}` of the following
+   `transport-report` run.
 
 9. **Single project setting, manual lifecycle.** The attached directory and the last selected
    transport log live in `ProjectPluginSettings`, separate from `GpuDevSettings`. Attach replaces any
-   previous path, Reload is an explicit user action, and Detach clears the path. Pointer-file
+   previous path, `Plugin ▾ → Reload` is an explicit user action, and `Plugin ▾ → Detach` clears the path. Pointer-file
    discovery is not implemented.
 
 ## Anti-goals

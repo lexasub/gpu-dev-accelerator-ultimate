@@ -3,6 +3,7 @@ package com.gpudev.profiler.core
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
 import com.gpudev.toolchain.GpuToolchain
+import com.gpudev.toolchain.TemporaryArtifacts
 import com.gpudev.hostkit.remote.ToolArtifact
 import com.gpudev.hostkit.remote.ToolArtifactKind
 import com.gpudev.hostkit.remote.ToolInvocation
@@ -58,6 +59,8 @@ object ProfilerReportExecutor {
             add(page.page)
             add("--csv")
             page.sourceView?.let { view ->
+                add("--import-source")
+                add("on")
                 add("--print-source")
                 add(view)
                 add("--source-folders")
@@ -91,7 +94,7 @@ object ProfilerReportExecutor {
         val nsys = GpuToolchain.nsys(project)
             ?: return NsysReportExport.Failure(failure("Nsight Systems (nsys) was not found for the active toolchain"))
         val projectRoot = project.basePath?.let(::File) ?: reportFile.parentFile
-        val output = Files.createTempFile("gpudev-nsys-", ".jsonl").toFile()
+        val output = TemporaryArtifacts.forProject(project, ".jsonl")
         Files.deleteIfExists(output.toPath())
         val command = listOf(
             nsys, "export", "--type", "jsonlines", "--output", output.absolutePath, reportFile.absolutePath
@@ -108,6 +111,18 @@ object ProfilerReportExecutor {
                 )
             )
         )
+        if (result.success) {
+            // Remote export may complete before an NFS client sees the new file/size.
+            // Refresh directory listing to nudge NFS attribute caches on shared mounts.
+            run {
+                repeat(50) {
+                    if (output.exists() && output.length() > 0) return@run
+                    runCatching { output.parentFile?.listFiles() }
+                    runCatching { java.nio.file.Files.list(output.parentFile.toPath()).use { it.count() } }
+                    runCatching { Thread.sleep(100) }
+                }
+            }
+        }
         if (result.success && output.exists() && output.length() > 0) {
             return NsysReportExport.Success(TemporaryProfilerReportFile(output))
         }

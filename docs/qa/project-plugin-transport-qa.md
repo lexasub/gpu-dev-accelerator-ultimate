@@ -88,15 +88,17 @@ artifacts under `/tmp`.
 - [ ] Detach and attach the real `dissagr` plugin directory; status shows `Plugin: dissagr @ ... (valid)`.
 - [ ] Select a real stamped `dissagr` engine log with `Log file…`.
 - [ ] Click `Run transport-report`; status reports `Loaded: transport report from dissagr (N request(s))`.
-- [ ] Header title shows `Transport · <source>` or `source not reported`; meta line reports timestamp
-      mode, request count, warning count and dominant phase when phases exist.
-- [ ] **Requests:** request table columns are `Request`, `KV bytes`, `Chunks`, `Retx`,
-      `Import (ms)`, `Credits`, `Log line`; rows match the log's announced requests; missing fields
-      render as `—`, never as a fabricated `0`.
+- [ ] Header title shows `Transport · <source>` or `source not reported`; meta line reports optional
+      transport kind, timestamp mode, request count, warning count and dominant phase when phases
+      exist.
+- [ ] **Requests:** request table columns are `Request`, `KV bytes`, `Segments`, `Retx`,
+      `Transfer (ms)`, `Credits`, `Log line`; the `Credits` column is hidden when no request carries
+      credits; rows match the log's announced requests; missing fields render as `—`, never as a
+      fabricated `0`.
 - [ ] **Budget:** phase budget stacked bar and legend show `<phase> <ms> ms (<pct>%)` for each phase;
       percentages are between 0.0 and 100.0 and sum visually.
-- [ ] **Per-request bars:** `Import cost per request` shows up to 8 rows
-      (`#<request> · kv <bytes> · chunks <n> · retx <n>`, `import <ms> ms · first token <ms> ms`);
+- [ ] **Per-request bars:** `KV transfer per request` shows up to 8 rows
+      (`#<request> · kv <bytes> · segments <n> · retx <n>`, `transfer <ms> ms · first token <ms> ms`);
       more than 8 requests shows `+N more request(s) listed in the table below`.
 - [ ] **First token:** when the log has a usable `token relay ... idx=0` line with stamped announce,
       the bar row shows `first token <N> ms`; when absent/unstamped/duplicated/backwards, it shows
@@ -105,8 +107,8 @@ artifacts under `/tmp`.
       and match the report JSON.
 - [ ] Verify the report's `warnings` and `requests` against the JSON written by the plugin (e.g.
       run the plugin script manually to a temp file and compare counts/values).
-- [ ] Report values are not invented from management-subnet rates (`192.168.9.x`); management-path
-      rates must not be presented as transport results.
+- [ ] Report values come from the log/report; nothing is fabricated or inferred from unrelated
+      network paths.
 
 ### A7. Import NSYS and bubbles/strip
 

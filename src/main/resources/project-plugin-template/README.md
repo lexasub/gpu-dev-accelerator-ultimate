@@ -10,11 +10,15 @@ relative path.
 2. Open `plugin.json` and change `id`, `name` and `requiresGpuDev`. The id must match
    `[a-z0-9][a-z0-9-]{1,31}` and must be unique for the project.
 3. Edit `data/kernels.json`, `data/presets.json` and `data/transport.json` for the real sources,
-   artifacts, presets and log lines. Remove a capability from `provides` and its key if the project
-   does not have it; a listed capability without a payload is an error.
-4. Attach the directory in `GPU Profiler → KV Transport`: press `Attach plugin…` and pick the folder
-   that contains `plugin.json`. The path is stored per project. There is no automatic file watcher;
-   press `Reload` after editing files and `Detach` to unload it.
+   artifacts, presets and log lines. `data/transport.json` also carries an optional `transport`
+   block (`kind`, `source`, `destination`, e.g. `ram->vram`, `ssd->vram`, `vram->vram`,
+   `vram->net->vram`) that the report can copy into its header. Remove a capability from
+   `provides` and its key if the project does not have it; a listed capability without a payload is
+   an error.
+4. Attach the directory in the GPU Profiler tool window header: press `Plugin ▾ → Attach plugin…`
+   and pick the folder that contains `plugin.json` (the `KV Transport` tab opens the same menu
+   action). The path is stored per project. There is no automatic file watcher; press
+   `Plugin ▾ → Reload` after editing files and `Plugin ▾ → Detach` to unload it.
 5. Run the validator (the `gpu-dev` status panel or `PluginValidator` in CI) before relying on it.
 
 Pointer-file discovery is not implemented; `pointer.example` is only a leftover template document.
@@ -52,10 +56,13 @@ Pointer-file discovery is not implemented; `pointer.example` is only a leftover 
 
 ## Run the transport report
 
-1. Attach this plugin (or your edited copy) with `Attach plugin…` in `KV Transport`. The status line
-   must show it as valid.
+1. Attach this plugin (or your edited copy) with `Plugin ▾ → Attach plugin…` in the GPU Profiler
+   tool window header. The status line in `KV Transport` must show it as valid.
 2. Press `Log file…` and pick a log file (any readable file works with the example script).
 3. Press `Run transport-report`. The host runs the declared command with `{plugin}`, `{log}` and
    `{out}` substituted, reads the schema-1 report from the `{out}` file named by `outputs`, and shows
    its warnings and counters. A missing `{out}` file, invalid JSON, or a wrong schema fails the run
    with a clear message.
+4. If your plugin also declares a command named `capture`, the `Capture & report` button runs it
+   first, takes its declared `{out}` file as the log (it must be a non-empty regular file), then
+   runs `transport-report` automatically.

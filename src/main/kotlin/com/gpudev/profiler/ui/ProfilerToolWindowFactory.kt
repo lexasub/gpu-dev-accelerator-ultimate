@@ -4,6 +4,8 @@ import com.gpudev.profiler.ncu.NcuReportPanel
 import com.gpudev.profiler.nsys.NsysTimelinePanel
 import com.gpudev.profiler.ui.ProfilerReportHistoryService
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindow
@@ -25,9 +27,14 @@ import javax.swing.JTabbedPane
 import com.gpudev.profiler.nav.MappedAssemblyNavigator
 import com.gpudev.profiler.model.NsysEventKind
 import com.gpudev.profiler.session.ProfileInIdeAction
+import com.gpudev.projectplugin.load.ProjectPluginService
 import com.gpudev.transport.ui.TransportTab
+import com.intellij.openapi.fileChooser.FileChooser
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import java.awt.FlowLayout
 import javax.swing.JButton
+import javax.swing.JMenuItem
+import javax.swing.JPopupMenu
 
 class ProfilerToolWindowFactory : ToolWindowFactory {
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
@@ -37,7 +44,6 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
         val openRecent: (ProfilerReportHistoryEntry) -> Unit = { entry -> reopenRecentReport(project, entry) }
         val ncu = NcuReportPanel(
             onMetricSelected = { metric -> selectMetric(project, service, metric) },
-            onImport = { importNcuReport(project) },
             onCompare = { compareNcuReport(project) },
             onHotLineSelected = { entry -> selectHotLine(project, service, entry) },
             recentReports = recentReports,
@@ -49,7 +55,6 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
         }
         val nsys = NsysTimelinePanel(
             onKernelSelected = { event -> selectKernel(project, service, event) },
-            onImport = { importNsysReport(project) },
             recentReports = recentReports,
             onRecentSelected = openRecent
         ).apply { showReport(service.currentNsys()) }
@@ -113,6 +118,29 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
     }
 
     private fun createToolbar(project: Project): JPanel = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
+        add(JButton("Plugin ▾").apply {
+            toolTipText = "Attach, reload, or detach the project plugin"
+            addActionListener {
+                val service = ProjectPluginService.getInstance(project)
+                val menu = JPopupMenu()
+                menu.add(JMenuItem("Attach plugin…").apply {
+                    addActionListener {
+                        val descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor()
+                            .withTitle("Attach Project Plugin")
+                            .withDescription("Select the plugin directory (contains plugin.json)")
+                        val dir = FileChooser.chooseFile(descriptor, project, null) ?: return@addActionListener
+                        runPluginAction("attach", { service.attach(dir.toNioPath()) })
+                    }
+                })
+                menu.add(JMenuItem("Reload").apply {
+                    addActionListener { runPluginAction("reload", { service.reload() }) }
+                })
+                menu.add(JMenuItem("Detach").apply {
+                    addActionListener { runPluginAction("detach", { service.detach() }) }
+                })
+                menu.show(this, 0, height)
+            }
+        })
         add(JButton("Profile from IDE…").apply {
             toolTipText = "Run Nsight Compute or Nsight Systems on a program and import the report"
             addActionListener { ProfileInIdeAction().profile(project) }
@@ -127,9 +155,18 @@ class ProfilerToolWindowFactory : ToolWindowFactory {
         })
     }
 
+    private fun runPluginAction(action: String, task: () -> Unit) {
+        ApplicationManager.getApplication().executeOnPooledThread {
+            runCatching(task).onFailure { error ->
+                LOG.warn("Project plugin action '$action' failed", error)
+            }
+        }
+    }
+
     private companion object {
         const val NO_REPORT_TEXT =
             "No report loaded. Click Profile from IDE… to run a profiler, or Import NCU…/Import NSYS… " +
                 "for an existing report."
+        val LOG: Logger = Logger.getInstance(ProfilerToolWindowFactory::class.java)
     }
 }

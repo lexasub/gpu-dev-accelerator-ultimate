@@ -23,16 +23,15 @@ import javax.swing.JTable
 import javax.swing.ListSelectionModel
 import javax.swing.table.AbstractTableModel
 import com.gpudev.profiler.import.ImportedNsysReport
+import com.gpudev.profiler.ui.installDiagnosticBehavior
 import com.gpudev.profiler.ui.RecentReportsButton
 
 internal class NsysTimelinePanel(
     private val onKernelSelected: (NsysEvent) -> Unit,
-    private val onImport: () -> Unit,
     recentReports: () -> List<ProfilerReportHistoryEntry> = { emptyList() },
     onRecentSelected: (ProfilerReportHistoryEntry) -> Unit = {}
 ) : JPanel(BorderLayout()) {
-    private val header = JLabel("Import an NSYS report to explore CPU/GPU activity")
-    private val importButton = JButton("Import NSYS report…").apply { addActionListener { onImport() } }
+    private val header = JLabel("Import an NSYS report from the header to explore CPU/GPU activity")
     private val recentButton = RecentReportsButton(ProfilerReportKind.NSYS, recentReports, onRecentSelected)
     private val detail = JLabel("Select an event to inspect exact timing and identity.")
     private val model = NsysEventTableModel(emptyList())
@@ -71,6 +70,7 @@ internal class NsysTimelinePanel(
     init {
         header.border = BorderFactory.createEmptyBorder(8, 10, 6, 10)
         detail.border = BorderFactory.createEmptyBorder(6, 10, 6, 10)
+        installDiagnosticBehavior(detail)
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         table.autoCreateRowSorter = true
         table.setDefaultEditor(Any::class.java, null)
@@ -86,7 +86,6 @@ internal class NsysTimelinePanel(
             add(header, BorderLayout.CENTER)
             add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply {
                 add(recentButton)
-                add(importButton)
             }, BorderLayout.EAST)
             add(controls, BorderLayout.SOUTH)
         }
@@ -109,8 +108,8 @@ internal class NsysTimelinePanel(
             if (!event.valueIsAdjusting && table.selectedRow >= 0) {
                 val row = table.convertRowIndexToModel(table.selectedRow)
                 canvas.selectFromTable(model.events.getOrNull(row))
-                detail.text = model.events.getOrNull(row)?.let(::eventDetail)
-                    ?: "Select an event to inspect exact timing and identity."
+                detail.setDiagnosticText(model.events.getOrNull(row)?.let(::eventDetail)
+                    ?: "Select an event to inspect exact timing and identity.")
             }
         }
     }
@@ -119,7 +118,7 @@ internal class NsysTimelinePanel(
         currentReport = report?.model
         lastRange = null
         if (report == null) {
-            header.text = "Import an NSYS report to explore CPU/GPU activity"
+            header.text = "Import an NSYS report from the header to explore CPU/GPU activity"
             model.updateEvents(emptyList())
             canvas.setReport(null)
             refreshAggregates()
@@ -130,13 +129,17 @@ internal class NsysTimelinePanel(
         val session = report.model.metadata.get("Session Name", "SessionName", "SESSION_NAME")
         val title = session?.takeIf(String::isNotBlank) ?: report.model.reportName
         header.text = "NSYS · $title · ${report.model.events.size} events · ${report.model.tracks.size} tracks"
-        detail.text = report.diagnostics.joinToString(" · ").ifBlank {
+        detail.setDiagnosticText(report.diagnostics.joinToString(" · ").ifBlank {
             "Select an event to inspect exact timing and identity."
-        }
+        })
         model.updateEvents(report.model.events)
         canvas.setReport(report.model)
         refreshAggregates()
         updateZoomButtons()
+    }
+
+    private fun JLabel.setDiagnosticText(value: String) {
+        if (text != value) text = value
     }
 
     private fun activeKinds(): Set<NsysEventKind> =

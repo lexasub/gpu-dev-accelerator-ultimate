@@ -61,8 +61,19 @@ object TransportReportParser {
             counters = counters,
             phases = phases,
             evidence = evidence,
-            warnings = readStrings(root.get("warnings"), "warnings") + generated
+            warnings = readStrings(root.get("warnings"), "warnings") + generated,
+            transport = readTransportMeta(root.get("transport"))
         )
+    }
+
+    private fun readTransportMeta(element: JsonElement?): TransportMeta? {
+        if (element == null || element.isJsonNull) return null
+        val obj = element as? JsonObject ?: fail("transport must be an object")
+        val kind = optionalString(obj, "kind", "transport")?.trim()?.takeIf { it.isNotEmpty() }
+        val source = optionalString(obj, "source", "transport")?.trim()?.takeIf { it.isNotEmpty() }
+        val destination = optionalString(obj, "destination", "transport")?.trim()?.takeIf { it.isNotEmpty() }
+        if (kind == null && source == null && destination == null) return null
+        return TransportMeta(kind = kind, source = source, destination = destination)
     }
 
     private fun readSchema(root: JsonObject): Int {

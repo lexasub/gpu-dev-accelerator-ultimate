@@ -130,8 +130,10 @@ class TemplateResourcesTest {
             val regex = Regex(entry.value.asString)
             assertTrue(regex.pattern.contains("(?<"), "budget pattern ${entry.key} uses no named group")
         }
-        assertTrue(transport.get("dataPathCidr").asString.contains("/"))
-        assertTrue(transport.get("managementCidr").asString.contains("/"))
+        val meta = transport.getAsJsonObject("transport")
+        assertEquals("vram->net->vram", meta.get("kind").asString)
+        assertTrue(meta.get("source").asString.isNotBlank())
+        assertTrue(meta.get("destination").asString.isNotBlank())
     }
 
     @Test

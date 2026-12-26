@@ -51,6 +51,18 @@ data class TransportEvidence(
 /** One named phase of the transfer, measured in milliseconds. */
 data class TransportPhase(val name: String, val ms: Long)
 
+/**
+ * Optional description of the KV transport itself, supplied by the report.
+ *
+ * [kind] is a free-form transport label such as `ram->vram`, `ssd->vram` or `vram->net->vram`.
+ * It is never inferred by the IDE; without it the view stays transport-agnostic.
+ */
+data class TransportMeta(
+    val kind: String?,
+    val source: String? = null,
+    val destination: String? = null
+)
+
 /** A complete parsed `transport-report` document. */
 data class TransportReport(
     val schema: Int,
@@ -59,7 +71,8 @@ data class TransportReport(
     val counters: TransportCounters,
     val phases: List<TransportPhase>,
     val evidence: TransportEvidence,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val transport: TransportMeta? = null
 )
 
 /** Outcome of [TransportReportParser.parse]. */
