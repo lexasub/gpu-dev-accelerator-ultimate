@@ -153,13 +153,12 @@ change.
 
 ## Support
 
-- Issues: https://github.com/JirakJ/gpu-dev-accelerator-ultimate/issues
-- Discussions: https://github.com/JirakJ/gpu-dev-accelerator-ultimate/discussions
-- Email: support@jakubjirak.com
-
+- Issues: https://github.com/lexasub/gpu-dev-accelerator-ultimate/issues
+- Discussions: https://github.com/lexasub/gpu-dev-accelerator-ultimate/discussions
+- 
 ## Contributing
 
-Issues and pull requests are welcome at https://github.com/JirakJ/gpu-dev-accelerator-ultimate.
+Issues and pull requests are welcome at https://github.com/lexasub/gpu-dev-accelerator-ultimate.
 
 ## License
 
